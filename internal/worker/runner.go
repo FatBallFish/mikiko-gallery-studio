@@ -554,11 +554,19 @@ func waitForOutcome(done <-chan executeOutcome, timeout time.Duration) (executeO
 	}
 }
 
-func classifyExecutionOutcome(result domainimagetask.ExecuteResult, err error) error {
-	if err == nil {
-		return nil
+// persistedOutcome reports whether the task service already stored the task's
+// final state. Its error then describes that outcome instead of a worker failure.
+func persistedOutcome(task domainimagetask.Task) bool {
+	switch task.Status {
+	case domainimagetask.StatusSucceeded, domainimagetask.StatusPartialFailed, domainimagetask.StatusFailed, domainimagetask.StatusRejected:
+		return true
+	default:
+		return false
 	}
-	if result.Task.Status == domainimagetask.StatusFailed {
+}
+
+func classifyExecutionOutcome(result domainimagetask.ExecuteResult, err error) error {
+	if err == nil || persistedOutcome(result.Task) {
 		return nil
 	}
 	return err
@@ -572,7 +580,7 @@ func benignHeartbeatRace(hbErr error, outcome executeOutcome) bool {
 	if outcome.err == nil {
 		return true
 	}
-	if outcome.result.Task.Status != domainimagetask.StatusFailed {
+	if !persistedOutcome(outcome.result.Task) {
 		return false
 	}
 	return outcome.err != context.Canceled
