@@ -839,6 +839,165 @@ func TestProcessClaimedTaskPreservesHeartbeatInfrastructureFailure(t *testing.T)
 	}
 }
 
+func TestClassifyExecutionOutcomeOnlySwallowsErrorsForPersistedTerminalTasks(t *testing.T) {
+	businessErr := errs.New(409, errs.CodeConflict, "upstream submission uncertain")
+	tests := []struct {
+		name    string
+		status  string
+		err     error
+		wantErr bool
+	}{
+		{name: "persisted failed task", status: domainimagetask.StatusFailed, err: businessErr},
+		{name: "persisted rejected task", status: domainimagetask.StatusRejected, err: businessErr},
+		{name: "persisted partial failed task", status: domainimagetask.StatusPartialFailed, err: businessErr},
+		{name: "persisted succeeded task", status: domainimagetask.StatusSucceeded, err: businessErr},
+		{name: "executor failure without task", err: errs.Internal("persist failed"), wantErr: true},
+		{name: "error while task is still leased", status: domainimagetask.StatusRunning, err: errs.Internal("persist failed"), wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result := domainimagetask.ExecuteResult{}
+			if tt.status != "" {
+				result.Task = domainimagetask.Task{ID: "task", Status: tt.status}
+			}
+			err := classifyExecutionOutcome(result, tt.err)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("wantErr=%v, got %v", tt.wantErr, err)
+			}
+			if tt.wantErr && !errors.Is(err, tt.err) {
+				t.Fatalf("expected original error %v, got %v", tt.err, err)
+			}
+		})
+	}
+}
+
+func TestRunnerRunKeepsProcessingTasksAfterOneTaskIsRejected(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	inFlight := domainimagetask.Task{ID: "in-flight", Status: domainimagetask.StatusRunning}
+	rejected := domainimagetask.Task{ID: "rejected", Status: domainimagetask.StatusRunning}
+	queued := domainimagetask.Task{ID: "queued-after-rejection", Status: domainimagetask.StatusQueued}
+	inFlightStarted := make(chan struct{})
+	releaseInFlight := make(chan struct{})
+	inFlightOutcome := make(chan string, 1)
+	queuedStarted := make(chan struct{})
+	var mu sync.Mutex
+	acquired := 0
+
+	runner := NewRunner(fakeTaskService{
+		acquireFunc: func(ctx context.Context, owner string, leaseTTL time.Duration) (domainimagetask.Task, bool, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			acquired++
+			switch acquired {
+			case 1:
+				return inFlight, true, nil
+			case 2:
+				return rejected, true, nil
+			case 3:
+				return queued, true, nil
+			}
+			return domainimagetask.Task{}, false, nil
+		},
+		executeFunc: func(ctx context.Context, task domainimagetask.Task, owner string, preferredProviders []string) (domainimagetask.ExecuteResult, error) {
+			switch task.ID {
+			case rejected.ID:
+				// Settle only while the other task is still running.
+				<-inFlightStarted
+				return domainimagetask.ExecuteResult{
+					Task: domainimagetask.Task{ID: task.ID, Status: domainimagetask.StatusRejected},
+				}, errs.New(409, errs.CodeConflict, "upstream submission uncertain")
+			case queued.ID:
+				close(queuedStarted)
+				return domainimagetask.ExecuteResult{Task: domainimagetask.Task{ID: task.ID, Status: domainimagetask.StatusSucceeded}}, nil
+			}
+			close(inFlightStarted)
+			select {
+			case <-ctx.Done():
+				inFlightOutcome <- task.Status
+				return domainimagetask.ExecuteResult{}, ctx.Err()
+			case <-releaseInFlight:
+			}
+			inFlightOutcome <- domainimagetask.StatusSucceeded
+			return domainimagetask.ExecuteResult{Task: domainimagetask.Task{ID: task.ID, Status: domainimagetask.StatusSucceeded}}, nil
+		},
+		heartbeatFunc: func(ctx context.Context, taskID, owner string, leaseTTL time.Duration) (domainimagetask.Task, error) {
+			return domainimagetask.Task{}, nil
+		},
+	}, Config{Owner: "worker-isolation", MaxConcurrentTasks: 2, LeaseTTL: time.Hour, HeartbeatInterval: time.Hour, PollInterval: time.Millisecond})
+
+	done := make(chan error, 1)
+	go func() {
+		done <- runner.Run(ctx)
+	}()
+
+	<-inFlightStarted
+	select {
+	case <-queuedStarted:
+	case err := <-done:
+		t.Fatalf("Run returned %v after one task was rejected while another task was still running", err)
+	case <-time.After(500 * time.Millisecond):
+		t.Fatal("expected worker to keep claiming tasks after a task was rejected")
+	}
+
+	close(releaseInFlight)
+	select {
+	case status := <-inFlightOutcome:
+		if status != domainimagetask.StatusSucceeded {
+			t.Fatalf("expected the in-flight task to finish, got %s", status)
+		}
+	case <-time.After(500 * time.Millisecond):
+		t.Fatal("expected the in-flight task to finish")
+	}
+
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil && !errors.Is(err, context.Canceled) {
+			t.Fatalf("Run: %v", err)
+		}
+	case <-time.After(500 * time.Millisecond):
+		t.Fatal("expected Run to stop after context cancellation")
+	}
+}
+
+func TestProcessClaimedTaskTreatsRejectedHeartbeatRaceAsHandled(t *testing.T) {
+	heartbeatStarted := make(chan struct{})
+	executeFinished := make(chan struct{})
+	allowOutcomePublish := make(chan struct{})
+	executeReturned := make(chan struct{})
+	task := domainimagetask.Task{ID: "rejected-race-task", Status: domainimagetask.StatusRunning}
+
+	runner := NewRunner(fakeTaskService{
+		acquireFunc: func(ctx context.Context, owner string, leaseTTL time.Duration) (domainimagetask.Task, bool, error) {
+			return task, true, nil
+		},
+		executeFunc: func(ctx context.Context, claimed domainimagetask.Task, owner string, preferredProviders []string) (domainimagetask.ExecuteResult, error) {
+			<-heartbeatStarted
+			close(executeFinished)
+			<-allowOutcomePublish
+			close(executeReturned)
+			return domainimagetask.ExecuteResult{
+				Task: domainimagetask.Task{ID: claimed.ID, Status: domainimagetask.StatusRejected},
+			}, errs.New(409, errs.CodeConflict, "upstream submission uncertain")
+		},
+		heartbeatFunc: func(ctx context.Context, taskID, owner string, leaseTTL time.Duration) (domainimagetask.Task, error) {
+			close(heartbeatStarted)
+			<-executeFinished
+			close(allowOutcomePublish)
+			<-executeReturned
+			return domainimagetask.Task{}, errs.New(409, errs.CodeConflict, "task already completed")
+		},
+	}, Config{Owner: "worker-rejected-race", LeaseTTL: 30 * time.Second})
+
+	heartbeatC := make(chan time.Time, 1)
+	heartbeatC <- time.Now()
+	if err := runner.processClaimedTask(context.Background(), task, heartbeatC); err != nil {
+		t.Fatalf("expected rejected task heartbeat race to be handled, got %v", err)
+	}
+}
+
 func workerTestConfig() config.Config {
 	cfg := config.Config{}
 	cfg.Billing.AutoBaseResolutionDefaultByGroup = map[string]string{"plus": "2k"}
