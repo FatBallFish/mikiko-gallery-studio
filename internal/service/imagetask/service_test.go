@@ -1465,6 +1465,50 @@ func TestExecuteLeasedTaskCalculatesGPTImage2CodexSizeFromQualityAndAspectRatio(
 	if req.Model != "gpt-image-2" || req.Quality != "auto" || req.Size != "3840x2160" || req.ResponseFormat != provider.ResponseFormatB64JSON {
 		t.Fatalf("expected gpt-image-2 codex request quality auto and 4K 16:9 size, got %#v", req)
 	}
+
+	for _, codexVariant := range []string{"gpt-image-2-zx", "gpt-image-2.5-flare", "gpt-image-2.5-sunburst", "gpt-image-2.6-flare", "gpt-image-2.6-sunburst"} {
+		svc.SetModelRoutingSource(&staticModelRoutingSource{snapshot: modelhub.ModelRoutingSnapshot{
+			ProviderModels: []modelhub.ProviderCandidate{{
+				AccountModelID:          302,
+				ModelAccountID:          202,
+				Provider:                "openai",
+				AuthType:                "api_key",
+				BaseURL:                 "https://api.example.test/v1",
+				Credentials:             map[string]string{"api_key": "test-key"},
+				ModelCode:               codexVariant,
+				SupportedTaskTypes:      []string{"text_to_image"},
+				SupportedBaseResolution: []string{"1k", "2k", "4k"},
+				SupportedAspectRatios:   []string{"1:1", "16:9", "21:9"},
+				HealthStatus:            "enabled",
+				AccountExtra:            map[string]any{"source_mode": "codex_responses"},
+			}},
+		}})
+		variantTask, err := svc.CreateTask(context.Background(), domainimagetask.CreateRequest{
+			UserID:           78,
+			AbstractModel:    "plus",
+			TaskType:         string(provider.TaskTypeTextToImage),
+			Prompt:           "Generate a cinematic 21:9 4k image",
+			RequestedSize:    "auto",
+			BaseResolution:   "4K",
+			AspectRatio:      "21:9",
+			OutputImageCount: 1,
+		})
+		if err != nil {
+			t.Fatalf("CreateTask(%s): %v", codexVariant, err)
+		}
+		leasedVariant, ok, err := svc.AcquireNextTask(context.Background(), "worker-1", time.Minute)
+		if err != nil || !ok {
+			t.Fatalf("AcquireNextTask(%s) ok=%v err=%v", codexVariant, ok, err)
+		}
+		resVariant, err := svc.ExecuteLeasedTask(context.Background(), leasedVariant, "worker-1", []string{"openai"})
+		if err != nil || resVariant.Task.ID != variantTask.ID || resVariant.Task.Status != domainimagetask.StatusSucceeded {
+			t.Fatalf("ExecuteLeasedTask(%s) err=%v status=%v", codexVariant, err, resVariant.Task.Status)
+		}
+		gotReq := <-captured
+		if gotReq.Model != codexVariant || gotReq.Quality != "auto" || gotReq.Size != "3840x1600" || gotReq.ResponseFormat != provider.ResponseFormatB64JSON {
+			t.Fatalf("expected %s codex request quality auto and 4K 21:9 size 3840x1600, got %#v", codexVariant, gotReq)
+		}
+	}
 }
 
 func TestExecuteLeasedAutoTaskOmitsSizeAndPersistsDiagnostics(t *testing.T) {

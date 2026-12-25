@@ -73,6 +73,17 @@ func TestClientSubmitTextToVideoPayload(t *testing.T) {
 	if params["resolution"] != "480P" || params["ratio"] != "16:9" || params["duration"] != float64(5) || params["prompt_extend"] != false {
 		t.Fatalf("parameters = %#v", params)
 	}
+
+	compatClient, err := bailian.NewClient(bailian.Config{
+		BaseURL: server.URL + "/compatible-mode/v1/", APIKey: "sk-bailian", ModelCode: "wan3.0-video",
+		HTTPClient: server.Client(), Verified: true,
+	})
+	if err != nil {
+		t.Fatalf("NewClient(/compatible-mode/v1/): %v", err)
+	}
+	if _, err := compatClient.Submit(t.Context(), videoRequest()); err != nil {
+		t.Fatalf("Submit with /compatible-mode/v1 BaseURL failed: %v", err)
+	}
 }
 
 func TestClientSubmitFrameInputs(t *testing.T) {

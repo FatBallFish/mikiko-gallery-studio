@@ -356,4 +356,25 @@
    - **生图与预检路由级原生识别**：
      - 在 `internal/domain/modelhub/resolver.go` 新增 `IsNativeRouteContext(ctx, routeModelCode)`；在 `internal/service/imagetask/` 的 `CreateTask`、`prepareRequest`、`Execute` 及 `TestModelAccount` 中，若目标路由为原生图像路由（或候选为原生图像适配器），自动补齐原生 `Operation` 并绕过传统 `3:1` 网格预归一化，交由 `resolveNativeRoute` 与 `nativeimage.ValidateRequest` 按真实模型档案严格校验。
    - **用户端全比例透出与参数自适应**：
-     - 移除 `StudioCreationWorkbench.tsx` 与 `CanvasCreationChecklist.tsx` 中的 `.slice(0, 8)` 比例截断，补充 `4:5`、`5:4`、`1:4`、`4:1`、`1:8`、`8:1` 的比例缩略框几何尺寸映射，并在 `StudioCreationWorkbench.tsx` 切换模型时自动收敛 `output_format` 且对原生图像模型携带 `operation`。
+     - 移除 `StudioCreationWorkbench.tsx` 与 `CanvasCreationChecklist.tsx` 中的 `.slice(0, 8)` 比例截断，补充 `4:5`、`5:4`、`1:4`、`4:1`、`1:8`、`1:8`、`8:1` 的比例缩略框几何尺寸映射，并在 `StudioCreationWorkbench.tsx` 切换模型时自动收敛 `output_format` 且对原生图像模型携带 `operation`。
+
+---
+
+## 29. 非 Gemini 模型（万相生图/视频、千问、即梦、海螺）保存比例修复与 Codex GPT Image 2 / 2.5 / 2.6 适配技术方案（2026-12-25）
+
+1. **多厂商非 Gemini 模型根因与修复设计**：
+   - **通义万相原生生图（`wan2.7-image` / `wan2.7-image-pro` / `wan2.6-image` / `wan2.6-t2i`）及百炼 `usage.size` 计量解析**：
+     - 在 `internal/domain/nativeimage/contracts.go`（`ProfileForModel`）与 `web/shared/native-image.ts`（`nativeImagePresets`、`nativeImageProfile`）注册 `wan2.7-image`（最高 2K、`4194304` 像素、`8:1` 比例）、`wan2.7-image-pro`（最高 4K、`16777216` 像素、`8:1` 比例）、`wan2.6-image`、`wan2.6-t2i`（`4:1` 比例）与 `qwen-image-2.0`、`qwen-image-2.0-pro`，统一复用 `qwen_image` 多模态同步端点 `/api/v1/services/aigc/multimodal-generation/generation`。
+     - 实测百炼 `wan2.7-image` 返回 `usage.size = "1024*1024"` 而非 `width/height` 数值字段：在 `internal/provider/qwenimage/client.go` 与 `internal/domain/nativeimage/usage.go`（`MeteringUsage`）增加 `size` 字符串宽高回填，保障计费结算与媒体资产宽高精确落库。
+     - 在 `web/admin/src/pages/ProviderModelsPage.tsx` 抽离统一的 `defaultNativeModelPricing(profile)`，切换任意 `qwen_image`（含千问与万相型号）、`seedream_image` 或 `gemini_banana` 预设时自动注入匹配的 `CNY` `output_tiers`（及 Seedream `layer_tiers`）并默认启用，消除空白成本阻断保存。
+   - **全链路 `21:9` 比例免约分与 `SizeModePixel` 预检放行**：
+     - 修复 `internal/domain/modelhub/capability.go` 的 `NormalizeRatio`、`web/admin/src/pages/ProviderModelsPage.tsx` 的 `normalizeRatio` 与 `web/admin/src/pages/VideoProviderAccountsPanel.tsx` 的 `normalizeRatio`：对标准宽银幕比例 `21:9`（含 `9:21`）保持原始字面量不约分为 `7:3`，并在视频面板中保留 `adaptive` 字面量。
+     - 在 `capability.go` 的 `normalizeResolveRequestWithMaxAspectRatio`（`SizeModePixel` 分支）中，当 `maxAllowedAspectRatio > imageMaxAspectRatio`（即路由快照查询前的预归一化阶段）时放宽像素下界至 `262144`、上界至 `17203200`、比例至 `maxAllowedAspectRatio`（`16.0`），单快照路由解析后再对非原生路由严格执行 `IsLegalCustomImageSize`（`3:1` 与 `655360~8294400`）。
+   - **视频模型保存事务补偿、费率兜底与百炼 BaseURL 清洗**：
+     - 在 `internal/provider/video/bailian/client.go` 的 `NewClient` 中兼容剥离 `/compatible-mode/v1`、`/compatible-mode` 与 `/api/v1`，防止误填 OpenAI 兼容模式后缀导致 404。
+     - 在 `internal/domain/video/native_pricing.go` 的 `seedanceModelSupportsResolution` 兼容火山方舟推理接入点 `ep-*` 前缀。
+     - 在 `web/admin/src/pages/VideoProviderAccountsPanel.tsx`：① Seedance 费率 `with_input_video_million_tokens_cny` 缺省自动回退至 `primary` 单价，避免勾选参考视频/视频编辑时触发 `422`；② `editModel` 将历史 MIME 格式（如 `image/png`）归一化为扩展名（`png`）并在前端提前提示型号不支持的历史遗留分辨率；③ `saveModel` 记录原模型/原能力启用状态，一旦中途保存能力或费率报错立即自动恢复原启用态，杜绝线上模型被意外留置为停用。
+2. **Codex `GPT Image 2 / 2.5 / 2.6` 全栈适配方案**：
+   - **后端 `imagetask` 家族匹配**：在 `internal/service/imagetask/service.go` 将 `isGPTImage2Model` 升级为匹配 `gpt-image-2`、`gpt-image-2-*` 与 `gpt-image-2.*` 前缀，使 `gpt-image-2-zx`、`gpt-image-2.5-flare`、`gpt-image-2.5-sunburst`、`gpt-image-2.5-*-zx`、`gpt-image-2.6-flare`、`gpt-image-2.6-sunburst` 全部获得 `images` / `codex_responses` 协议兼容与 `1K/2K/4K` 比例尺寸计算能力。
+   - **前端 `providerCapabilityProfiles.ts` 预设与规则拆分**：在 `OPENAI_IMAGE_PRESETS` 置顶新增 `gpt-image-2`、`gpt-image-2.5-flare`、`gpt-image-2.5-sunburst`、`gpt-image-2.6-flare`、`gpt-image-2.6-sunburst` 五款 Codex 预设（支持 `auto / ratio / pixel`、`1K / 2K / 4K` 与 `1:1 / 16:9 / 9:16 / 4:3 / 3:4 / 3:2 / 2:3 / 21:9`）；在 `resolveImageModelCapabilityRules` 中仅对 `gpt-image-1` 系列限制 `['auto', 'pixel']`，对 `gpt-image-2*` 系列完整保留 `['auto', 'ratio', 'pixel']`。
+   - **线上发布与数据同步**：通过云效流水线 `1466486` 部署至 `https://mikiko.studio` 后，通过管理端标准 API 在 `Mikiko Image Low / Medium / High` 账号补齐 `gpt-image-2.5*`、`gpt-image-2.6*` 真实模型，并在 `GPT Image` 分组创建 `GPT Image 2`、`GPT Image 2.5`、`GPT Image 2.6` 路由模型及统一售价规则。

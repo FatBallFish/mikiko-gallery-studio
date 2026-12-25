@@ -65,7 +65,8 @@ export type NativeImageProfile = {
   optimize_prompt_modes?: string[]
 }
 export const nativeImagePresets = [
-  'qwen-image-3.0', 'qwen-image-2.1-pro', 'qwen-image-2.1-turbo', 'qwen-image-3.0-pro',
+  'qwen-image-3.0', 'qwen-image-3.0-pro', 'qwen-image-2.1-pro', 'qwen-image-2.1-turbo', 'qwen-image-2.0-pro', 'qwen-image-2.0',
+  'wan2.7-image-pro', 'wan2.7-image', 'wan2.6-image', 'wan2.6-t2i',
   'doubao-seedream-5-0-pro-260628', 'doubao-seedream-5-0-flash-260915',
   'gemini-3.1-flash-image', 'gemini-nano-banana-3', 'gemini-3.1-flash-image-preview',
   'gemini-3-pro-image', 'gemini-3-pro-image-preview', 'gemini-2.5-flash-image', 'gemini-2.5-flash-image-preview',
@@ -92,6 +93,46 @@ export function nativeImageProfile(model: string): NativeImageProfile | undefine
       aspect_ratios: flash31 ? [...baseRatios, '1:4', '4:1', '1:8', '8:1'] : baseRatios,
       negative_prompt: false,
       seed: false,
+      layer_decomposition: false,
+    }
+  }
+  if (model.startsWith('wan2.7-')) {
+    const isPro = model === 'wan2.7-image-pro'
+    return {
+      version: '2026-10-25',
+      model,
+      adapter: 'qwen_image',
+      operations: ['generate', 'edit'],
+      min_pixels: 262144,
+      max_pixels: isPro ? 16777216 : 4194304,
+      max_aspect_ratio: 8,
+      max_reference_images: 6,
+      max_output_images: 4,
+      input_formats: ['jpeg', 'png', 'bmp', 'tiff', 'webp', 'gif'],
+      output_formats: ['png'],
+      size_modes: isPro ? ['auto', '1K', '2K', '4K', 'dimensions'] : ['auto', '1K', '2K', 'dimensions'],
+      negative_prompt: true,
+      seed: true,
+      layer_decomposition: false,
+    }
+  }
+  if (model.startsWith('wan2.6-')) {
+    const isT2I = model === 'wan2.6-t2i'
+    return {
+      version: '2026-10-25',
+      model,
+      adapter: 'qwen_image',
+      operations: isT2I ? ['generate'] : ['generate', 'edit'],
+      min_pixels: 262144,
+      max_pixels: 4194304,
+      max_aspect_ratio: 4,
+      max_reference_images: isT2I ? 0 : 4,
+      max_output_images: 4,
+      input_formats: ['jpeg', 'png', 'bmp', 'tiff', 'webp', 'gif'],
+      output_formats: ['png'],
+      size_modes: isT2I ? ['auto', 'dimensions'] : ['auto', '1K', '2K', 'dimensions'],
+      negative_prompt: true,
+      seed: true,
       layer_decomposition: false,
     }
   }

@@ -18,6 +18,17 @@ func MeteringUsage(raw json.RawMessage) json.RawMessage {
 			}
 		}
 	}
+	if out["width"] == 0 && out["height"] == 0 && out["output_width"] == 0 && out["output_height"] == 0 {
+		if rawSize, ok := values["size"]; ok {
+			var sizeText string
+			if json.Unmarshal(rawSize, &sizeText) == nil {
+				if w, h, err := ParseDimensions(sizeText); err == nil && w > 0 && h > 0 {
+					out["width"] = int64(w)
+					out["height"] = int64(h)
+				}
+			}
+		}
+	}
 	if len(out) == 0 {
 		return nil
 	}

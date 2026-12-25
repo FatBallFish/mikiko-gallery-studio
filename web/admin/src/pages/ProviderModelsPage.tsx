@@ -402,9 +402,9 @@ function ImageProviderModelsPanel({ accessToken, onFeedback, counts, onAccountsC
                     ariaLabel="接入方式"
                     value={accountDialog.adapterType}
                     options={[
-                      { value: 'openai_compatible', label: 'OpenAI 兼容接口' },
+                      { value: 'openai_compatible', label: 'OpenAI 兼容接口（含 Codex）' },
                       { value: 'gemini_banana', label: 'Gemini Banana 原生图片' },
-                      { value: 'qwen_image', label: '阿里百炼 Qwen 原生图片' },
+                      { value: 'qwen_image', label: '阿里百炼 Qwen / 万相原生图片' },
                       { value: 'seedream_image', label: '火山方舟 Seedream 原生图片' },
                       { value: 'openrouter', label: 'OpenRouter 聚合网关' },
                     ]}
@@ -559,31 +559,23 @@ function ImageProviderModelsPanel({ accessToken, onFeedback, counts, onAccountsC
           </div>
           <form className="a-form" onSubmit={(event) => event.preventDefault()}>
             <FormSection index={1} title="模型标识" description="已根据所属账号类型提供官方推荐预设，一键自动填充最佳能力组合。">
-              {nativeAdapterTypes.includes(modelDialog.account.adapter_type) ? <LedgerField label="精确型号预设" hint="切换实际型号会清除旧成本及拆层成本确认（旧 sale 扩展保留）；Gemini Banana 型号已预填 AGY 实测人民币成本档位与全画幅比例（3.1 Flash Image 含 1:4 / 4:1 / 1:8 / 8:1 扩展条幅）。"><AdminSelect ariaLabel="精确型号预设" value={String((modelDialog.extra?.native_image as Record<string, unknown> | undefined)?.model ?? '')} options={[{ value: '', label: '选择型号（Endpoint ID 可随后填写）' }, ...nativeImagePresets.filter((code) => nativeImageProfile(code)?.adapter === modelDialog.account.adapter_type).map((code) => ({ value: code, label: code }))]} onValueChange={(selectedCode) => {
+              {nativeAdapterTypes.includes(modelDialog.account.adapter_type) ? <LedgerField label="精确型号预设" hint="切换精确型号将自动填入对应官方能力规格与参考人民币成本档位（支持千问 Qwen、通义万相 Wan 2.7/2.6、即梦 Seedream 5.0 与 Gemini Banana 全系）。"><AdminSelect ariaLabel="精确型号预设" value={String((modelDialog.extra?.native_image as Record<string, unknown> | undefined)?.model ?? '')} options={[{ value: '', label: '选择型号（Endpoint ID 可随后填写）' }, ...nativeImagePresets.filter((code) => nativeImageProfile(code)?.adapter === modelDialog.account.adapter_type).map((code) => ({ value: code, label: code }))]} onValueChange={(selectedCode) => {
                 const profile = nativeImageProfile(selectedCode)
                 if (!profile) return
                 const switchedExtra = switchNativePreset(modelDialog.extra, profile)
-                const defaultBananaPricing = profile.adapter === 'gemini_banana' ? {
-                  currency: 'CNY',
-                  model: profile.model,
-                  version: profile.version,
-                  input_cny: 0,
-                  free_input_images: 14,
-                  layer_pricing_confirmed: false,
-                  output_tiers: profile.model === 'gemini-nano-banana-3'
-                    ? [{ name: '1K', max_pixels: 1572864, cny: 0.095 }, { name: '2K', max_pixels: 4500000, cny: 0.153 }, { name: '4K', max_pixels: 17203200, cny: 0.267 }]
-                    : [{ name: '1K', max_pixels: 1572864, cny: 0.064 }, { name: '2K', max_pixels: 4500000, cny: 0.095 }, { name: '4K', max_pixels: 17203200, cny: 0.143 }],
-                } : undefined
+                const defaultNativePricing = defaultNativePricingForProfile(profile)
                 const nextNative = {
                   ...(configValue(switchedExtra, ['native_image']) as Record<string, unknown> | undefined),
-                  ...(defaultBananaPricing ? { pricing: defaultBananaPricing } : {}),
+                  ...(defaultNativePricing ? { pricing: defaultNativePricing } : {}),
                 }
+                const supports4K = profile.size_modes.includes('4K')
+                const supportsEdit = profile.operations.includes('edit')
                 setModelDialog({
                   ...modelDialog,
                   modelCode: profile.model,
                   displayName: profile.model,
-                  taskTypes: ['text_to_image', 'image_edit'],
-                  base_resolution: profile.adapter === 'gemini_banana' ? ['1K', '2K', '4K'] : ['1K', '2K'],
+                  taskTypes: supportsEdit ? ['text_to_image', 'image_edit'] : ['text_to_image'],
+                  base_resolution: supports4K ? ['1K', '2K', '4K'] : ['1K', '2K'],
                   maxReferenceImageCount: String(profile.max_reference_images),
                   maxImageCount: String(profile.max_output_images),
                   sizeModes: profile.adapter === 'gemini_banana' ? ['ratio'] : profile.adapter === 'qwen_image' ? ['auto', 'pixel'] : ['pixel'],
@@ -599,7 +591,7 @@ function ImageProviderModelsPanel({ accessToken, onFeedback, counts, onAccountsC
                   quality: ['auto'],
                   outputFormat: profile.output_formats,
                   currency: 'CNY',
-                  enabled: profile.adapter === 'gemini_banana',
+                  enabled: true,
                   extra: { ...modelDialog.extra, native_image: nextNative },
                 })
               }} /></LedgerField> : getImageAdapterProfile(modelDialog.account.adapter_type).presets.length ? (
@@ -1224,11 +1216,92 @@ function normalizeLowerEnums(values: string[]) {
   return values.map(normalizeLowerEnum).filter(Boolean)
 }
 
+function defaultNativePricingForProfile(profile: ReturnType<typeof nativeImageProfile>): NativeImagePricing | undefined {
+  if (!profile) return undefined
+  if (profile.adapter === 'gemini_banana') {
+    return {
+      currency: 'CNY',
+      model: profile.model,
+      version: profile.version,
+      input_cny: 0,
+      free_input_images: 14,
+      layer_pricing_confirmed: false,
+      output_tiers: profile.model === 'gemini-nano-banana-3'
+        ? [{ name: '1K', max_pixels: 1572864, cny: 0.095 }, { name: '2K', max_pixels: 4500000, cny: 0.153 }, { name: '4K', max_pixels: 17203200, cny: 0.267 }]
+        : [{ name: '1K', max_pixels: 1572864, cny: 0.064 }, { name: '2K', max_pixels: 4500000, cny: 0.095 }, { name: '4K', max_pixels: 17203200, cny: 0.143 }],
+    }
+  }
+  if (profile.adapter === 'seedream_image') {
+    const isPro = profile.model.includes('-pro-')
+    const tiers = isPro
+      ? [{ name: '1K', max_pixels: 2610000, cny: 0.3 }, { name: '2K', max_pixels: profile.max_pixels, cny: 0.6 }]
+      : [{ name: '2K', max_pixels: profile.max_pixels, cny: 0.12 }]
+    return {
+      currency: 'CNY',
+      model: profile.model,
+      version: profile.version,
+      input_cny: isPro ? 0.02 : 0,
+      free_input_images: isPro ? 1 : 0,
+      layer_pricing_confirmed: true,
+      layer_base_cny: isPro ? 0.3 : 0.12,
+      layer_tiers: tiers,
+      output_tiers: tiers,
+    }
+  }
+  if (profile.model === 'wan2.7-image-pro') {
+    return {
+      currency: 'CNY',
+      model: profile.model,
+      version: profile.version,
+      input_cny: 0,
+      free_input_images: profile.max_reference_images,
+      layer_pricing_confirmed: false,
+      output_tiers: [
+        { name: '1K', max_pixels: 1638400, cny: 0.25 },
+        { name: '2K', max_pixels: 4194304, cny: 0.45 },
+        { name: '4K', max_pixels: profile.max_pixels, cny: 0.8 },
+      ],
+    }
+  }
+  if (profile.model === 'qwen-image-3.0-pro') {
+    return {
+      currency: 'CNY',
+      model: profile.model,
+      version: profile.version,
+      input_cny: 0.02,
+      free_input_images: 0,
+      layer_pricing_confirmed: false,
+      output_tiers: [
+        { name: '1K', max_pixels: 2250000, cny: 0.25 },
+        { name: '2K', max_pixels: profile.max_pixels, cny: 0.5 },
+      ],
+    }
+  }
+  const unitCny =
+    profile.model === 'qwen-image-2.1-turbo' || profile.model === 'qwen-image-2.0'
+      ? 0.1
+      : profile.model === 'qwen-image-3.0' || profile.model.startsWith('wan2.6-')
+        ? 0.18
+        : 0.25
+  return {
+    currency: 'CNY',
+    model: profile.model,
+    version: profile.version,
+    input_cny: profile.model === 'qwen-image-3.0' ? 0.02 : 0,
+    free_input_images: 0,
+    layer_pricing_confirmed: false,
+    output_tiers: [{ name: '2K', max_pixels: profile.max_pixels, cny: unitCny }],
+  }
+}
+
 function normalizeRatio(value: string) {
   const parts = value.trim().split(':').map((item) => Number(item))
   if (parts.length !== 2 || parts.some((item) => !Number.isFinite(item) || item <= 0)) return ''
-  const divisor = gcd(parts[0], parts[1])
-  return `${parts[0] / divisor}:${parts[1] / divisor}`
+  const w = Math.round(parts[0])
+  const h = Math.round(parts[1])
+  if ((w === 21 && h === 9) || (w === 9 && h === 21)) return `${w}:${h}`
+  const divisor = gcd(w, h)
+  return `${w / divisor}:${h / divisor}`
 }
 
 function normalizePixelSize(value: string) {

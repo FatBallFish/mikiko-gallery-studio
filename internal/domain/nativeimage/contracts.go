@@ -84,7 +84,7 @@ type CapabilityProfile struct {
 func ProfileForModel(model string) (CapabilityProfile, bool) {
 	p := CapabilityProfile{Version: "2026-10-25", Model: model, Operations: []Operation{OperationGenerate, OperationEdit}}
 	switch model {
-	case "qwen-image-3.0", "qwen-image-3.0-pro", "qwen-image-2.1-pro", "qwen-image-2.1-turbo":
+	case "qwen-image-3.0", "qwen-image-3.0-pro", "qwen-image-2.1-pro", "qwen-image-2.1-turbo", "qwen-image-2.0", "qwen-image-2.0-pro":
 		p.Adapter = AdapterQwen
 		p.MinPixels = 262144
 		p.MaxPixels = 4194304
@@ -98,6 +98,39 @@ func ProfileForModel(model string) (CapabilityProfile, bool) {
 		if strings.HasPrefix(model, "qwen-image-3.0") {
 			p.MaxReferenceImages = 3
 			p.NegativePrompt = true
+		}
+	case "wan2.7-image", "wan2.7-image-pro":
+		p.Adapter = AdapterQwen
+		p.MinPixels = 262144
+		p.MaxPixels = 4194304
+		p.MaxAspectRatio = 8
+		p.MaxReferenceImages = 6
+		p.MaxOutputImages = 4
+		p.InputFormats = []string{"jpeg", "png", "bmp", "tiff", "webp", "gif"}
+		p.OutputFormats = []string{"png"}
+		p.SizeModes = []string{"auto", "1K", "2K", "dimensions"}
+		p.Seed = true
+		p.NegativePrompt = true
+		if model == "wan2.7-image-pro" {
+			p.MaxPixels = 16777216
+			p.SizeModes = []string{"auto", "1K", "2K", "4K", "dimensions"}
+		}
+	case "wan2.6-image", "wan2.6-t2i":
+		p.Adapter = AdapterQwen
+		p.MinPixels = 262144
+		p.MaxPixels = 4194304
+		p.MaxAspectRatio = 4
+		p.MaxReferenceImages = 4
+		p.MaxOutputImages = 4
+		p.InputFormats = []string{"jpeg", "png", "bmp", "tiff", "webp", "gif"}
+		p.OutputFormats = []string{"png"}
+		p.SizeModes = []string{"auto", "1K", "2K", "dimensions"}
+		p.Seed = true
+		p.NegativePrompt = true
+		if model == "wan2.6-t2i" {
+			p.Operations = []Operation{OperationGenerate}
+			p.MaxReferenceImages = 0
+			p.SizeModes = []string{"auto", "dimensions"}
 		}
 	case "doubao-seedream-5-0-pro-260628", "doubao-seedream-5-0-flash-260915":
 		p.Adapter = AdapterSeedream

@@ -67,7 +67,9 @@ func NewClient(cfg Config) (*Client, error) {
 		return nil, fmt.Errorf("bailian base URL, API key and model code are required")
 	}
 	base := strings.TrimRight(strings.TrimSpace(cfg.BaseURL), "/")
-	// Accept both the bare workspace host and a host that already carries /api/v1.
+	// Accept bare workspace hosts as well as URLs carrying /compatible-mode/v1 or /api/v1.
+	base = strings.TrimSuffix(base, "/compatible-mode/v1")
+	base = strings.TrimSuffix(base, "/compatible-mode")
 	base = strings.TrimSuffix(base, "/api/v1")
 	if _, err := url.ParseRequestURI(base); err != nil {
 		return nil, fmt.Errorf("parse bailian base URL: %w", err)

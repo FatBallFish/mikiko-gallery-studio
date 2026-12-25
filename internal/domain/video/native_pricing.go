@@ -496,6 +496,8 @@ func seedanceModelSupportsResolution(modelCode string, resolution Resolution) bo
 	case strings.Contains(model, "seedance-1-5"), strings.Contains(model, "seedance-1.5"),
 		strings.Contains(model, "seedance-1-0"), strings.Contains(model, "seedance-1.0"):
 		return resolution == Resolution480P || resolution == Resolution720P || resolution == Resolution1080P
+	case strings.HasPrefix(model, "ep-"):
+		return resolution == Resolution480P || resolution == Resolution720P || resolution == Resolution1080P || resolution == Resolution2K || resolution == Resolution4K
 	default:
 		return false
 	}
