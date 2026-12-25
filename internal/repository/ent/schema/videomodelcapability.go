@@ -2,6 +2,7 @@ package schema
 
 import (
 	"entgo.io/ent"
+	"entgo.io/ent/dialect/entsql"
 	"entgo.io/ent/schema/field"
 	"entgo.io/ent/schema/index"
 )
@@ -24,7 +25,7 @@ func (VideoModelCapability) Fields() []ent.Field {
 
 func (VideoModelCapability) Indexes() []ent.Index {
 	return []ent.Index{
-		index.Fields("account_model_id").Unique(),
+		index.Fields("account_model_id").StorageKey("video_model_capability_active_model").Unique().Annotations(entsql.IndexWhere("deleted_at IS NULL")),
 		index.Fields("capability_version"),
 		index.Fields("enabled", "validation_status"),
 	}

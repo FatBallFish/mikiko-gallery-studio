@@ -26,7 +26,7 @@ func (RouteModelCandidate) Fields() []ent.Field {
 func (RouteModelCandidate) Indexes() []ent.Index {
 	return []ent.Index{
 		index.Fields("route_model_id", "enabled"),
-		index.Fields("route_model_id", "account_model_id").Unique(),
+		index.Fields("route_model_id", "account_model_id").StorageKey("route_model_candidate_active_pair").Unique().Annotations(entsql.IndexWhere("deleted_at IS NULL")),
 	}
 }
 

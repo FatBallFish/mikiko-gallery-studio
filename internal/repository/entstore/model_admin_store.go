@@ -24,6 +24,9 @@ import (
 	"github.com/fatballfish/pic-gallery/internal/repository/ent/routemodelgroupmember"
 	"github.com/fatballfish/pic-gallery/internal/repository/ent/routemodelprice"
 	"github.com/fatballfish/pic-gallery/internal/repository/ent/routemodelvisibilitygroup"
+	"github.com/fatballfish/pic-gallery/internal/repository/ent/videomodelcapability"
+	"github.com/fatballfish/pic-gallery/internal/repository/ent/videomodelratecard"
+	"github.com/fatballfish/pic-gallery/internal/repository/ent/videorouteconfig"
 	"github.com/fatballfish/pic-gallery/internal/repository/repoerr"
 )
 
@@ -449,8 +452,23 @@ func (s *ModelAdminStore) deleteModelAccountModel(ctx context.Context, accountID
 		if count > 0 {
 			return struct{}{}, repoerr.ConfigurationInUse("route_candidates", count)
 		}
-		_, err = store.client.ModelAccountModel.UpdateOne(entity).SetEnabled(false).SetDeletedAt(time.Now().UTC()).Save(ctx)
+		now := time.Now().UTC()
+		_, err = store.client.ModelAccountModel.UpdateOne(entity).SetEnabled(false).SetDeletedAt(now).Save(ctx)
 		if err != nil {
+			return struct{}{}, err
+		}
+		if _, err := store.client.VideoModelCapability.Update().
+			Where(videomodelcapability.AccountModelIDEQ(accountModelID), videomodelcapability.DeletedAtIsNil()).
+			SetEnabled(false).
+			SetDeletedAt(now).
+			Save(ctx); err != nil {
+			return struct{}{}, err
+		}
+		if _, err := store.client.VideoModelRateCard.Update().
+			Where(videomodelratecard.AccountModelIDEQ(accountModelID), videomodelratecard.DeletedAtIsNil()).
+			SetEnabled(false).
+			SetDeletedAt(now).
+			Save(ctx); err != nil {
 			return struct{}{}, err
 		}
 		if audit != nil {
@@ -653,8 +671,22 @@ func (s *ModelAdminStore) deleteRouteModel(ctx context.Context, routeModelID int
 		if priceCount > 0 {
 			return struct{}{}, repoerr.ConfigurationInUse("route_prices", priceCount)
 		}
-		_, err = store.client.RouteModel.UpdateOne(entity).SetEnabled(false).SetDeletedAt(time.Now().UTC()).Save(ctx)
+		now := time.Now().UTC()
+		_, err = store.client.RouteModel.UpdateOne(entity).SetEnabled(false).SetDeletedAt(now).Save(ctx)
 		if err != nil {
+			return struct{}{}, err
+		}
+		if _, err := store.client.VideoRouteConfig.Update().
+			Where(videorouteconfig.RouteModelIDEQ(routeModelID), videorouteconfig.DeletedAtIsNil()).
+			SetEnabled(false).
+			SetDeletedAt(now).
+			Save(ctx); err != nil {
+			return struct{}{}, err
+		}
+		if _, err := store.client.RouteModelGroupMember.Delete().Where(routemodelgroupmember.RouteModelIDEQ(routeModelID)).Exec(ctx); err != nil {
+			return struct{}{}, err
+		}
+		if _, err := store.client.RouteModelVisibilityGroup.Delete().Where(routemodelvisibilitygroup.RouteModelIDEQ(routeModelID)).Exec(ctx); err != nil {
 			return struct{}{}, err
 		}
 		if audit != nil {
@@ -704,12 +736,29 @@ func (s *ModelAdminStore) CreateRouteModelCandidate(ctx context.Context, req dom
 		if err := store.lockLiveAccountModel(ctx, req.AccountModelID); err != nil {
 			return domainmodeladmin.RouteModelCandidate{}, err
 		}
-		existing, err := store.client.RouteModelCandidate.Query().Where(routemodelcandidate.RouteModelIDEQ(req.RouteModelID), routemodelcandidate.AccountModelIDEQ(req.AccountModelID)).Only(ctx)
+		activeExists, err := store.client.RouteModelCandidate.Query().
+			Where(
+				routemodelcandidate.RouteModelIDEQ(req.RouteModelID),
+				routemodelcandidate.AccountModelIDEQ(req.AccountModelID),
+				routemodelcandidate.DeletedAtIsNil(),
+			).
+			Exist(ctx)
+		if err != nil {
+			return domainmodeladmin.RouteModelCandidate{}, err
+		}
+		if activeExists {
+			return domainmodeladmin.RouteModelCandidate{}, repoerr.ErrConflict
+		}
+		deleted, err := store.client.RouteModelCandidate.Query().
+			Where(
+				routemodelcandidate.RouteModelIDEQ(req.RouteModelID),
+				routemodelcandidate.AccountModelIDEQ(req.AccountModelID),
+				routemodelcandidate.DeletedAtNotNil(),
+			).
+			Order(repoent.Desc(routemodelcandidate.FieldID)).
+			First(ctx)
 		if err == nil {
-			if existing.DeletedAt == nil {
-				return domainmodeladmin.RouteModelCandidate{}, repoerr.ErrConflict
-			}
-			entity, updateErr := store.client.RouteModelCandidate.UpdateOne(existing).ClearDeletedAt().SetPriority(req.Priority).SetWeight(req.Weight).SetFallbackOrder(req.FallbackOrder).SetEnabled(req.Enabled).Save(ctx)
+			entity, updateErr := store.client.RouteModelCandidate.UpdateOne(deleted).ClearDeletedAt().SetPriority(req.Priority).SetWeight(req.Weight).SetFallbackOrder(req.FallbackOrder).SetEnabled(req.Enabled).Save(ctx)
 			if updateErr != nil {
 				return domainmodeladmin.RouteModelCandidate{}, updateErr
 			}
@@ -838,12 +887,31 @@ func (s *ModelAdminStore) CreateRouteModelPrice(ctx context.Context, req domainm
 		if err := store.lockLiveRouteModel(ctx, req.RouteModelID); err != nil {
 			return domainmodeladmin.RouteModelPrice{}, err
 		}
-		existing, err := store.client.RouteModelPrice.Query().Where(routemodelprice.RouteModelIDEQ(req.RouteModelID), routemodelprice.TaskTypeEQ(req.TaskType), routemodelprice.BaseResolutionEQ(req.BaseResolution)).Only(ctx)
+		activeExists, err := store.client.RouteModelPrice.Query().
+			Where(
+				routemodelprice.RouteModelIDEQ(req.RouteModelID),
+				routemodelprice.TaskTypeEQ(req.TaskType),
+				routemodelprice.BaseResolutionEQ(req.BaseResolution),
+				routemodelprice.DeletedAtIsNil(),
+			).
+			Exist(ctx)
+		if err != nil {
+			return domainmodeladmin.RouteModelPrice{}, err
+		}
+		if activeExists {
+			return domainmodeladmin.RouteModelPrice{}, repoerr.ErrConflict
+		}
+		deleted, err := store.client.RouteModelPrice.Query().
+			Where(
+				routemodelprice.RouteModelIDEQ(req.RouteModelID),
+				routemodelprice.TaskTypeEQ(req.TaskType),
+				routemodelprice.BaseResolutionEQ(req.BaseResolution),
+				routemodelprice.DeletedAtNotNil(),
+			).
+			Order(repoent.Desc(routemodelprice.FieldID)).
+			First(ctx)
 		if err == nil {
-			if existing.DeletedAt == nil {
-				return domainmodeladmin.RouteModelPrice{}, repoerr.ErrConflict
-			}
-			entity, updateErr := store.client.RouteModelPrice.UpdateOne(existing).ClearDeletedAt().SetBasePoints(req.BasePoints).SetReferenceMultiplier(req.ReferenceMultiplier).SetEnabled(req.Enabled).Save(ctx)
+			entity, updateErr := store.client.RouteModelPrice.UpdateOne(deleted).ClearDeletedAt().SetBasePoints(req.BasePoints).SetReferenceMultiplier(req.ReferenceMultiplier).SetEnabled(req.Enabled).Save(ctx)
 			if updateErr != nil {
 				return domainmodeladmin.RouteModelPrice{}, updateErr
 			}

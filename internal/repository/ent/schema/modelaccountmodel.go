@@ -47,7 +47,7 @@ func (ModelAccountModel) Fields() []ent.Field {
 func (ModelAccountModel) Indexes() []ent.Index {
 	return []ent.Index{
 		index.Fields("account_id"),
-		index.Fields("account_id", "model_code").Unique(),
+		index.Fields("account_id", "model_code").StorageKey("model_account_model_active_code").Unique().Annotations(entsql.IndexWhere("deleted_at IS NULL")),
 		index.Fields("enabled"),
 	}
 }

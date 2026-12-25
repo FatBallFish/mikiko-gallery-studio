@@ -5,6 +5,7 @@ import (
 
 	"entgo.io/ent"
 	"entgo.io/ent/dialect"
+	"entgo.io/ent/dialect/entsql"
 	"entgo.io/ent/schema/field"
 	"entgo.io/ent/schema/index"
 )
@@ -35,7 +36,7 @@ func (VideoRouteConfig) Fields() []ent.Field {
 
 func (VideoRouteConfig) Indexes() []ent.Index {
 	return []ent.Index{
-		index.Fields("route_model_id").Unique(),
+		index.Fields("route_model_id").StorageKey("video_route_config_active_route").Unique().Annotations(entsql.IndexWhere("deleted_at IS NULL")),
 		index.Fields("enabled"),
 	}
 }

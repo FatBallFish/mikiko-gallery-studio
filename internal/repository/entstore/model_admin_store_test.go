@@ -666,3 +666,92 @@ func openModelAdminTestClient(t *testing.T, name string) *repoent.Client {
 	}
 	return client
 }
+
+func TestModelAdminStoreAllowsRecreatingSoftDeletedModelsRoutesAndVideoConfigs(t *testing.T) {
+	ctx := t.Context()
+	client := openModelAdminTestClient(t, "model-admin-recreate-after-soft-delete")
+	store := entstore.NewModelAdminStore(client)
+	videoStore := entstore.NewAdminVideoStore(client)
+
+	account, err := store.CreateModelAccount(ctx, domainmodeladmin.ModelAccountWriteRequest{
+		Name: "阿里百炼万相（官方·北京）", AdapterType: "bailian", AuthType: "api_key",
+		BaseURL: "https://dashscope.aliyuncs.com", Status: "enabled", ConcurrencyLimit: 2, TimeoutMS: 60000,
+	})
+	if err != nil {
+		t.Fatalf("create bailian account: %v", err)
+	}
+
+	modelReq := domainmodeladmin.ModelAccountModelWriteRequest{
+		AccountID: account.ID, ModelCode: "wan3.0-video", DisplayName: "万相3.0（Wan3.0）",
+		MaxImageCount: 1, CostPerImage: "0.00000", Currency: "CNY", Enabled: true,
+		Extra: map[string]any{"media_type": "video"},
+	}
+	firstModel, err := store.CreateModelAccountModel(ctx, modelReq)
+	if err != nil {
+		t.Fatalf("create first wan3.0-video: %v", err)
+	}
+
+	// Duplicate active model on the same account must still return ErrConflict.
+	if _, err := store.CreateModelAccountModel(ctx, modelReq); !errors.Is(err, repoerr.ErrConflict) {
+		t.Fatalf("duplicate active model error = %v, want ErrConflict", err)
+	}
+
+	// Attach video capability & rate card to firstModel, then delete firstModel.
+	if _, err := client.VideoModelCapability.Create().
+		SetAccountModelID(firstModel.ID).
+		SetCapabilityVersion("v1").
+		SetCapabilityJSON(map[string]any{"schema_version": 1}).
+		SetValidationStatus("verified").
+		SetEnabled(true).
+		Save(ctx); err != nil {
+		t.Fatalf("seed video capability: %v", err)
+	}
+
+	if err := store.DeleteModelAccountModel(ctx, account.ID, firstModel.ID); err != nil {
+		t.Fatalf("delete first wan3.0-video: %v", err)
+	}
+
+	// Snapshot must no longer expose orphaned video capabilities of deleted models.
+	snap, err := videoStore.Snapshot(ctx)
+	if err != nil {
+		t.Fatalf("video snapshot: %v", err)
+	}
+	if len(snap.Capabilities) != 0 {
+		t.Fatalf("expected 0 live video capabilities after deleting model, got %#v", snap.Capabilities)
+	}
+
+	// Re-adding the exact same model_code ("wan3.0-video") on the same account must succeed cleanly!
+	modelReq.DisplayName = "万相3.0（全新重配）"
+	recreatedModel, err := store.CreateModelAccountModel(ctx, modelReq)
+	if err != nil {
+		t.Fatalf("recreate wan3.0-video after delete failed: %v", err)
+	}
+	if recreatedModel.ID == firstModel.ID {
+		t.Fatalf("expected new ID on recreated model, got %d", recreatedModel.ID)
+	}
+
+	// RouteModel & RouteModelGroup soft-delete + recreate with same code must also succeed!
+	firstRoute, err := store.CreateRouteModel(ctx, domainmodeladmin.RouteModelWriteRequest{
+		Code: "wan3.0-video", Name: "万相 3.0", Visibility: "public", MediaType: "video", Enabled: true,
+	})
+	if err != nil {
+		t.Fatalf("create first route: %v", err)
+	}
+	if _, err := store.CreateRouteModel(ctx, domainmodeladmin.RouteModelWriteRequest{
+		Code: "wan3.0-video", Name: "万相 3.0 重复", Visibility: "public", MediaType: "video", Enabled: true,
+	}); !errors.Is(err, repoerr.ErrConflict) {
+		t.Fatalf("duplicate active route error = %v, want ErrConflict", err)
+	}
+	if err := store.DeleteRouteModel(ctx, firstRoute.ID); err != nil {
+		t.Fatalf("delete first route: %v", err)
+	}
+	recreatedRoute, err := store.CreateRouteModel(ctx, domainmodeladmin.RouteModelWriteRequest{
+		Code: "wan3.0-video", Name: "万相 3.0 重建", Visibility: "public", MediaType: "video", Enabled: true,
+	})
+	if err != nil {
+		t.Fatalf("recreate route after delete failed: %v", err)
+	}
+	if recreatedRoute.ID == firstRoute.ID {
+		t.Fatalf("expected new ID on recreated route, got %d", recreatedRoute.ID)
+	}
+}

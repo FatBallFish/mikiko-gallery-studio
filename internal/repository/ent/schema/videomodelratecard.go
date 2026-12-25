@@ -2,6 +2,7 @@ package schema
 
 import (
 	"entgo.io/ent"
+	"entgo.io/ent/dialect/entsql"
 	"entgo.io/ent/schema/field"
 	"entgo.io/ent/schema/index"
 )
@@ -26,7 +27,7 @@ func (VideoModelRateCard) Fields() []ent.Field {
 
 func (VideoModelRateCard) Indexes() []ent.Index {
 	return []ent.Index{
-		index.Fields("account_model_id", "rate_version").Unique(),
+		index.Fields("account_model_id", "rate_version").StorageKey("video_model_rate_card_active_version").Unique().Annotations(entsql.IndexWhere("deleted_at IS NULL")),
 		index.Fields("account_model_id", "enabled", "effective_at"),
 		index.Fields("provider_code", "pricing_schema"),
 	}
