@@ -428,8 +428,10 @@ func (r *Resolver) visibleRouteModelLimits(routeModel RouteModelConfig, routing 
 	}
 	sizeModes := map[string]struct{}{}
 	baseResolution := map[string]struct{}{}
+	baseResolutionUnion := map[string]struct{}{}
 	ratios := map[string]struct{}{}
 	pixelSizes := map[string]struct{}{}
+	pixelSizesUnion := map[string]struct{}{}
 	quality := map[string]struct{}{}
 	outputFormat := map[string]struct{}{}
 	moderation := map[string]struct{}{}
@@ -440,6 +442,7 @@ func (r *Resolver) visibleRouteModelLimits(routeModel RouteModelConfig, routing 
 	supportsCustomSize := false
 	supportsCustomRatio := false
 	minWidth, maxWidth, minHeight, maxHeight := 0, 0, 0, 0
+	unionMaxWidth, unionMaxHeight := 0, 0
 	hasCandidate := false
 	for _, route := range routing.Candidates {
 		if !route.Enabled || route.RouteModelID != routeModel.ID {
@@ -460,12 +463,28 @@ func (r *Resolver) visibleRouteModelLimits(routeModel RouteModelConfig, routing 
 		hasCandidate = true
 		intersectCapabilitySet(sizeModes, candidate.SizeModes, firstCandidate)
 		intersectCapabilitySet(baseResolution, candidate.SupportedBaseResolution, firstCandidate)
+		for _, res := range candidate.SupportedBaseResolution {
+			if item := strings.ToLower(strings.TrimSpace(res)); item != "" {
+				baseResolutionUnion[item] = struct{}{}
+			}
+		}
 		intersectCapabilitySet(ratios, candidate.SupportedAspectRatios, firstCandidate)
 		intersectCapabilitySet(pixelSizes, candidate.SupportedPixelSizes, firstCandidate)
+		for _, sz := range candidate.SupportedPixelSizes {
+			if item := strings.ToLower(strings.TrimSpace(sz)); item != "" {
+				pixelSizesUnion[item] = struct{}{}
+			}
+		}
 		intersectCapabilitySet(quality, candidate.Quality, firstCandidate)
 		intersectCapabilitySet(outputFormat, candidate.OutputFormat, firstCandidate)
 		intersectCapabilitySet(moderation, candidate.Moderation, firstCandidate)
 		intersectCapabilitySet(backgrounds, candidate.SupportedBackgrounds, firstCandidate)
+		if candidate.MaxWidth > unionMaxWidth {
+			unionMaxWidth = candidate.MaxWidth
+		}
+		if candidate.MaxHeight > unionMaxHeight {
+			unionMaxHeight = candidate.MaxHeight
+		}
 		if firstCandidate {
 			supportsOutputCompression = candidate.SupportsOutputCompression
 			supportsCustomSize = candidate.SupportsCustomSize && containsString(candidate.SizeModes, SizeModePixel)
@@ -493,6 +512,21 @@ func (r *Resolver) visibleRouteModelLimits(routeModel RouteModelConfig, routing 
 		}
 		if candidate.MaxReferenceImageCount > maxReferenceCount {
 			maxReferenceCount = candidate.MaxReferenceImageCount
+		}
+	}
+	// When candidates intentionally partition resolution tiers across accounts
+	// (e.g. Low=["1k"], Medium/High=["2k","4k"]) while sharing compatible modes,
+	// advertise the union of routable resolutions and pixel bounds.
+	if len(baseResolution) == 0 && len(baseResolutionUnion) > 0 && len(sizeModes) > 0 {
+		baseResolution = baseResolutionUnion
+		if len(pixelSizesUnion) > 0 {
+			pixelSizes = pixelSizesUnion
+		}
+		if unionMaxWidth > maxWidth {
+			maxWidth = unionMaxWidth
+		}
+		if unionMaxHeight > maxHeight {
+			maxHeight = unionMaxHeight
 		}
 	}
 	result := VisibleRouteModelTaskCapability{
@@ -1140,8 +1174,15 @@ func CandidateSupportsRequest(candidate ProviderCandidate, req ResolveRequest, r
 	if !containsString(candidate.SizeModes, mode) {
 		return false
 	}
+	if mode != SizeModePixel && strings.TrimSpace(resolvedBaseResolution) != "" && len(candidate.SupportedBaseResolution) > 0 && !containsString(candidate.SupportedBaseResolution, resolvedBaseResolution) {
+		return false
+	}
 	if !strings.EqualFold(strings.TrimSpace(req.SizeMode), sizeModeLegacyRatio) {
-		if _, err := normalizeCandidateGenerationRequest(candidate, req); err != nil {
+		checkReq := req
+		if mode == SizeModeRatio && strings.TrimSpace(checkReq.BaseResolution) == "" && strings.TrimSpace(resolvedBaseResolution) != "" {
+			checkReq.BaseResolution = resolvedBaseResolution
+		}
+		if _, err := normalizeCandidateGenerationRequest(candidate, checkReq); err != nil {
 			return false
 		}
 		return true
@@ -1428,16 +1469,20 @@ func candidateWithTrustedSizeCapability(candidate ProviderCandidate, req Resolve
 	candidate.SizeModes = appendUnique(candidate.SizeModes, mode)
 	switch mode {
 	case SizeModeRatio:
-		candidate.SupportedBaseResolution = appendUnique(candidate.SupportedBaseResolution, strings.ToLower(strings.TrimSpace(baseResolution)))
+		if len(candidate.SupportedBaseResolution) == 0 {
+			candidate.SupportedBaseResolution = appendUnique(candidate.SupportedBaseResolution, strings.ToLower(strings.TrimSpace(baseResolution)))
+		}
 		candidate.SupportedAspectRatios = appendUnique(candidate.SupportedAspectRatios, NormalizeRatio(req.AspectRatio))
 		candidate.SupportsCustomRatio = true
 		candidate.MinWidth, candidate.MaxWidth = 0, 0
 		candidate.MinHeight, candidate.MaxHeight = 0, 0
 	case SizeModePixel:
-		candidate.SupportedPixelSizes = appendUnique(candidate.SupportedPixelSizes, resolvedSize)
-		candidate.SupportsCustomSize = true
-		candidate.MinWidth, candidate.MaxWidth = 0, 0
-		candidate.MinHeight, candidate.MaxHeight = 0, 0
+		if len(candidate.SupportedBaseResolution) == 0 || containsString(candidate.SupportedBaseResolution, strings.ToLower(strings.TrimSpace(baseResolution))) {
+			candidate.SupportedPixelSizes = appendUnique(candidate.SupportedPixelSizes, resolvedSize)
+			candidate.SupportsCustomSize = true
+			candidate.MinWidth, candidate.MaxWidth = 0, 0
+			candidate.MinHeight, candidate.MaxHeight = 0, 0
+		}
 	}
 	return candidate
 }

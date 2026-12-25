@@ -20,6 +20,7 @@ func ValidateRouteImagePricing(config *imagepricing.Config, candidates []modelhu
 	if config == nil {
 		return nil
 	}
+	var nonNative []modelhub.ProviderCandidate
 	for _, c := range candidates {
 		if modelhub.IsNativeImageCandidate(c) {
 			cfg, err := modelhub.NativeConfig(c)
@@ -50,25 +51,41 @@ func ValidateRouteImagePricing(config *imagepricing.Config, candidates []modelhu
 				}
 			}
 		} else {
-			for _, r := range config.Rules {
-				if r.Operation == "layer_decomposition" {
-					return fmt.Errorf("candidate %s has no native layer capability", c.ModelCode)
-				}
-				task := "text_to_image"
-				if r.Operation == "edit" {
-					task = "image_edit"
-				}
+			nonNative = append(nonNative, c)
+		}
+	}
+	if len(nonNative) > 0 {
+		for _, r := range config.Rules {
+			if r.Operation == "layer_decomposition" {
+				return fmt.Errorf("candidate %s has no native layer capability", nonNative[0].ModelCode)
+			}
+			task := "text_to_image"
+			if r.Operation == "edit" {
+				task = "image_edit"
+			}
+			for _, c := range nonNative {
 				if !containsResolution(c.SupportedTaskTypes, task) || (r.Operation == "edit" && (!c.SupportsImageInput || c.MaxReferenceImageCount < 1)) {
 					return fmt.Errorf("candidate %s does not support %s", c.ModelCode, r.Operation)
 				}
-				maxPixels := genericCandidateMaxPixels(c)
-				for _, t := range r.OutputTiers {
+			}
+			for _, t := range r.OutputTiers {
+				tierSupported := false
+				for _, c := range nonNative {
+					maxPixels := genericCandidateMaxPixels(c)
 					if t.MaxPixels > 0 && (maxPixels <= 0 || t.MaxPixels > maxPixels) {
-						return fmt.Errorf("candidate %s does not support price tier %s", c.ModelCode, t.Name)
+						continue
 					}
 					if t.BaseResolution != "" && !containsResolution(c.SupportedBaseResolution, t.BaseResolution) {
-						return fmt.Errorf("candidate %s does not support resolution %s", c.ModelCode, t.BaseResolution)
+						continue
 					}
+					tierSupported = true
+					break
+				}
+				if !tierSupported {
+					if t.BaseResolution != "" {
+						return fmt.Errorf("candidate %s does not support resolution %s", nonNative[0].ModelCode, t.BaseResolution)
+					}
+					return fmt.Errorf("candidate %s does not support price tier %s", nonNative[0].ModelCode, t.Name)
 				}
 			}
 		}
