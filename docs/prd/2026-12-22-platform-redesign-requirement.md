@@ -288,3 +288,16 @@
 2. **后台模型测试、用户创作台、无限画布及开放接口全链路比例打通**：
    - 用户端创作工作台与无限画布创作清单完整展示原生模型支持的全部 14 种比例（不截断为前 8 项），且切换模型时自动收敛输出格式（如 `png / jpeg`）。
    - 无论是从创作工作台、无限画布、后台「测试模型」还是标准创建任务 API 发起 `1:4`、`4:1`、`1:8`、`8:1` 生图请求（即使请求体未显式携带 `operation` 字段），后端均按原生路由能力档案校验并直通上游原生协议执行，同时严格保留非原生通用兼容模型原有的 `3:1` 与 `16px` 网格边界校验。
+
+---
+
+## 29. 非 Gemini 模型（通义万相生图/视频、千问、即梦、海螺）保存与比例修复及 Codex GPT Image 2 / 2.5 / 2.6 全量补齐需求（2026-12-25）
+
+1. **非 Gemini 模型（通义万相 / 阿里百炼 / 火山即梦 / 海螺）后台保存、比例与协议兼容修复**：
+   - **通义万相原生生图型号支持**：在阿里百炼原生生图适配器（`qwen_image`）中完整纳入百炼工作空间已开通的 `wan2.7-image`、`wan2.7-image-pro`、`wan2.6-image`、`wan2.6-t2i` 及 `qwen-image-2.0`、`qwen-image-2.0-pro` 型号能力档案，并在管理后台切换任意 `qwen_image`、`seedream_image`、`gemini_banana` 预设时自动预填官方参考人民币成本档位，消除启用模型后因成本档位空白无法保存的问题。
+   - **`21:9` 与 `adaptive` 比例保真及原生像素预检**：修复图片模型页（`ProviderModelsPage.tsx`）、视频模型页（`VideoProviderAccountsPanel.tsx`）与后端 `modelhub.NormalizeRatio` 将标准宽银幕比例 `21:9` 通过最大公约数错误改写为 `7:3`（导致万相视频/Seedance 比例校验与上游请求报错）以及视频比例自定义输入丢弃 `adaptive` 的缺陷；放宽路由查询前的 `SizeModePixel` 预检比例上限，使 `qwen_image` / `wan2.7-image`（最高 `8:1`、`512×512` 起）与 `seedream_image`（最高 `16:1`）像素请求顺畅直达原生校验器。
+   - **视频模型保存容错与百炼地址兼容**：修复百炼视频客户端（`bailian`）传入带 `/compatible-mode/v1` 后缀的百炼业务空间地址时拼接 404 的问题；修复视频模型保存流程在费率/能力校验失败时将原本已启用的线上模型遗留为停用态、Seedance 启用含输入视频任务时缺省输入视频费率报 `422`、以及编辑历史模型时分辨率与图片 MIME 格式不一致导致保存阻断的问题。
+2. **Codex `GPT Image 2` / `GPT Image 2.5` / `GPT Image 2.6` 代码预设、协议兼容与线上路由补齐**：
+   - **后台预设与能力规则对齐**：在 OpenAI/Codex 兼容生图预设中补齐 `gpt-image-2`、`gpt-image-2.5-flare`、`gpt-image-2.5-sunburst`、`gpt-image-2.6-flare`、`gpt-image-2.6-sunburst` 官方预设；区分 `gpt-image-2*` 家族（完整支持 `auto / ratio / pixel` 三种尺寸模式、`1K / 2K / 4K` 高清档位与多画幅比例）与旧版 `gpt-image-1*`（仅固定像素），防止后台编辑保存 `gpt-image-2*` 时误删 `ratio` 按比例出图能力。
+   - **后端 GPT Image 2.x 全家族兼容**：将 `imagetask` 中 `isGPTImage2Model` 从仅精确匹配 `"gpt-image-2"` 扩展至 `gpt-image-2*` 全家族（覆盖 `gpt-image-2-zx`、`gpt-image-2.5*`、`gpt-image-2.6*`），保证 `images` 与 `codex_responses` 两种协议模式下的 `quality`、`response_format` 与 `1K/2K/4K` 比例转像素逻辑一致生效。
+   - **线上环境（`https://mikiko.studio`）Codex 账号模型与路由同步**：在线上 `Mikiko Image Low / Medium / High` 账号下补齐上游 Codex 网关实际提供的 `gpt-image-2.5`（`flare` / `sunburst` / `-zx`）与 `gpt-image-2.6`（`flare` / `sunburst`）真实模型，并在 `GPT Image` 路由分组下建立面向用户端可见可用的 `GPT Image 2`、`GPT Image 2.5`、`GPT Image 2.6` 路由模型。

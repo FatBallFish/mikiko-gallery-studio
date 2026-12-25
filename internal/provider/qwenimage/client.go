@@ -195,15 +195,22 @@ func (c *Client) run(ctx context.Context, r provider.ImageRequest) (provider.Ima
 	}
 	out := provider.ImageResponse{Operation: r.Operation, ProviderRequestID: wire.RequestID, Usage: nativeimage.MeteringUsage(wire.Usage), ProviderMetadata: raw}
 	var usage struct {
-		Width        int `json:"width"`
-		Height       int `json:"height"`
-		OutputWidth  int `json:"output_width"`
-		OutputHeight int `json:"output_height"`
+		Width        int    `json:"width"`
+		Height       int    `json:"height"`
+		OutputWidth  int    `json:"output_width"`
+		OutputHeight int    `json:"output_height"`
+		Size         string `json:"size"`
 	}
 	_ = json.Unmarshal(wire.Usage, &usage)
 	if usage.OutputWidth > 0 {
 		usage.Width = usage.OutputWidth
 		usage.Height = usage.OutputHeight
+	}
+	if (usage.Width <= 0 || usage.Height <= 0) && strings.TrimSpace(usage.Size) != "" {
+		if w, h, sizeErr := nativeimage.ParseDimensions(strings.TrimSpace(usage.Size)); sizeErr == nil {
+			usage.Width = w
+			usage.Height = h
+		}
 	}
 	for _, ch := range wire.Output.Choices {
 		for _, im := range ch.Message.Content {

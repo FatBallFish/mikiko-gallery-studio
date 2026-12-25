@@ -1167,7 +1167,7 @@ func CandidateSupportsRequest(candidate ProviderCandidate, req ResolveRequest, r
 		if ratio == "" {
 			return false
 		}
-		if !strings.EqualFold(strings.TrimSpace(req.SizeMode), sizeModeLegacyRatio) && len(candidate.SupportedAspectRatios) > 0 && !candidate.SupportsCustomRatio && !containsString(candidate.SupportedAspectRatios, ratio) {
+		if !strings.EqualFold(strings.TrimSpace(req.SizeMode), sizeModeLegacyRatio) && len(candidate.SupportedAspectRatios) > 0 && !candidate.SupportsCustomRatio && !containsCompatibleRatio(candidate.SupportedAspectRatios, ratio) {
 			return false
 		}
 		if len(candidate.SupportedBaseResolution) > 0 && !containsString(candidate.SupportedBaseResolution, resolvedBaseResolution) {

@@ -46,6 +46,21 @@ func TestModelProfilesAndSizes(t *testing.T) {
 	if err := ValidateRequest(b3, ValidationRequest{Operation: OperationGenerate, Prompt: "banana", Size: "2K", AspectRatio: "8:1"}); err == nil {
 		t.Fatal("banana 3 should reject 8:1 ultra banner ratio")
 	}
+	wan27Pro, ok := ProfileForModel("wan2.7-image-pro")
+	if !ok || wan27Pro.Adapter != AdapterQwen || wan27Pro.MaxPixels != 16777216 || !contains(wan27Pro.SizeModes, "4K") {
+		t.Fatalf("wan2.7-image-pro profile mismatch: %+v", wan27Pro)
+	}
+	if err := ValidateSize(wan27Pro, "4096x4096", OperationGenerate); err != nil {
+		t.Fatalf("wan2.7-image-pro 4K size rejected: %v", err)
+	}
+	wan26T2I, ok := ProfileForModel("wan2.6-t2i")
+	if !ok || wan26T2I.Adapter != AdapterQwen || wan26T2I.MaxReferenceImages != 0 || len(wan26T2I.Operations) != 1 {
+		t.Fatalf("wan2.6-t2i profile mismatch: %+v", wan26T2I)
+	}
+	usageBytes := MeteringUsage([]byte(`{"image_count":1,"size":"1024*1536","total_tokens":29}`))
+	if string(usageBytes) != `{"height":1536,"image_count":1,"total_tokens":29,"width":1024}` {
+		t.Fatalf("unexpected MeteringUsage size parsing: %s", string(usageBytes))
+	}
 }
 func TestCoordinates(t *testing.T) {
 	a := Annotation{ReferenceIndex: 1, Point: &[2]int{520, 460}}

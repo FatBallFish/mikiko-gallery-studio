@@ -251,6 +251,16 @@ export function VideoProviderAccountsPanel({ onFeedback = () => undefined, count
     if (!modelDraft) return;
     setBusy(true);
     setMutationError("");
+    const wasModelOriginallyEnabled = Boolean(modelDraft.row?.enabled);
+    const existingCapabilityBeforeSave = snapshot?.capabilities.find(
+      (item) => modelDraft.row && String(item.account_model_id) === String(modelDraft.row.id),
+    );
+    const wasCapabilityOriginallyEnabled = Boolean(
+      existingCapabilityBeforeSave?.enabled && existingCapabilityBeforeSave.validation_status === "verified",
+    );
+    let temporarilyDisabledModelId: string | number | null = null;
+    let savedBaseInputSnapshot: Record<string, unknown> | null = null;
+    let latestSavedCapabilityVersion = existingCapabilityBeforeSave?.capability_version ?? "";
     try {
       const rules = resolveVideoModelCapabilityRules(
         modelDraft.account.adapter_type,
@@ -306,6 +316,10 @@ export function VideoProviderAccountsPanel({ onFeedback = () => undefined, count
             modelDraft.account.id,
             baseInput,
           );
+      savedBaseInputSnapshot = baseInput;
+      if (wasModelOriginallyEnabled) {
+        temporarilyDisabledModelId = saved.id;
+      }
       const discreteDurs = numberList(modelDraft.durations);
       const resDurRuleMap = modelDraft.resolutionDurations ?? rules.resolutionDurations;
       const resolutionDurationsPayload =
@@ -370,6 +384,7 @@ export function VideoProviderAccountsPanel({ onFeedback = () => undefined, count
         saved.id,
         capabilityInput,
       );
+      latestSavedCapabilityVersion = savedCapability.capability_version;
       const existingRate = snapshot?.rate_cards
         .filter((item) => String(item.account_model_id) === String(saved.id))
         .sort((a, b) => b.rate_version - a.rate_version)[0];
@@ -409,7 +424,10 @@ export function VideoProviderAccountsPanel({ onFeedback = () => undefined, count
           expected_rate_version: existingRate?.rate_version ?? 0, enabled: shouldEnable,
           rate_config: { resolutions: Object.fromEntries(resolutions.map((resolution) => [resolution, {
             without_input_video_million_tokens_cny: modelDraft.rateRows[resolution]?.primary || "0",
-            with_input_video_million_tokens_cny: modelDraft.rateRows[resolution]?.secondary || undefined,
+            with_input_video_million_tokens_cny:
+              modelDraft.rateRows[resolution]?.secondary ||
+              modelDraft.rateRows[resolution]?.primary ||
+              "0",
           }])) },
         });
       }
@@ -429,10 +447,31 @@ export function VideoProviderAccountsPanel({ onFeedback = () => undefined, count
           { ...baseInput, enabled: true },
         );
       }
+      temporarilyDisabledModelId = null;
       setModelDraft(null);
       await load(String(modelDraft.account.id));
       onFeedback("视频真实模型已保存", `${modelDraft.account.name} · ${modelDraft.displayName || modelDraft.modelCode}`);
     } catch (caught) {
+      if (temporarilyDisabledModelId !== null && savedBaseInputSnapshot && modelDraft.row) {
+        try {
+          if (wasCapabilityOriginallyEnabled && existingCapabilityBeforeSave) {
+            await adminApi.saveVideoCapability(temporarilyDisabledModelId, {
+              expected_version: latestSavedCapabilityVersion,
+              capability_version: nextVersion("video-cap", latestSavedCapabilityVersion),
+              capability: existingCapabilityBeforeSave.capability,
+              validation_status: "verified",
+              enabled: true,
+            });
+          }
+          await adminApi.updateModelAccountModel(
+            modelDraft.account.id,
+            temporarilyDisabledModelId,
+            { ...(savedBaseInputSnapshot as any), enabled: true },
+          );
+        } catch {
+          // Preserve primary validation/API error below.
+        }
+      }
       setMutationError(errorText(caught));
     } finally {
       setBusy(false);
@@ -1466,7 +1505,7 @@ function editModel(account: ModelAccount, row: ModelAccountModel, snapshot: Admi
     providerMaxN: Number(capability?.provider_native_max_n ?? row.max_image_count ?? 1),
     promptMaxRunes: Number(capability?.prompt_max_runes ?? 2000),
     inputFormats: imageInput
-      ? (imageInput.formats ?? ["jpg", "jpeg", "png", "webp"]).map(String)
+      ? normalizeVideoImageFormatList((imageInput.formats ?? ["jpg", "jpeg", "png", "webp"]).map(String))
       : ["jpg", "jpeg", "png", "webp"],
     inputMaxMB: Math.max(1, Math.round(Number((imageInput ?? input)?.max_bytes ?? 30 * 1024 * 1024) / (1024 * 1024))),
     rateRows,
@@ -1614,6 +1653,17 @@ function validateModelDraft(draft: ModelDraft): Record<string, string> {
     errors.durations = "至少选择一个支持时长。";
   }
   if (!draft.resolutions.length) errors.resolutions = "至少选择一个支持分辨率。";
+  else if (
+    (draft.account.adapter_type === "seedance" && !draft.modelCode.trim().toLowerCase().startsWith("ep-")) ||
+    draft.account.adapter_type === "minimax"
+  ) {
+    const unsupportedRes = draft.resolutions.filter(
+      (res) => !rules.resolutionOptions.some((allowed) => allowed.toLowerCase() === res.toLowerCase()),
+    );
+    if (unsupportedRes.length) {
+      errors.resolutions = `当前型号官方计费仅支持 ${rules.resolutionOptions.join(" / ")}，请移除不支持的分辨率：${unsupportedRes.join("、")}。`;
+    }
+  }
   if (!draft.ratios.length) errors.ratios = "至少选择一个支持比例。";
   if (rules.supportsAudioGeneration && !draft.audioModes.length) errors.audioModes = "至少选择一个音频模式。";
   if (rules.hasImageInputs) {
@@ -1687,12 +1737,40 @@ function videoTaskLabel(value: string) {
   return videoTasks.find((item) => item.value === value)?.label ?? value;
 }
 
+function normalizeVideoImageFormatList(values: string[]) {
+  const aliasMap: Record<string, string> = {
+    "image/jpg": "jpg",
+    "image/jpeg": "jpeg",
+    "image/png": "png",
+    "image/webp": "webp",
+    "image/bmp": "bmp",
+    "image/tiff": "tiff",
+    "image/tif": "tiff",
+    "image/gif": "gif",
+    "image/heic": "heic",
+    "image/heif": "heif",
+  };
+  const out: string[] = [];
+  for (const raw of values) {
+    const key = raw.trim().toLowerCase();
+    if (!key) continue;
+    const canonical = aliasMap[key] ?? key;
+    if (!out.includes(canonical)) out.push(canonical);
+  }
+  return out.length ? out : ["jpg", "jpeg", "png", "webp"];
+}
+
 function normalizeRatio(value: string) {
-  const parts = value.trim().split(":").map((item) => Number(item));
+  const trimmed = value.trim();
+  if (trimmed.toLowerCase() === "adaptive") return "adaptive";
+  const parts = trimmed.split(":").map((item) => Number(item));
   if (parts.length !== 2 || parts.some((item) => !Number.isFinite(item) || item <= 0)) return "";
+  const w = Math.round(parts[0]);
+  const h = Math.round(parts[1]);
+  if ((w === 21 && h === 9) || (w === 9 && h === 21)) return `${w}:${h}`;
   const gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : a);
-  const divisor = gcd(Math.round(parts[0]), Math.round(parts[1])) || 1;
-  return `${parts[0] / divisor}:${parts[1] / divisor}`;
+  const divisor = gcd(w, h) || 1;
+  return `${w / divisor}:${h / divisor}`;
 }
 
 function nextVersion(prefix: string, current?: string) {

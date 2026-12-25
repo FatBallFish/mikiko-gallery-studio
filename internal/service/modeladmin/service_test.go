@@ -345,4 +345,81 @@ func TestServiceSavesGemini31FlashImageExtendedAspectRatiosAndRejectsUnsupported
 	if _, err := svc.CreateModelAccountModel(ctx, nonNativeReq); err == nil || !strings.Contains(err.Error(), "supported_ratios") {
 		t.Fatalf("expected non-native model with 1:8 ratio to fail, got %v", err)
 	}
+
+	// Non-native Codex GPT Image 2.5 / 2.6 must preserve 21:9 verbatim without mutating to 7:3.
+	codexModel, err := svc.CreateModelAccountModel(ctx, domainmodeladmin.ModelAccountModelWriteRequest{
+		AccountID:              openAIAccount.ID,
+		ModelCode:              "gpt-image-2.6-flare",
+		DisplayName:            "GPT Image 2.6 Flare",
+		TaskTypes:              []string{"text_to_image", "image_edit"},
+		BaseResolution:         []string{"1K", "2K", "4K"},
+		Quality:                []string{"auto", "high"},
+		MaxReferenceImageCount: 10,
+		MaxImageCount:          4,
+		SizeModes:              []string{"auto", "ratio", "pixel"},
+		SupportedRatios:        []string{"1:1", "16:9", "9:16", "4:3", "3:4", "21:9"},
+		SupportedPixelSizes:    []string{"1024x1024", "1536x1024", "1024x1536"},
+		SupportsCustomRatio:    true,
+		SupportsCustomSize:     true,
+		MinWidth:               256,
+		MaxWidth:               3840,
+		MinHeight:              256,
+		MaxHeight:              3840,
+		OutputFormat:           []string{"png", "jpeg", "webp"},
+		CostPerImage:           "0.08000",
+		Currency:               "CNY",
+		Enabled:                true,
+	})
+	if err != nil {
+		t.Fatalf("CreateModelAccountModel(gpt-image-2.6-flare): %v", err)
+	}
+	has21x9 := false
+	for _, r := range codexModel.SupportedRatios {
+		if r == "7:3" {
+			t.Fatalf("21:9 was unexpectedly mutated to 7:3: %v", codexModel.SupportedRatios)
+		}
+		if r == "21:9" {
+			has21x9 = true
+		}
+	}
+	if !has21x9 {
+		t.Fatalf("expected 21:9 in codexModel.SupportedRatios: %v", codexModel.SupportedRatios)
+	}
+
+	// Bailian Wanxiang 2.7 Image Pro must save cleanly under qwen_image account.
+	qwenAccount, err := svc.CreateModelAccount(ctx, domainmodeladmin.ModelAccountWriteRequest{
+		Name: "Bailian Native", AdapterType: domainmodeladmin.AdapterTypeQwenImage, AuthType: domainmodeladmin.AuthTypeAPIKey,
+		BaseURL: "https://ws-demo.cn-beijing.maas.aliyuncs.com", Credentials: map[string]string{"api_key": "k"}, Status: domainmodeladmin.ModelAccountStatusEnabled,
+	})
+	if err != nil {
+		t.Fatalf("CreateModelAccount(qwen_image): %v", err)
+	}
+	if _, err := svc.CreateModelAccountModel(ctx, domainmodeladmin.ModelAccountModelWriteRequest{
+		AccountID:              qwenAccount.ID,
+		ModelCode:              "wan2.7-image-pro",
+		DisplayName:            "通义万相 2.7 Image Pro",
+		TaskTypes:              []string{"text_to_image", "image_edit"},
+		BaseResolution:         []string{"1K", "2K", "4K"},
+		Quality:                []string{"auto"},
+		MaxReferenceImageCount: 6,
+		MaxImageCount:          4,
+		SizeModes:              []string{"auto", "pixel"},
+		SupportedPixelSizes:    []string{"1024x1024", "1536x1024", "2048x2048", "4096x4096"},
+		SupportsCustomSize:     true,
+		MinWidth:               16,
+		MaxWidth:               4096,
+		MinHeight:              16,
+		MaxHeight:              4096,
+		OutputFormat:           []string{"png"},
+		Currency:               "CNY",
+		Enabled:                true,
+		Extra: map[string]any{
+			"media_type": "image",
+			"native_image": map[string]any{
+				"model": "wan2.7-image-pro",
+			},
+		},
+	}); err != nil {
+		t.Fatalf("CreateModelAccountModel(wan2.7-image-pro): %v", err)
+	}
 }

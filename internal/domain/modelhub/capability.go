@@ -456,21 +456,31 @@ func normalizeResolveRequestWithMaxAspectRatio(req ResolveRequest, maxAllowedAsp
 		if !ok {
 			return req, generationFieldError("pixel_size", "format", "像素尺寸格式不合法", map[string]any{"example": "1024x1024"})
 		}
-		if width%imageSizeMultiple != 0 || height%imageSizeMultiple != 0 {
-			return req, generationFieldError("pixel_size", "multiple_of_16", "宽高必须为 16 的倍数", map[string]any{"multiple": imageSizeMultiple})
-		}
-		if width > imageMaxEdge {
-			return req, generationFieldError("width", "range", "宽度超出平台限制", map[string]any{"min": imageSizeMultiple, "max": imageMaxEdge})
-		}
-		if height > imageMaxEdge {
-			return req, generationFieldError("height", "range", "高度超出平台限制", map[string]any{"min": imageSizeMultiple, "max": imageMaxEdge})
-		}
-		pixels := width * height
-		if pixels < imageMinPixels || pixels > imageMaxPixels {
-			return req, generationFieldError("pixel_size", "pixel_count", "总像素数超出平台限制", map[string]any{"min": imageMinPixels, "max": imageMaxPixels})
-		}
-		if maxFloat(float64(width)/float64(height), float64(height)/float64(width)) > imageMaxAspectRatio {
-			return req, generationFieldError("pixel_size", "max_ratio", "宽高比例超出平台限制", map[string]any{"max": int(imageMaxAspectRatio)})
+		if maxAllowedAspectRatio <= imageMaxAspectRatio {
+			if width%imageSizeMultiple != 0 || height%imageSizeMultiple != 0 {
+				return req, generationFieldError("pixel_size", "multiple_of_16", "宽高必须为 16 的倍数", map[string]any{"multiple": imageSizeMultiple})
+			}
+			if width > imageMaxEdge {
+				return req, generationFieldError("width", "range", "宽度超出平台限制", map[string]any{"min": imageSizeMultiple, "max": imageMaxEdge})
+			}
+			if height > imageMaxEdge {
+				return req, generationFieldError("height", "range", "高度超出平台限制", map[string]any{"min": imageSizeMultiple, "max": imageMaxEdge})
+			}
+			pixels := width * height
+			if pixels < imageMinPixels || pixels > imageMaxPixels {
+				return req, generationFieldError("pixel_size", "pixel_count", "总像素数超出平台限制", map[string]any{"min": imageMinPixels, "max": imageMaxPixels})
+			}
+			if maxFloat(float64(width)/float64(height), float64(height)/float64(width)) > imageMaxAspectRatio {
+				return req, generationFieldError("pixel_size", "max_ratio", "宽高比例超出平台限制", map[string]any{"max": int(imageMaxAspectRatio)})
+			}
+		} else {
+			pixels := int64(width) * int64(height)
+			if pixels < 262144 || pixels > 17203200 {
+				return req, generationFieldError("pixel_size", "pixel_count", "总像素数超出平台限制", map[string]any{"min": 262144, "max": 17203200})
+			}
+			if maxFloat(float64(width)/float64(height), float64(height)/float64(width)) > maxAllowedAspectRatio {
+				return req, generationFieldError("pixel_size", "max_ratio", "宽高比例超出平台限制", map[string]any{"max": int(maxAllowedAspectRatio)})
+			}
 		}
 		size := fmt.Sprintf("%dx%d", width, height)
 		req.SizeMode = SizeModePixel
@@ -582,8 +592,34 @@ func NormalizeRatio(value string) string {
 	if !ok {
 		return ""
 	}
+	if (width == 21 && height == 9) || (width == 9 && height == 21) {
+		return fmt.Sprintf("%d:%d", width, height)
+	}
 	divisor := gcd(width, height)
 	return fmt.Sprintf("%d:%d", width/divisor, height/divisor)
+}
+
+func containsCompatibleRatio(values []string, target string) bool {
+	if containsString(values, target) {
+		return true
+	}
+	tw, th, ok := parseRatio(target)
+	if !ok {
+		return false
+	}
+	td := gcd(tw, th)
+	trw, trh := tw/td, th/td
+	for _, item := range values {
+		iw, ih, itemOK := parseRatio(item)
+		if !itemOK {
+			continue
+		}
+		id := gcd(iw, ih)
+		if iw/id == trw && ih/id == trh {
+			return true
+		}
+	}
+	return false
 }
 
 func normalizeSizeModes(values []string) []string {

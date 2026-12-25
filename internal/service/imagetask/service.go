@@ -1386,7 +1386,14 @@ func applyProviderImageSize(req *provider.ImageRequest, task domainimagetask.Tas
 }
 
 func isGPTImage2Model(model string, candidate modelhub.ProviderCandidate) bool {
-	return strings.EqualFold(strings.TrimSpace(model), "gpt-image-2") || strings.EqualFold(strings.TrimSpace(candidate.ModelCode), "gpt-image-2")
+	return isGPTImage2FamilyCode(model) || isGPTImage2FamilyCode(candidate.ModelCode)
+}
+
+func isGPTImage2FamilyCode(code string) bool {
+	lower := strings.ToLower(strings.TrimSpace(code))
+	return lower == "gpt-image-2" ||
+		strings.HasPrefix(lower, "gpt-image-2-") ||
+		strings.HasPrefix(lower, "gpt-image-2.")
 }
 
 func isGPTImage2CodexSource(model string, candidate modelhub.ProviderCandidate) bool {

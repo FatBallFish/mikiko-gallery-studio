@@ -291,6 +291,15 @@ assert.equal(bananaFlash31Rules.supportsReferenceImages, true)
 assert.equal(bananaFlash31Rules.maxReferenceImagesCap, 14)
 assert.ok(bananaFlash31Rules.ratioOptions.includes('1:8'))
 
+for (const codexModel of ['gpt-image-2', 'gpt-image-2-zx', 'gpt-image-2.5-flare', 'gpt-image-2.5-sunburst', 'gpt-image-2.6-flare', 'gpt-image-2.6-sunburst']) {
+  const codexRules = resolveImageModelCapabilityRules('openai_compatible', codexModel, ['text_to_image', 'image_edit'])
+  assert.deepEqual(codexRules.allowedSizeModes, ['auto', 'ratio', 'pixel'], `Codex ${codexModel} must preserve ratio mode`)
+  assert.ok(codexRules.ratioOptions.includes('21:9'), `Codex ${codexModel} must include 21:9 ratio`)
+}
+const wan27ProRules = resolveImageModelCapabilityRules('qwen_image', 'wan2.7-image-pro', ['text_to_image', 'image_edit'])
+assert.equal(wan27ProRules.maxNativeOutputCount, 4)
+assert.equal(wan27ProRules.maxReferenceImagesCap, 6)
+
 // 13. Text Agent built-in scenario 1:1 code alignment & strict JSON schema prompts
 const textAgentSource = readFileSync(new URL('./pages/TextAgentRoutingPanel.tsx', import.meta.url), 'utf8')
 for (const builtinCode of [

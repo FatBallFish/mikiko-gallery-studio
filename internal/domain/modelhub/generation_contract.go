@@ -75,7 +75,7 @@ func NormalizeGenerationRequest(capability ImageModelCapability, req GenerationR
 		if maxFloat(float64(widthRatio)/float64(heightRatio), float64(heightRatio)/float64(widthRatio)) > imageMaxAspectRatio {
 			return NormalizedGenerationRequest{}, generationFieldError("aspect_ratio", "max_ratio", "比例超出当前模型限制", map[string]any{"max": int(imageMaxAspectRatio)})
 		}
-		if !containsString(capability.SupportedRatios, ratio) && !capability.SupportsCustomRatio {
+		if !containsCompatibleRatio(capability.SupportedRatios, ratio) && !capability.SupportsCustomRatio {
 			return NormalizedGenerationRequest{}, generationFieldError("aspect_ratio", "unsupported", "当前模型不支持自定义比例", nil)
 		}
 		size, err := CalculateImageSizeWithinCapability(base, ratio, capability)

@@ -40,6 +40,111 @@ export type ImageAdapterCapabilityProfile = {
 
 const OPENAI_IMAGE_PRESETS: ImageModelPreset[] = [
   {
+    code: 'gpt-image-2.6-flare',
+    displayName: 'GPT Image 2.6 Flare',
+    description: 'Codex 最新一代高动态光影旗舰生图与参考图编辑模型，支持 1K~4K 按比例/像素/自动出图',
+    taskTypes: ['text_to_image', 'image_edit'],
+    baseResolution: ['1K', '2K', '4K'],
+    sizeModes: ['auto', 'ratio', 'pixel'],
+    supportedRatios: ['1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3', '21:9'],
+    supportedPixelSizes: ['1024x1024', '1536x1024', '1024x1536', '1280x720', '720x1280', '1024x768', '768x1024'],
+    supportsCustomRatio: true,
+    supportsCustomSize: true,
+    quality: ['auto', 'low', 'medium', 'high'],
+    outputFormat: ['png', 'jpeg', 'webp'],
+    supportedBackgrounds: ['auto', 'opaque', 'transparent'],
+    supportsOutputCompression: true,
+    moderation: [],
+    maxImageCount: '4',
+    maxReferenceImageCount: '10',
+    costPerImage: '0.08000',
+    currency: 'CNY',
+  },
+  {
+    code: 'gpt-image-2.6-sunburst',
+    displayName: 'GPT Image 2.6 Sunburst',
+    description: 'Codex 2.6 商业级高色彩张力与质感生图/编辑模型，支持 1K~4K 按比例与像素控制',
+    taskTypes: ['text_to_image', 'image_edit'],
+    baseResolution: ['1K', '2K', '4K'],
+    sizeModes: ['auto', 'ratio', 'pixel'],
+    supportedRatios: ['1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3', '21:9'],
+    supportedPixelSizes: ['1024x1024', '1536x1024', '1024x1536', '1280x720', '720x1280', '1024x768', '768x1024'],
+    supportsCustomRatio: true,
+    supportsCustomSize: true,
+    quality: ['auto', 'low', 'medium', 'high'],
+    outputFormat: ['png', 'jpeg', 'webp'],
+    supportedBackgrounds: ['auto', 'opaque', 'transparent'],
+    supportsOutputCompression: true,
+    moderation: [],
+    maxImageCount: '4',
+    maxReferenceImageCount: '10',
+    costPerImage: '0.08000',
+    currency: 'CNY',
+  },
+  {
+    code: 'gpt-image-2.5-flare',
+    displayName: 'GPT Image 2.5 Flare',
+    description: 'Codex 2.5 高速精细光影生图与多参考图编辑主力模型（1K~4K 全画幅比例）',
+    taskTypes: ['text_to_image', 'image_edit'],
+    baseResolution: ['1K', '2K', '4K'],
+    sizeModes: ['auto', 'ratio', 'pixel'],
+    supportedRatios: ['1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3', '21:9'],
+    supportedPixelSizes: ['1024x1024', '1536x1024', '1024x1536', '1280x720', '720x1280', '1024x768', '768x1024'],
+    supportsCustomRatio: true,
+    supportsCustomSize: true,
+    quality: ['auto', 'low', 'medium', 'high'],
+    outputFormat: ['png', 'jpeg', 'webp'],
+    supportedBackgrounds: ['auto', 'opaque', 'transparent'],
+    supportsOutputCompression: true,
+    moderation: [],
+    maxImageCount: '4',
+    maxReferenceImageCount: '10',
+    costPerImage: '0.06000',
+    currency: 'CNY',
+  },
+  {
+    code: 'gpt-image-2.5-sunburst',
+    displayName: 'GPT Image 2.5 Sunburst',
+    description: 'Codex 2.5 明快色彩与插画海报强化版生图/编辑模型（1K~4K 全画幅比例）',
+    taskTypes: ['text_to_image', 'image_edit'],
+    baseResolution: ['1K', '2K', '4K'],
+    sizeModes: ['auto', 'ratio', 'pixel'],
+    supportedRatios: ['1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3', '21:9'],
+    supportedPixelSizes: ['1024x1024', '1536x1024', '1024x1536', '1280x720', '720x1280', '1024x768', '768x1024'],
+    supportsCustomRatio: true,
+    supportsCustomSize: true,
+    quality: ['auto', 'low', 'medium', 'high'],
+    outputFormat: ['png', 'jpeg', 'webp'],
+    supportedBackgrounds: ['auto', 'opaque', 'transparent'],
+    supportsOutputCompression: true,
+    moderation: [],
+    maxImageCount: '4',
+    maxReferenceImageCount: '10',
+    costPerImage: '0.06000',
+    currency: 'CNY',
+  },
+  {
+    code: 'gpt-image-2',
+    displayName: 'GPT Image 2',
+    description: 'Codex 标准均衡生图与图像编辑基座模型，支持 1K~4K 比例/像素/自动尺寸与透明背景',
+    taskTypes: ['text_to_image', 'image_edit'],
+    baseResolution: ['1K', '2K', '4K'],
+    sizeModes: ['auto', 'ratio', 'pixel'],
+    supportedRatios: ['1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3', '21:9'],
+    supportedPixelSizes: ['1024x1024', '1536x1024', '1024x1536', '1280x720', '720x1280', '1024x768', '768x1024'],
+    supportsCustomRatio: true,
+    supportsCustomSize: true,
+    quality: ['auto', 'low', 'medium', 'high'],
+    outputFormat: ['png', 'jpeg', 'webp'],
+    supportedBackgrounds: ['auto', 'opaque', 'transparent'],
+    supportsOutputCompression: true,
+    moderation: [],
+    maxImageCount: '4',
+    maxReferenceImageCount: '10',
+    costPerImage: '0.03000',
+    currency: 'CNY',
+  },
+  {
     code: 'gpt-image-1.5',
     displayName: 'GPT Image 1.5',
     description: 'OpenAI 旗舰生图与图像编辑模型，支持透明背景、质量档位与审核控制',
@@ -195,9 +300,9 @@ export const IMAGE_ADAPTER_PROFILES: Record<string, ImageAdapterCapabilityProfil
   },
   qwen_image: {
     adapterType: 'qwen_image',
-    label: '阿里百炼 Qwen 原生生图',
+    label: '阿里百炼 Qwen / 万相原生生图',
     defaultBaseUrl: 'https://dashscope.aliyuncs.com',
-    baseUrlHint: '填写 DashScope 服务根地址 https://dashscope.aliyuncs.com，适配器自动拼接原生多模态路径。',
+    baseUrlHint: '支持标准 https://dashscope.aliyuncs.com 或百炼业务空间地址 https://{WorkspaceId}.cn-beijing.maas.aliyuncs.com，适配器自动拼接原生多模态路径。',
     allowedSizeModes: ['auto', 'pixel'],
     supportsQualityParam: false,
     supportsCustomRatioToggle: false,
@@ -205,7 +310,7 @@ export const IMAGE_ADAPTER_PROFILES: Record<string, ImageAdapterCapabilityProfil
     supportsBackgroundParam: false,
     supportsCompressionToggle: false,
     supportsModerationParam: false,
-    capabilityBanner: '当前账号为阿里百炼 Qwen 原生生图协议：按像素尺寸或自动尺寸控制画面，已自动隐藏透明背景、自定义比例与审核等级等不适用开关。',
+    capabilityBanner: '当前账号为阿里百炼原生生图协议（完整支持通义千问 Qwen Image 3.0/2.1/2.0 与通义万相 Wan 2.7/2.6 Image 系列）：按像素尺寸或自动尺寸控制画面，已自动隐藏不适用开关。',
     presets: [],
   },
   seedream_image: {
@@ -1806,6 +1911,8 @@ export function resolveImageModelCapabilityRules(
   const profile = getImageAdapterProfile(adapterType)
   const lower = modelCode.trim().toLowerCase()
   const isGptImage = lower.startsWith('gpt-image')
+  const isGptImage2Family =
+    lower === 'gpt-image-2' || lower.startsWith('gpt-image-2-') || lower.startsWith('gpt-image-2.')
   const isDalle3 = lower.includes('dall-e-3')
   const isRelayNonGpt =
     adapterType === 'openai_compatible' &&
@@ -1851,13 +1958,22 @@ export function resolveImageModelCapabilityRules(
       : 'Gemini Banana 原生按比例 + 1K/2K/4K 档位出图，最高支持 14 张参考图与单次 1~4 张并发。'
   } else if (adapterType === 'qwen_image') {
     const isQwen3 = lower.startsWith('qwen-image-3.0')
+    const isWan27 = lower.startsWith('wan2.7-')
+    const isWan26 = lower.startsWith('wan2.6-')
+    const isWan26T2I = lower === 'wan2.6-t2i'
     allowedSizeModes = ['auto', 'pixel']
-    maxNativeOutputCount = 6
-    maxReferenceImagesCap = isQwen3 ? 3 : 10
+    maxNativeOutputCount = isWan27 || isWan26 ? 4 : 6
+    maxReferenceImagesCap = isWan26T2I ? 0 : isWan26 ? 4 : isWan27 ? 6 : isQwen3 ? 3 : 10
     outputFormatOptions = ['png']
-    modelCapabilityNote = isQwen3
-      ? '通义千问 Qwen Image 3.0 原生输出 PNG，单次最多生成 6 张，图像编辑最多传入 3 张参考图。'
-      : '通义千问 Qwen Image 2.1 原生输出 PNG，单次最多生成 6 张，图像编辑最多传入 10 张参考图。'
+    modelCapabilityNote = isWan27
+      ? `通义万相 ${lower === 'wan2.7-image-pro' ? 'Wan 2.7 Image Pro（最高支持 4K）' : 'Wan 2.7 Image（最高支持 2K）'} 原生输出 PNG，单次最多生成 4 张，图像编辑最多传入 6 张参考图。`
+      : isWan26T2I
+        ? '通义万相 Wan 2.6 T2I 纯文生图型号原生输出 PNG（支持 1:4 ~ 4:1 画幅），不接收参考图输入。'
+        : isWan26
+          ? '通义万相 Wan 2.6 Image 原生输出 PNG（支持 1:4 ~ 4:1 画幅），单次最多生成 4 张，图像编辑最多传入 4 张参考图。'
+          : isQwen3
+            ? '通义千问 Qwen Image 3.0 原生输出 PNG，单次最多生成 6 张，图像编辑最多传入 3 张参考图。'
+            : '通义千问 Qwen Image 2.1 / 2.0 原生输出 PNG，单次最多生成 6 张，图像编辑最多传入 10 张参考图。'
   } else if (adapterType === 'seedream_image') {
     allowedSizeModes = ['pixel']
     maxNativeOutputCount = 1
@@ -1875,6 +1991,14 @@ export function resolveImageModelCapabilityRules(
     modelCapabilityNote = isFlux
       ? 'OpenRouter FLUX 系列按画幅比例出图且单次原生生成 1 张，已自动隐藏质量、像素宽高与多余开关。'
       : 'OpenRouter 聚合协议已自动屏蔽透明背景与审核等级等 OpenAI 专有字段。'
+  } else if (isGptImage2Family) {
+    allowedSizeModes = ['auto', 'ratio', 'pixel']
+    supportsCustomRatioToggle = true
+    supportsCustomSizeToggle = true
+    maxNativeOutputCount = 10
+    maxReferenceImagesCap = 10
+    ratioOptions = ['1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3', '21:9']
+    modelCapabilityNote = 'Codex GPT Image 2 / 2.5 / 2.6 系列完整支持按比例（1K/2K/4K）、按像素及自动尺寸出图；若接入 Codex 兼容网关，建议将「审核等级」留空以避免上游报 moderation 错误。'
   } else if (isGptImage) {
     allowedSizeModes = ['auto', 'pixel']
     supportsCustomRatioToggle = false
