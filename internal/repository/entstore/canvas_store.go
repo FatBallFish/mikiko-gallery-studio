@@ -574,6 +574,8 @@ func validateIntegratedMedia(ctx context.Context, client *repoent.Client, userID
 		mediaType := "image"
 		if node.Type == domaincanvas.NodeTypeVideoV2 {
 			mediaType = "video"
+		} else if node.Type == domaincanvas.NodeTypeAudioV2 {
+			mediaType = "audio"
 		}
 		// Generated originals are durable before derivative processing completes.
 		// Attaching their identity must not depend on proxy readiness; media access

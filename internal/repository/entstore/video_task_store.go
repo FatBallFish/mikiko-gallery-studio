@@ -411,9 +411,16 @@ func (s *VideoTaskStore) finalizeVideoTaskTx(ctx context.Context, tx *repoent.Tx
 		return nil, err
 	}
 	finishedAt := time.Now().UTC()
+	terminalStage := "completed"
+	switch strings.TrimSpace(req.Status) {
+	case string(domainvideo.TaskStatusCancelled):
+		terminalStage = "cancelled"
+	case string(domainvideo.TaskStatusFailed):
+		terminalStage = "failed"
+	}
 	updated, err := tx.VideoTask.UpdateOne(task).
 		SetStatus(strings.TrimSpace(req.Status)).
-		SetProgressStage("completed").
+		SetProgressStage(terminalStage).
 		SetSuccessOutputCount(req.SuccessOutputCount).
 		SetActualPoints(req.ActualPoints).
 		SetSettlementStatus("finalized").

@@ -4,6 +4,7 @@ import type { MediaAccessProjection, MediaAsset } from '../../../../shared/api-t
 import { cn } from '../../../../shared/classnames'
 import { userApi } from '../../../../shared/user-api'
 import { formatDate, useApp } from '../../components'
+import { SpotlightCard } from '../../ui/reactbits'
 import { canHoverPreview, mediaAssetMetadata, mediaAudioCoordinator, mediaHoverScheduler } from './mediaExperience'
 
 type Props = {
@@ -154,9 +155,13 @@ export function MediaAssetCard({ asset, selected = false, selectionMode = false,
   const hasPreview = Boolean(imagePreview.access?.url || posterURL || hoverURL || waveformURL)
 
   return (
+    <SpotlightCard
+      spotlightColor={asset.media_type === 'video' ? 'var(--u-spotlight-cyan)' : 'var(--u-spotlight)'}
+      className={cn(selected && 'ring-2 ring-amber-400')}
+    >
     <article
       data-media-asset-id={asset.id}
-      className={cn('u-card gl-card', selected && 'is-selected')}
+      className={cn('u-card gl-card !border-0 !bg-transparent h-full', selected && 'is-selected')}
     >
       {onSelect ? (
         <button
@@ -171,6 +176,9 @@ export function MediaAssetCard({ asset, selected = false, selectionMode = false,
           {selected ? <Check size={13} strokeWidth={2.5} aria-hidden="true" /> : null}
         </button>
       ) : null}
+      <span className="pointer-events-none absolute top-2.5 right-2.5 z-[3] rounded-full border border-white/15 bg-black/65 px-2.5 py-0.5 text-[10px] font-medium text-zinc-100 backdrop-blur-md">
+        {asset.group_name || '未归类'}
+      </span>
       <button className="u-card__media gl-card__stage" type="button" onMouseEnter={beginHover} onMouseLeave={endHover} onClick={open} aria-label={`${selectionMode ? (selected ? '取消选择' : '选择') : '预览'} ${asset.name}`}>
         {asset.media_type === 'image' && imagePreview.access?.url ? <img key={`${imagePreview.purpose}:${imagePreview.access.url}`} src={userApi.mediaAssetUrl(imagePreview.access.url, app.session?.token)} alt="" loading="lazy" draggable={false} onError={() => void imagePreview.refreshOnce()} /> : null}
         {asset.media_type === 'video' && !hoverURL && posterURL ? <img src={userApi.mediaAssetUrl(posterURL, app.session?.token)} alt="" loading="lazy" draggable={false} /> : null}
@@ -229,6 +237,7 @@ export function MediaAssetCard({ asset, selected = false, selectionMode = false,
         />
       ) : null}
     </article>
+    </SpotlightCard>
   )
 }
 

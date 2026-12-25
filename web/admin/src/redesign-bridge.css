@@ -319,5 +319,5 @@ html[data-site='admin'] .a-btn--primary {
 }
 
 html[data-site='admin'][data-theme='dark'] .a-btn--primary {
-  color: #14181d;
+  color: #ffffff;
 }

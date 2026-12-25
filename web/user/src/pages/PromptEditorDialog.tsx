@@ -16,7 +16,44 @@ export function PromptEditorActions({ optimizing, canUndo, onExpand, onOptimize,
   onOptimize: () => void
   onUndo: () => void
 }) {
-  return <div className="flex items-center gap-1">{canUndo ? <IconAction label="撤销提示词优化" onClick={onUndo}><Undo2 size={15} /></IconAction> : null}{onExpand ? <IconAction label="展开提示词编辑器" onClick={onExpand}><Maximize2 size={15} /></IconAction> : null}<IconAction label="优化提示词" disabled={optimizing} onClick={onOptimize}><Sparkles size={15} /></IconAction></div>
+  return (
+    <div className="flex items-center gap-1.5">
+      {canUndo ? (
+        <button
+          type="button"
+          title="撤销提示词优化"
+          aria-label="撤销提示词优化"
+          onClick={onUndo}
+          className="inline-flex h-7 items-center gap-1 rounded-lg border border-[var(--u-border)] bg-[var(--u-surface)] px-2 text-[11px] font-medium text-[var(--u-muted)] transition-colors hover:border-[var(--u-accent-border)] hover:text-[var(--u-text)]"
+        >
+          <Undo2 size={12} />
+          <span>撤回</span>
+        </button>
+      ) : null}
+      <button
+        type="button"
+        title="优化提示词"
+        aria-label="优化提示词"
+        disabled={optimizing}
+        onClick={onOptimize}
+        className="inline-flex h-7 items-center gap-1 rounded-lg border border-[var(--u-accent-border)] bg-[var(--u-accent-soft)] px-2.5 text-[11px] font-semibold text-[var(--u-accent-text)] transition-all hover:brightness-110 active:scale-95 disabled:cursor-not-allowed disabled:opacity-45"
+      >
+        <Sparkles size={12} />
+        <span>{optimizing ? '润色中…' : 'AI 润色'}</span>
+      </button>
+      {onExpand ? (
+        <button
+          type="button"
+          title="展开提示词编辑器"
+          aria-label="展开提示词编辑器"
+          onClick={onExpand}
+          className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-[var(--u-border)] bg-[var(--u-surface)] text-[var(--u-muted)] transition-colors hover:border-[var(--u-border-strong)] hover:text-[var(--u-text)]"
+        >
+          <Maximize2 size={13} />
+        </button>
+      ) : null}
+    </div>
+  )
 }
 
 export function PromptEditorDialog({ promptEditorRef, prompt, assets, variables, accessToken, optimization, onPromptChange, onVariableChange, onAddAsset, onPasteFiles, onClose, onOptimize, onConfirm, onApply, onCancel, onUndo, onMediaRefresh }: {

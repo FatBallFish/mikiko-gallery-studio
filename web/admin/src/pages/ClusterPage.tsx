@@ -15,6 +15,7 @@ import { healthRefreshTimeLabel } from '../healthRows'
 import { DataTable, ListPage, Pager, type ColumnDef } from '../ui/dataTable'
 import { clusterNodeRows, clusterSummary, type ClusterNodeRow } from './clusterRows'
 import { createLatestListRequestGuard } from './listRefresh'
+import { useBootstrapped } from '../ui/reactbits'
 
 type RoleFilter = '' | 'single' | 'control' | 'api' | 'worker' | 'web'
 
@@ -57,7 +58,8 @@ export function ClusterPage() {
 
   useEffect(() => {
     void load()
-    return () => requestGuard.invalidate()
+    const bootstrapped = useBootstrapped(loading)
+  return () => requestGuard.invalidate()
   }, [load, requestGuard])
 
   const rows = useMemo(() => clusterNodeRows(result.items), [result.items])
@@ -115,7 +117,8 @@ export function ClusterPage() {
       width: 'minmax(160px,1fr)',
       render: (row) => {
         const drifted = row.application_version_drift || row.runtime_schema_drift || row.config_revision_drift
-        return (
+        const bootstrapped = useBootstrapped(loading)
+  return (
           <Badge tone={!drifted ? 'success' : row.runtime_schema_drift ? 'danger' : 'warning'}>
             <i />{row.driftLabel}
           </Badge>
@@ -130,6 +133,7 @@ export function ClusterPage() {
     },
   ], [])
 
+  const bootstrapped = useBootstrapped(loading)
   return (
     <section style={{ minWidth: 0 }}>
       <section className="a-panel a-panel--flush">
@@ -185,9 +189,9 @@ export function ClusterPage() {
           )}
           pagination={<Pager page={page} pageSize={pageSize} total={result.total} onChange={setPage} onPageSizeChange={(size) => { setPageSize(size); setPage(1) }} />}
         >
-          {loading && !rows.length ? <LoadingBlock label="载入集群节点" /> : null}
-          {error && !rows.length ? <ErrorBlock message={error} onRetry={load} /> : null}
-          {rows.length || (!loading && !error) ? (
+          {!bootstrapped && loading ? <LoadingBlock label="载入集群节点" /> : null}
+          {error && !bootstrapped && !rows.length ? <ErrorBlock message={error} onRetry={load} /> : null}
+          {bootstrapped || rows.length ? (
             <DataTable
               columns={columns}
               rows={rows}

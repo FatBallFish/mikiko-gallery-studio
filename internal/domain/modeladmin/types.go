@@ -19,6 +19,7 @@ type LifecycleAudit struct {
 const (
 	AdapterTypeQwenImage        = "qwen_image"
 	AdapterTypeSeedreamImage    = "seedream_image"
+	AdapterTypeGeminiBanana     = "gemini_banana"
 	AdapterTypeOpenAICompatible = "openai_compatible"
 	AdapterTypeOpenRouter       = "openrouter"
 	AdapterTypeSeedance         = "seedance"

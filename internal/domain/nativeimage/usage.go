@@ -10,7 +10,7 @@ func MeteringUsage(raw json.RawMessage) json.RawMessage {
 		return nil
 	}
 	out := map[string]int64{}
-	for _, key := range []string{"output_width", "output_height", "input_image_count", "output_image_count", "image_count", "width", "height", "input_images", "generated_images", "output_tokens", "total_tokens"} {
+	for _, key := range []string{"output_width", "output_height", "input_image_count", "output_image_count", "image_count", "width", "height", "input_images", "generated_images", "prompt_tokens", "output_tokens", "thoughts_tokens", "image_tokens", "total_tokens"} {
 		if v, ok := values[key]; ok {
 			var n int64
 			if json.Unmarshal(v, &n) == nil && n >= 0 {

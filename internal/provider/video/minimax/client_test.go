@@ -499,3 +499,103 @@ func TestClientFallsBackToMIMEPrefixWhenMediaTypeMissing(t *testing.T) {
 		t.Fatalf("concrete ratio must pass through for reference tasks: %#v", body["ratio"])
 	}
 }
+
+func TestClientHailuoV1SubmitAndQueryFlow(t *testing.T) {
+	var submitBody map[string]any
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/video_generation":
+			if err := json.NewDecoder(r.Body).Decode(&submitBody); err != nil {
+				t.Fatal(err)
+			}
+			_, _ = io.WriteString(w, `{"task_id":"hl-task-1","base_resp":{"status_code":0,"status_msg":"success"}}`)
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/query/video_generation":
+			_, _ = io.WriteString(w, `{"task_id":"hl-task-1","status":"Success","file_id":"file-99","base_resp":{"status_code":0,"status_msg":"success"}}`)
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/files/retrieve":
+			_, _ = io.WriteString(w, `{"file":{"download_url":"https://cdn.minimax.chat/hl.mp4"},"base_resp":{"status_code":0,"status_msg":"success"}}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	client, err := minimax.NewClient(minimax.Config{
+		BaseURL: server.URL + "/v2", APIKey: "mm-key", ModelCode: "MiniMax-Hailuo-2.3",
+		HTTPClient: server.Client(), Verified: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	job, err := client.Submit(t.Context(), videoprovider.Request{
+		TaskID: "t1", IdempotencyKey: "idem-v1", TaskType: "text_to_video",
+		Prompt: "A whale swimming through clouds", DurationSeconds: 6,
+		Resolution: "768p", AspectRatio: "16:9",
+	})
+	if err != nil || job.ID != "hl-task-1" {
+		t.Fatalf("Hailuo v1 submit = %#v, %v", job, err)
+	}
+	if submitBody["model"] != "MiniMax-Hailuo-2.3" || submitBody["resolution"] != "768P" || submitBody["duration"] != float64(6) {
+		t.Fatalf("Hailuo v1 submit body = %#v", submitBody)
+	}
+	status, err := client.Get(t.Context(), videoprovider.JobRef{ID: "hl-task-1"})
+	if err != nil || status.State != videoprovider.StateSucceeded || len(status.Artifacts) != 1 || status.Artifacts[0].URL != "https://cdn.minimax.chat/hl.mp4" {
+		t.Fatalf("Hailuo v1 status = %#v, %v", status, err)
+	}
+}
+
+func TestClientH3LiteForcesConcreteRatioInReferenceToVideoAndS2VOmitDuration(t *testing.T) {
+	var body map[string]any
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"task_id":"mm-lite-1","base_resp":{"status_code":0,"status_msg":"success"}}`)
+	}))
+	defer server.Close()
+
+	liteClient, err := minimax.NewClient(minimax.Config{
+		BaseURL: server.URL, APIKey: "mm-key", ModelCode: "MiniMax-H3-Lite",
+		HTTPClient: server.Client(), Verified: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := liteClient.Submit(t.Context(), videoprovider.Request{
+		TaskID: "t-lite", IdempotencyKey: "idem-lite", TaskType: "reference_to_video",
+		Prompt: "参考角色奔跑", DurationSeconds: 6, Resolution: "768p", AspectRatio: "adaptive",
+		ProviderOptions: map[string]any{"prompt_optimizer": true},
+		Inputs:          []videoprovider.Input{{AssetID: "ref", Role: "reference_image", URL: "https://93.184.216.34/ref.png", MediaType: "image", MIMEType: "image/png"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if body["ratio"] != "16:9" {
+		t.Fatalf("MiniMax-H3-Lite must not use adaptive in R2V, got ratio=%#v", body["ratio"])
+	}
+	if _, leaked := body["prompt_optimizer"]; leaked {
+		t.Fatalf("V1 prompt_optimizer must not leak into V2 payload: %#v", body)
+	}
+
+	body = nil
+	s2vClient, err := minimax.NewClient(minimax.Config{
+		BaseURL: server.URL, APIKey: "mm-key", ModelCode: "S2V-01",
+		HTTPClient: server.Client(), Verified: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s2vClient.Submit(t.Context(), videoprovider.Request{
+		TaskID: "t-s2v", IdempotencyKey: "idem-s2v", TaskType: "reference_to_video",
+		Prompt: "主体人物微笑招手", DurationSeconds: 6, Resolution: "720p", AspectRatio: "16:9",
+		Inputs: []videoprovider.Input{{AssetID: "subj", Role: "reference_image", URL: "https://93.184.216.34/subj.png", MediaType: "image", MIMEType: "image/png"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, hasDur := body["duration"]; hasDur {
+		t.Fatalf("S2V-01 must omit duration: %#v", body)
+	}
+	if _, hasSubject := body["subject_reference"]; !hasSubject {
+		t.Fatalf("S2V-01 must populate subject_reference: %#v", body)
+	}
+}

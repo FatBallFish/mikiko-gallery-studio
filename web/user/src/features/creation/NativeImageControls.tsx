@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { NativeImageProfile, NativeImageRequestFields } from '../../../../shared/native-image'
 import { userApi } from '../../../../shared/user-api'
+import { PrismSelect } from '../../ui/radix-primitives'
 import { ReferenceMarkModal, markAnnotations, type Mark } from './ReferenceMarkModal'
 import { bindReferenceAnnotations, remapReferenceAnnotations, userNativeImageFields } from './nativeImageUX'
 import { nativeLayerModeUnavailableReason, nativeLayerUnavailableReason } from '../../pages/workspaceParameters'
@@ -18,7 +19,22 @@ export function NativeImageModeControl({ profile, value, referenceCount, layerPr
     onChange({ ...userNativeImageFields(value, profile, referenceCount), operation: decompose ? 'layer_decomposition' : referenceCount ? 'edit' : 'generate' })
   }
   return <div className="native-image-mode">
-    {variant === 'canvas' ? <label className="canvas-console-v2__field"><span>生成方式</span><select aria-label="生成方式" value={layer ? 'layer_decomposition' : 'regular'} disabled={disabled} onChange={(event) => change(event.target.value === 'layer_decomposition')}><option value="regular">常规生图</option><option value="layer_decomposition" disabled={Boolean(unavailable)}>图层拆分</option></select></label> : <div className="vd-modes" role="group" aria-label="生成方式">
+    {variant === 'canvas' ? (
+      <div className="canvas-console-v2__field">
+        <span>生成方式</span>
+        <PrismSelect
+          ariaLabel="生成方式"
+          value={layer ? 'layer_decomposition' : 'regular'}
+          disabled={disabled}
+          className="h-9 w-full"
+          options={[
+            { value: 'regular', label: '常规生图' },
+            { value: 'layer_decomposition', label: '图层拆分', disabled: Boolean(unavailable) },
+          ]}
+          onValueChange={(val) => change(val === 'layer_decomposition')}
+        />
+      </div>
+    ) : <div className="vd-modes" role="group" aria-label="生成方式">
       <button type="button" className={`vd-mode${!layer ? ' is-active' : ''}`} aria-pressed={!layer} disabled={disabled} onClick={() => change(false)}><b>常规生图</b><span>按引用自动文生图 / 图生图</span></button>
       <button type="button" className={`vd-mode${layer ? ' is-active' : ''}`} aria-pressed={layer} disabled={disabled || Boolean(unavailable)} onClick={() => change(true)}><b>图层拆分</b><span>单张来源图 · 输出数量固定为 1</span></button>
     </div>}

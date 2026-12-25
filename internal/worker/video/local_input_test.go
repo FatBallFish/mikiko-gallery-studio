@@ -18,6 +18,7 @@ import (
 
 	domainvideo "github.com/fatballfish/pic-gallery/internal/domain/video"
 	providervideo "github.com/fatballfish/pic-gallery/internal/provider/video"
+	"github.com/fatballfish/pic-gallery/internal/provider/video/bailian"
 	"github.com/fatballfish/pic-gallery/internal/provider/video/minimax"
 	"github.com/fatballfish/pic-gallery/internal/storage"
 )
@@ -172,7 +173,8 @@ func TestSignLocalImagesValidatesStorageAndMetadata(t *testing.T) {
 		{"missing", "minimax", func(i *providervideo.Input) { i.ObjectKey = "missing.png" }, true},
 		{"audio", "minimax", func(i *providervideo.Input) { i.MediaType = "audio" }, true},
 		{"video", "minimax", func(i *providervideo.Input) { i.MediaType = "video" }, true},
-		{"URL only provider", "bailian", func(*providervideo.Input) {}, true},
+		{"valid bailian local image", "bailian", func(*providervideo.Input) {}, false},
+		{"URL only provider", "url_only_vendor", func(*providervideo.Input) {}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			input := base
@@ -213,5 +215,123 @@ func TestSignLocalImagesValidatesStorageAndMetadata(t *testing.T) {
 	input.SizeBytes = 0
 	if _, err := runner.signInputs(t.Context(), providervideo.Request{Inputs: []providervideo.Input{input}}, "minimax"); err == nil {
 		t.Fatal("untrusted oversized file accepted")
+	}
+}
+
+func TestRunnerLocalFirstFrameReachesBailianViaDashScopeUpload(t *testing.T) {
+	content := localFrame(t)
+	uploaded := false
+	uploadedKey := ""
+	ossResolveHeader := ""
+	submittedURL := ""
+	var serverURL string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/uploads":
+			w.Header().Set("Content-Type", "application/json")
+			fmt.Fprintf(w, `{"data":{"policy":"p","signature":"s","upload_dir":"tmp/dir","upload_host":%q,"oss_access_key_id":"ak","x_oss_object_acl":"private"}}`, serverURL+"/oss")
+		case r.Method == http.MethodPost && r.URL.Path == "/oss":
+			if err := r.ParseMultipartForm(2 << 20); err != nil {
+				t.Errorf("parse multipart upload: %v", err)
+			}
+			uploaded = true
+			uploadedKey = r.FormValue("key")
+			w.WriteHeader(http.StatusOK)
+		case r.Method == http.MethodPost && strings.Contains(r.URL.Path, "video-synthesis"):
+			ossResolveHeader = r.Header.Get("X-DashScope-OssResourceResolve")
+			var payload map[string]any
+			if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+				t.Errorf("decode submit payload: %v", err)
+			}
+			inputMap, _ := payload["input"].(map[string]any)
+			if mediaArr, ok := inputMap["media"].([]any); ok && len(mediaArr) > 0 {
+				firstMedia, _ := mediaArr[0].(map[string]any)
+				submittedURL, _ = firstMedia["url"].(string)
+			} else if imgURL, ok := inputMap["img_url"].(string); ok {
+				submittedURL = imgURL
+			}
+			w.Header().Set("Content-Type", "application/json")
+			fmt.Fprint(w, `{"output":{"task_id":"bailian-local-job","task_status":"PENDING"}}`)
+		default:
+			t.Errorf("unexpected request: %s %s", r.Method, r.URL.String())
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+	serverURL = server.URL
+
+	provider, err := bailian.NewClient(bailian.Config{
+		BaseURL:   server.URL + "/api/v1",
+		APIKey:    "test-key",
+		ModelCode: "happywan",
+		Verified:  true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	backend := storage.NewLocalBackend(t.TempDir())
+	if err := backend.Put(t.Context(), "shot1.png", "image/png", content); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(content)
+	store := newMemoryStore(WorkItem{
+		ID:           "bailian-local-frame",
+		TaskID:       "task-bailian-local-frame",
+		State:        domainvideo.ItemStateQueued,
+		Version:      1,
+		ProviderCode: "bailian",
+		Request: providervideo.Request{
+			TaskType:        "image_to_video",
+			Prompt:          "缓慢推进镜头",
+			DurationSeconds: 5,
+			Resolution:      "720p",
+			AspectRatio:     "16:9",
+			Inputs: []providervideo.Input{{
+				AssetID:       "shot1",
+				Role:          "first_frame",
+				MediaType:     "image",
+				StorageDriver: "local",
+				ObjectKey:     "shot1.png",
+				MIMEType:      "image/png",
+				SizeBytes:     int64(len(content)),
+				SHA256:        hex.EncodeToString(sum[:]),
+			}},
+		},
+	})
+	runner := NewRunner(store, staticProviderResolver{provider: provider}, storage.NewStaticRouter(backend), Options{Owner: "bailian-worker"})
+	if processed, err := runner.RunOnce(t.Context()); err != nil || !processed {
+		t.Fatalf("RunOnce = %v, %v", processed, err)
+	}
+	if !uploaded || uploadedKey != "tmp/dir/shot1.png" || ossResolveHeader != "enable" || submittedURL != "oss://tmp/dir/shot1.png" || store.itemSnapshot().State != domainvideo.ItemStateProviderQueued {
+		t.Fatalf("uploaded=%v uploadedKey=%q ossResolve=%q submittedURL=%q state=%s", uploaded, uploadedKey, ossResolveHeader, submittedURL, store.itemSnapshot().State)
+	}
+}
+
+func TestSignLocalVideoReachesBailianForVideoEdit(t *testing.T) {
+	mp4Stub := []byte{0x00, 0x00, 0x00, 0x18, 'f', 't', 'y', 'p', 'i', 's', 'o', 'm', 0x00, 0x00, 0x02, 0x00, 'i', 's', 'o', 'm', 'i', 's', 'o', '2'}
+	backend := storage.NewLocalBackend(t.TempDir())
+	if err := backend.Put(t.Context(), "clip.mp4", "video/mp4", mp4Stub); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(mp4Stub)
+	runner := NewRunner(nil, nil, storage.NewStaticRouter(backend), Options{})
+	got, err := runner.signInputs(t.Context(), providervideo.Request{
+		TaskType: "video_edit",
+		Inputs: []providervideo.Input{{
+			AssetID:       "clip1",
+			Role:          "reference_video",
+			MediaType:     "video",
+			StorageDriver: "local",
+			ObjectKey:     "clip.mp4",
+			MIMEType:      "video/mp4",
+			SizeBytes:     int64(len(mp4Stub)),
+			SHA256:        hex.EncodeToString(sum[:]),
+		}},
+	}, "bailian")
+	if err != nil {
+		t.Fatalf("bailian local video signInputs failed: %v", err)
+	}
+	if !bytes.Equal(got.Inputs[0].Data, mp4Stub) || got.Inputs[0].URL != "" {
+		t.Fatalf("expected bounded video bytes in Data, got len=%d url=%q", len(got.Inputs[0].Data), got.Inputs[0].URL)
 	}
 }

@@ -158,8 +158,9 @@ export function monitoringDiagnostics(
 }
 
 function routeStatus(route: AdminMonitoringRoute): { label: string; tone: SemanticTone } {
-  if (route.server_error_rate > 5 || route.p95_ms > 2000) return { label: '异常', tone: 'danger' }
-  if (route.server_error_rate >= 1 || route.p95_ms >= 1000 || route.client_error_rate >= 10) return { label: '承压', tone: 'warning' }
+  const isStreamRoute = /\/stream(?:\b|\/|$)/i.test(route.route)
+  if (route.server_error_rate > 5 || (!isStreamRoute && route.p95_ms > 2000)) return { label: '异常', tone: 'danger' }
+  if (route.server_error_rate >= 1 || (!isStreamRoute && route.p95_ms >= 1000) || route.client_error_rate >= 10) return { label: '承压', tone: 'warning' }
   return { label: '正常', tone: 'success' }
 }
 

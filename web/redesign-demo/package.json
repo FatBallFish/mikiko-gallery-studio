@@ -10,6 +10,8 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@phosphor-icons/react": "^2.1.10",
+    "motion": "^15.0.3",
     "react": "^19.1.0",
     "react-dom": "^19.1.0"
   },

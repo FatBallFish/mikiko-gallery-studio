@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { AuditLog } from '../../../shared/api-types'
+import type { AdminMetric, AuditLog } from '../../../shared/api-types'
 import { adminApi } from '../../../shared/admin-api'
-import { Badge, Drawer, EmptyBlock, ErrorBlock, InlineFeedback, LoadingBlock, PageHeader, RefreshIconButton } from '../components'
+import { Badge, Button, Drawer, EmptyBlock, ErrorBlock, InlineFeedback, LoadingBlock, MetricStrip, PageHeader, RefreshIconButton } from '../components'
 import type { ColumnDef } from '../ui/dataTable'
 import { DataTable, FilterToolbar, ListPage, Pager } from '../ui/dataTable'
+import { AdminSearchInput, AdminSelect } from '../ui/adminPrimitives'
+import { useBootstrapped } from '../ui/reactbits'
 import { XIcon } from '../ui/listIcons'
 import {
   auditActionOptions,
@@ -64,6 +66,17 @@ export function AuditPage({ onFeedback }: { onFeedback: (title: string, detail?:
     return matchesAction && matchesResult && (!query.trim() || haystack.includes(query.trim().toLowerCase()))
   }), [actionFilter, query, resultFilter, rows])
   const pagedRows = useMemo(() => visibleRows.slice((page - 1) * pageSize, page * pageSize), [page, pageSize, visibleRows])
+  const auditMetrics = useMemo<AdminMetric[]>(() => {
+    const okCount = rows.filter((r) => (r.result || 'success') === 'success').length
+    const badCount = rows.length - okCount
+    const actionKinds = new Set(rows.map((r) => r.action).filter(Boolean)).size
+    return [
+      { label: '审计记录总数', value: String(rows.length), trend: `当前筛选匹配 ${visibleRows.length} 条`, tone: 'neutral' },
+      { label: '执行成功', value: String(okCount), trend: '关键配置与变更已落库', tone: 'good' },
+      { label: '失败或已拒绝', value: String(badCount), trend: badCount ? '建议点开详情核查来源 IP' : '近期无异常拦截', tone: badCount ? 'warn' : 'good' },
+      { label: '覆盖动作类型', value: String(actionKinds), trend: '保留期 180 天', tone: 'neutral' },
+    ]
+  }, [rows, visibleRows.length])
 
   useEffect(() => { setPage(1) }, [query, actionFilter, resultFilter])
 
@@ -97,32 +110,31 @@ export function AuditPage({ onFeedback }: { onFeedback: (title: string, detail?:
     }
   }
 
-  if (loading && !rows.length) return <LoadingBlock label="载入审计日志" />
-  if (error && !rows.length) return <ErrorBlock message={error} onRetry={load} />
+  const bootstrapped = useBootstrapped(loading)
+  if (!bootstrapped && loading) return <LoadingBlock label="载入审计日志" />
+  if (error && !bootstrapped && !rows.length) return <ErrorBlock message={error} onRetry={load} />
 
   return (
     <section className="a-page-stack">
       <PageHeader
         eyebrow="Audit Trail"
         title="审计日志"
-        description="管理员操作与敏感变更。操作人、对象与结果直接展示，详情在抽屉中查看完整上下文。"
-        primaryAction={<button type="button" className="a-btn a-btn--sm a-btn--primary" onClick={exportVisibleRows} disabled={!visibleRows.length}>导出日志</button>}
+        description="管理员操作与敏感变更全程留痕。支持按关键词、动作与结果即时筛选，点击任意记录可在右侧抽屉查看完整上下文快照。"
+        primaryAction={<Button variant="primary" size="sm" onClick={exportVisibleRows} disabled={!visibleRows.length}>导出日志</Button>}
         secondaryActions={<RefreshIconButton label="刷新审计日志" refreshing={loading} onClick={() => void load()} />}
       />
       {error ? <InlineFeedback tone="danger" message={`审计日志刷新失败：${error}`} /> : null}
-      {loading && rows.length ? <InlineFeedback tone="neutral" message="正在刷新审计日志，当前数据会保留到新结果返回。" /> : null}
+      <MetricStrip metrics={auditMetrics} />
       <ListPage
-        resultSummary={<><h2>操作记录</h2><p>按发生时间倒序；详情包含来源 IP、User Agent 与上下文。</p></>}
-        actions={<span className="a-hint">保留 180 天</span>}
         filters={(
           <form onSubmit={(event) => event.preventDefault()}>
             <FilterToolbar
               fields={[
-                { key: 'query', label: '搜索', primary: true, minWidth: '240px', maxWidth: '420px', control: <input className="a-input" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={auditSearchPlaceholder} /> },
-                { key: 'action', label: '动作', primary: true, control: <select className="a-select" value={actionFilter} onChange={(event) => setActionFilter(event.target.value)}>{actionOptions.map((action) => <option key={action.value} value={action.value}>{action.label}</option>)}</select> },
-                { key: 'result', label: '结果', primary: true, control: <select className="a-select" value={resultFilter} onChange={(event) => setResultFilter(event.target.value)}>{resultOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select> },
+                { key: 'query', label: '搜索', primary: true, minWidth: '240px', maxWidth: '420px', control: <AdminSearchInput value={query} onValueChange={setQuery} placeholder={auditSearchPlaceholder} /> },
+                { key: 'action', label: '动作', primary: true, control: <AdminSelect ariaLabel="筛选审计动作" value={actionFilter} options={actionOptions} onValueChange={setActionFilter} /> },
+                { key: 'result', label: '结果', primary: true, control: <AdminSelect ariaLabel="筛选执行结果" value={resultFilter} options={resultOptions} onValueChange={setResultFilter} /> },
               ]}
-              actions={<button type="button" className="a-btn a-btn--sm a-btn--quiet" onClick={clearFilters}><XIcon className="size-4" /><span>清空筛选</span></button>}
+              actions={<Button variant="ghost" size="sm" onClick={clearFilters}><XIcon className="size-4" /><span>清空筛选</span></Button>}
               resultSummary={`共载入 ${rows.length} 条审计 · 匹配 ${visibleRows.length} 条 · 保留 180 天`}
             />
           </form>
@@ -130,6 +142,7 @@ export function AuditPage({ onFeedback }: { onFeedback: (title: string, detail?:
         pagination={<Pager page={page} pageSize={pageSize} total={visibleRows.length} onChange={setPage} onPageSizeChange={(size) => { setPageSize(size); setPage(1) }} />}
       >
         <DataTable
+          refreshing={loading && rows.length > 0}
           columns={auditColumns((row) => { setSelected(row); setCopyNotice('') })}
           rows={pagedRows}
           rowKey={(row) => row.id}

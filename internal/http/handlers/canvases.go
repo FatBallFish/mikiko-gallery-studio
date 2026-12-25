@@ -109,6 +109,8 @@ func (a *API) HandleCanvasDetail(w http.ResponseWriter, r *http.Request) {
 		a.handleCanvasRuns(w, r, user.ID, canvasID, parts)
 	case "nodes":
 		a.handleCanvasNodes(w, r, user, canvasID, parts)
+	case "clip-export":
+		a.handleCanvasClipExport(w, r, user, canvasID)
 	default:
 		httpx.WriteError(w, r, errs.New(http.StatusNotFound, errs.CodeNotFound, "canvas route not found"))
 	}

@@ -1,12 +1,16 @@
 import { continueMediaCreation, mediaDownloadFilename } from './mediaCreationNavigation'
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { AnimatePresence, motion } from 'motion/react'
 import {
   ExternalLink,
+  Folder,
   FolderInput,
+  FolderPlus,
   Image as ImageIcon,
   MoreHorizontal,
   Pencil,
   RefreshCw,
+  Search,
   Trash2,
   Upload,
   X,
@@ -15,7 +19,7 @@ import type { ImageResult, MediaAsset, MediaBatchAction, MediaType, Project, Pub
 import { userApi } from '../../../../shared/user-api'
 import { cn } from '../../../../shared/classnames'
 import { useProjects } from '../../ProjectContext'
-import { EmptyState, ErrorState, GalleryFilterToolbar, ImageDetailModal, copyText, imageRatioLabel, useApp, type ImageDetailAction } from '../../components'
+import { EmptyState, ErrorState, GalleryFilterToolbar, ImageDetailModal, Modal, copyText, imageRatioLabel, useApp, type ImageDetailAction } from '../../components'
 import { userHashForRoute } from '../../routeState'
 import { MediaAssetCard, formatBytes } from './MediaAssetCard'
 import { MediaGroupSelectionDialog } from './MediaGroupSelectionDialog'
@@ -37,6 +41,7 @@ import {
 import { MEDIA_ASSETS_CHANGED_EVENT } from './UploadTray'
 import { pollGalleryExportJob } from '../../pages/galleryBatchActions'
 import { OverlayPortal } from '../../ui/overlayPortal'
+import { PrismSelect } from '../../ui/radix-primitives'
 import './media-redesign.css'
 
 type FilterState = {
@@ -97,6 +102,13 @@ export function MediaAssetsPage() {
   const [refreshKey, setRefreshKey] = useState(0)
   const [groupTarget, setGroupTarget] = useState<MediaAsset | 'batch' | null>(null)
   const [targetProjectID, setTargetProjectID] = useState('')
+  const [serverGroups, setServerGroups] = useState<string[]>([])
+  const [localGroups, setLocalGroups] = useState<string[]>([])
+  const [projectAllAssets, setProjectAllAssets] = useState<MediaAsset[]>([])
+  const [createGroupOpen, setCreateGroupOpen] = useState(false)
+  const [inlineCreatingGroup, setInlineCreatingGroup] = useState(false)
+  const [newGroupName, setNewGroupName] = useState('')
+  const [renameTarget, setRenameTarget] = useState<{ asset: MediaAsset; name: string } | null>(null)
   const requestVersion = useRef(0)
   const selectionSurfaceRef = useRef<HTMLDivElement | null>(null)
   const suppressCardActionUntilRef = useRef(0)
@@ -141,6 +153,33 @@ export function MediaAssetsPage() {
   }, [filters, nextCursor, projects.selectedProjectID])
 
   useEffect(() => { void load(false) }, [projects.selectedProjectID, filters.mediaType, filters.sourceType, filters.groupName, filters.status, filters.visibilityStatus, filters.keyword, filters.sort, refreshKey])
+
+  useEffect(() => {
+    if (!projects.selectedProjectID) {
+      setServerGroups([])
+      setLocalGroups([])
+      return undefined
+    }
+    const storageKey = `mgs:persistent-media-groups:${projects.selectedProjectID}`
+    try {
+      const saved = JSON.parse(window.localStorage.getItem(storageKey) ?? '[]') as unknown
+      if (Array.isArray(saved)) {
+        setLocalGroups(saved.filter((item): item is string => typeof item === 'string' && Boolean(item.trim())))
+      } else {
+        setLocalGroups([])
+      }
+    } catch {
+      setLocalGroups([])
+    }
+    let alive = true
+    void userApi.listMediaGroups(projects.selectedProjectID).then((fetched) => {
+      if (alive) setServerGroups(fetched.filter(Boolean))
+    }).catch(() => undefined)
+    void userApi.listMediaAssets({ project_id: projects.selectedProjectID, limit: 200, sort_by: 'created_at', sort_order: 'desc' }).then((page) => {
+      if (alive) setProjectAllAssets(page.items.filter((item) => item.project_id === projects.selectedProjectID))
+    }).catch(() => undefined)
+    return () => { alive = false }
+  }, [projects.selectedProjectID, refreshKey])
   useEffect(() => {
     const refresh = (event: Event) => {
       const detail = (event as CustomEvent<{ projectID?: string }>).detail
@@ -178,7 +217,41 @@ export function MediaAssetsPage() {
     return () => { alive = false }
   }, [preview?.id, preview?.version, preview?.media_type, app.session?.token])
 
-  const groups = useMemo(() => Array.from(new Set(items.map((item) => item.group_name).filter(Boolean))).sort(), [items])
+  const groups = useMemo(
+    () => Array.from(new Set([
+      ...serverGroups,
+      ...localGroups,
+      ...projectAllAssets.map((item) => item.group_name).filter(Boolean),
+      ...items.map((item) => item.group_name).filter(Boolean),
+    ])).sort((a, b) => a.localeCompare(b, 'zh-CN')),
+    [items, localGroups, projectAllAssets, serverGroups],
+  )
+
+  const overviewSource = projectAllAssets.length >= items.length ? projectAllAssets : items
+  const projectSummary = useMemo(() => {
+    const images = overviewSource.filter((item) => item.media_type === 'image').length
+    const videos = overviewSource.filter((item) => item.media_type === 'video').length
+    const storage = overviewSource.reduce((sum, item) => sum + (Number.isFinite(item.file_size_bytes) ? item.file_size_bytes : 0), 0)
+    const countsByGroup: Record<string, number> = {}
+    for (const item of overviewSource) {
+      if (item.group_name) countsByGroup[item.group_name] = (countsByGroup[item.group_name] ?? 0) + 1
+    }
+    return { total: overviewSource.length, images, videos, storage, countsByGroup }
+  }, [overviewSource])
+
+  const registerPersistentGroup = (name: string) => {
+    const trimmed = name.trim()
+    if (!trimmed || !projects.selectedProjectID) return
+    setLocalGroups((current) => {
+      const next = Array.from(new Set([...current, trimmed])).sort()
+      try {
+        window.localStorage.setItem(`mgs:persistent-media-groups:${projects.selectedProjectID}`, JSON.stringify(next))
+      } catch {
+        // Ignore storage quota issues.
+      }
+      return next
+    })
+  }
   const selectedItems = useMemo(() => items.filter((item) => selected.has(item.id)), [items, selected])
   const allSelected = items.length > 0 && items.every((item) => selected.has(item.id))
   const stats = useMemo(() => {
@@ -241,8 +314,14 @@ export function MediaAssetsPage() {
       const current = marqueeDragRef.current
       if (!current?.dragged) return
       setMarquee(mediaSelectionRectangle(current.start, current.current))
-      if (current.current.y < 56) window.scrollBy({ top: -12 })
-      else if (current.current.y > window.innerHeight - 56) window.scrollBy({ top: 12 })
+      const scrollHost = document.querySelector('.u-main')
+      if (current.current.y < 56) {
+        scrollHost?.scrollBy({ top: -14 })
+        window.scrollBy({ top: -14 })
+      } else if (current.current.y > window.innerHeight - 56) {
+        scrollHost?.scrollBy({ top: 14 })
+        window.scrollBy({ top: 14 })
+      }
     })
   }
 
@@ -377,13 +456,25 @@ export function MediaAssetsPage() {
     setPreview(null)
     setMediaPreview(asset)
   }
-  const renameAsset = async (asset: MediaAsset) => {
-    const name = window.prompt('资产名称', asset.name)?.trim()
-    if (!name || name === asset.name) return
+  const renameAsset = (asset: MediaAsset) => {
+    setRenameTarget({ asset, name: asset.name })
+  }
+  const submitRenameAsset = async () => {
+    if (!renameTarget) return
+    const name = renameTarget.name.trim()
+    if (!name || name === renameTarget.asset.name) {
+      setRenameTarget(null)
+      return
+    }
     setDetailBusy(true)
-    try { patchAsset(await userApi.updateMediaAsset(asset, { name })) }
-    catch (caught) { app.notify('error', caught instanceof Error ? caught.message : '重命名失败') }
-    finally { setDetailBusy(false) }
+    try {
+      patchAsset(await userApi.updateMediaAsset(renameTarget.asset, { name }))
+      setRenameTarget(null)
+    } catch (caught) {
+      app.notify('error', caught instanceof Error ? caught.message : '重命名失败')
+    } finally {
+      setDetailBusy(false)
+    }
   }
   const groupAsset = (asset: MediaAsset) => setGroupTarget(asset)
   const removeAsset = async (asset: MediaAsset) => {
@@ -427,18 +518,20 @@ export function MediaAssetsPage() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [preview, detailBusy])
 
+  const groupDotColors = ['#f59e0b', '#22d3ee', '#34d399', '#a78bfa', '#fb7185', '#38bdf8']
+
   return (
-    <main className="media-library">
-      <header className="u-page-head">
+    <main className="media-library space-y-6">
+      <header className="u-page-head !mb-2">
         <div className="u-page-head__copy">
-          <span className="u-eyebrow">Media Library</span>
-          <h1 className="u-h1">资产</h1>
-          <p className="u-sub">图片、视频、音频与文档在同一个库里。筛选条件保持在同一行，批量操作只在真正选中后出现。</p>
+          <span className="u-eyebrow">Asset Vault</span>
+          <h1 className="u-h1">持久化分组资产图库</h1>
+          <p className="u-sub">左侧独立维护项目级持久化分组目录，切换任意分组绝不丢失同级目录；右侧支持桌面拖拽框选、一键归组与图片/视频统一详情抽屉。</p>
         </div>
         <div className="u-page-head__actions">
           {app.featureFlags.media_upload ? (
-            <button className="u-btn u-btn--sm" type="button" onClick={() => window.dispatchEvent(new Event('mgs:open-media-upload'))}>
-              <Upload size={16} strokeWidth={1.6} aria-hidden="true" />上传文件
+            <button className="u-btn u-btn--primary u-btn--sm" type="button" onClick={() => window.dispatchEvent(new Event('mgs:open-media-upload'))}>
+              <Upload size={16} strokeWidth={1.6} aria-hidden="true" />上传本地母片
             </button>
           ) : null}
           <button className="u-btn u-btn--sm" type="button" aria-label="刷新资产" onClick={() => setRefreshKey((value) => value + 1)}>
@@ -447,126 +540,344 @@ export function MediaAssetsPage() {
         </div>
       </header>
 
-      <section className="u-stat-row media-library__stats" aria-label="资产统计">
-        <div className="u-stat">
-          <span className="u-stat__label">全部资产</span>
-          <span className="u-stat__value">{loading && !items.length ? '—' : stats.total}</span>
-          <span className="u-stat__foot">{projects.selectedProject?.name ?? '当前项目'} · 已加载</span>
-        </div>
-        <div className="u-stat">
-          <span className="u-stat__label">图片</span>
-          <span className="u-stat__value">{loading && !items.length ? '—' : stats.images}</span>
-          <span className="u-stat__foot">当前筛选 · 已加载</span>
-        </div>
-        <div className="u-stat">
-          <span className="u-stat__label">视频</span>
-          <span className="u-stat__value">{loading && !items.length ? '—' : stats.videos}</span>
-          <span className="u-stat__foot">当前筛选 · 已加载</span>
-        </div>
-        <div className="u-stat">
-          <span className="u-stat__label">存储占用</span>
-          <span className="u-stat__value">{loading && !items.length ? '—' : formatBytes(stats.storage)}</span>
-          <span className="u-stat__foot">已加载文件合计</span>
-        </div>
-      </section>
-
-      <GalleryFilterToolbar
-        label="资产筛选"
-        query={filters.keyword}
-        queryPlaceholder="搜索名称、提示词或任务 ID"
-        onQueryChange={(keyword) => setFilters((current) => ({ ...current, keyword }))}
-        filters={(
-          <>
-            <select className="u-filter" aria-label="媒体类型" value={filters.mediaType} onChange={(event) => setFilters((current) => ({ ...current, mediaType: event.target.value as FilterState['mediaType'] }))}>
-              <option value="">全部类型</option><option value="image">图片</option><option value="video">视频</option><option value="audio">音频</option>
-            </select>
-            <select className="u-filter" aria-label="来源" value={filters.sourceType} onChange={(event) => setFilters((current) => ({ ...current, sourceType: event.target.value }))}>
-              <option value="">全部来源</option><option value="generated">平台生成</option><option value="local_upload">本地上传</option>
-            </select>
-            <select className="u-filter" aria-label="分组" value={filters.groupName} onChange={(event) => setFilters((current) => ({ ...current, groupName: event.target.value }))}>
-              <option value="">全部分组</option>{groups.map((group) => <option key={group}>{group}</option>)}
-            </select>
-            <select className="u-filter" aria-label="状态" value={filters.status} onChange={(event) => setFilters((current) => ({ ...current, status: event.target.value }))}>
-              <option value="">全部状态</option><option value="ready">就绪</option><option value="processing">处理中</option><option value="failed">失败</option>
-            </select>
-            <select className="u-filter" aria-label="公开状态" value={filters.visibilityStatus} onChange={(event) => setFilters((current) => ({ ...current, visibilityStatus: event.target.value as FilterState['visibilityStatus'] }))}>
-              <option value="all">全部公开状态</option><option value="private">私有</option><option value="pending">待审核</option><option value="public">已公开</option><option value="rejected">未通过</option><option value="offline">已下架</option>
-            </select>
-            <select className="u-filter" aria-label="排序" value={filters.sort} onChange={(event) => setFilters((current) => ({ ...current, sort: event.target.value }))}>
-              <option value="created_at:desc">最新优先</option>
-              <option value="created_at:asc">最早优先</option>
-              <option value="name:asc">名称 A-Z</option>
-              <option value="file_size_bytes:desc">文件由大到小</option>
-              <option value="duration_ms:desc">时长由长到短</option>
-            </select>
-            <button className="u-btn u-btn--sm u-btn--quiet" type="button" onClick={() => setFilters(initialFilters)}>重置</button>
-          </>
-        )}
-        meta={loading && items.length ? '正在加载' : items.length ? `已加载 ${items.length} 项` : undefined}
-      />
-
-      {error && !items.length ? <ErrorState message={error} onRetry={() => void load(false)} /> : null}
-      {error && items.length ? (
-        <div className="u-banner u-banner--danger" role="alert">
-          <span>{error}</span>
-          <button className="u-btn u-btn--sm u-btn--quiet" type="button" onClick={() => void load(false)}>重试</button>
-        </div>
-      ) : null}
-
-      {loading && !items.length ? (
-        <div className="u-grid u-grid--gallery" aria-hidden="true">
-          {Array.from({ length: 8 }).map((_, index) => (
-            <div className="u-card media-skeleton-card" key={index}>
-              <div className="u-skeleton media-skeleton-media" />
-              <div className="u-card__body">
-                <div className="u-skeleton media-skeleton-line" />
-                <div className="u-skeleton media-skeleton-line is-short" />
-              </div>
+      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
+        {/* LEFT PERSISTENT GROUP DIRECTORY SIDEBAR (1:1 Demo GalleryView) */}
+        <aside
+          aria-label="资产持久化分组"
+          className="rounded-3xl border border-[var(--u-border-strong)] bg-[var(--u-panel)] p-5 shadow-[var(--u-shadow)] lg:sticky lg:top-[88px] lg:col-span-3"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <h2 className="text-sm font-bold text-[var(--u-text)]">项目资产分组目录</h2>
+              <p className="text-[11px] text-[var(--u-faint)]">
+                {projects.selectedProject?.name ?? '当前项目'} · 持久独立索引
+              </p>
             </div>
-          ))}
-        </div>
-      ) : null}
+            <button
+              type="button"
+              onClick={() => {
+                setNewGroupName('')
+                setInlineCreatingGroup((v) => !v)
+              }}
+              className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-[var(--u-accent-border)] bg-[var(--u-accent-soft)] px-2.5 py-1.5 text-xs font-semibold text-[var(--u-accent-text)] transition-all hover:brightness-95"
+            >
+              <FolderPlus size={14} aria-hidden="true" />
+              新建
+            </button>
+          </div>
 
-      {!loading && !error && !items.length ? (
-        <EmptyState
-          icon={<ImageIcon size={24} strokeWidth={1.5} aria-hidden="true" />}
-          title="当前项目暂无资产"
-          detail="上传文件或从创作任务生成资产后，会在这里统一管理图片、视频、音频与文档。"
-          action={app.featureFlags.media_upload ? <button className="u-btn" type="button" onClick={() => window.dispatchEvent(new Event('mgs:open-media-upload'))}>上传文件</button> : undefined}
-        />
-      ) : null}
+          <AnimatePresence>
+            {inlineCreatingGroup ? (
+              <motion.form
+                initial={{ opacity: 0, height: 0 }}
+                animate={{ opacity: 1, height: 'auto' }}
+                exit={{ opacity: 0, height: 0 }}
+                onSubmit={(event) => {
+                  event.preventDefault()
+                  const trimmed = newGroupName.trim()
+                  if (!trimmed) return
+                  registerPersistentGroup(trimmed)
+                  setFilters((current) => ({ ...current, groupName: trimmed }))
+                  setNewGroupName('')
+                  setInlineCreatingGroup(false)
+                  app.notify('success', `已创建并切换至分组「${trimmed}」`)
+                }}
+                className="mt-3 overflow-hidden"
+              >
+                <div className="flex gap-1.5 rounded-xl border border-[var(--u-border-strong)] bg-[var(--u-surface-2)] p-1.5">
+                  <input
+                    type="text"
+                    value={newGroupName}
+                    onChange={(event) => setNewGroupName(event.target.value)}
+                    placeholder="输入分组名，如：春季海报"
+                    maxLength={40}
+                    autoFocus
+                    className="min-w-0 flex-1 bg-transparent px-2 text-xs text-[var(--u-text)] placeholder:text-[var(--u-faint)] focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    disabled={!newGroupName.trim()}
+                    className="shrink-0 rounded-lg bg-amber-400 px-2.5 py-1 text-xs font-semibold text-zinc-950 disabled:opacity-45"
+                  >
+                    创建
+                  </button>
+                </div>
+              </motion.form>
+            ) : null}
+          </AnimatePresence>
 
-      <div
-        ref={selectionSurfaceRef}
-        className="media-assets-selection-surface"
-        onPointerDown={beginMarqueeSelection}
-        onPointerMove={moveMarqueeSelection}
-        onPointerUp={finishMarqueeSelection}
-        onPointerCancel={cancelMarqueeSelection}
-        onLostPointerCapture={loseMarqueeCapture}
-      >
-        <section className="u-grid u-grid--gallery" aria-busy={loading} aria-label="资产列表">
-          {items.map((asset) => (
-            <MediaAssetCard
-              key={asset.id}
-              asset={asset}
-              selected={selected.has(asset.id)}
-              selectionMode={selected.size > 0}
-              onSelect={selectCard}
-              onOpen={openCard}
-              onRetry={(item) => void userApi.retryMediaAssetProcessing(item.id).then(patchAsset).catch((caught) => app.notify('error', caught instanceof Error ? caught.message : '重试处理失败'))}
-              footer={asset.media_type === 'image' ? <ImagePublicationControls asset={asset} onChanged={() => setRefreshKey((value) => value + 1)} /> : asset.media_type === 'video' && asset.status === 'ready' ? <VideoPublicationControls key={`${asset.id}:${asset.visibility_status}`} assetID={asset.id} onChanged={() => setRefreshKey((value) => value + 1)} /> : asset.media_type === 'video' ? <PublicationControls mediaType="video" initialStatus={asset.visibility_status} restriction="视频处理完成后才可申请公开。" change={async () => ({ status: asset.visibility_status })} onChanged={() => undefined} /> : undefined}
+          <div className="mt-4 space-y-1">
+            <button
+              type="button"
+              onClick={() => setFilters((current) => ({ ...current, groupName: '' }))}
+              className={cn(
+                'flex w-full items-center justify-between rounded-xl border px-3 py-2.5 text-left text-xs transition-colors',
+                !filters.groupName
+                  ? 'border-[var(--u-accent-border)] bg-[var(--u-accent-soft)] font-semibold text-[var(--u-accent-text)]'
+                  : 'border-transparent text-[var(--u-text-2)] hover:bg-[var(--u-surface-hover)]',
+              )}
+            >
+              <span className="flex min-w-0 items-center gap-2.5 truncate">
+                <span className="h-2 w-2 shrink-0 rounded-full bg-amber-400" />
+                <Folder size={15} className="shrink-0 opacity-80" aria-hidden="true" />
+                <span className="truncate">全部项目资产</span>
+              </span>
+              <span className="tabular-nums font-mono text-[11px] text-[var(--u-muted)]">
+                {projectSummary.total}
+              </span>
+            </button>
+
+            {groups.map((group, idx) => {
+              const active = filters.groupName === group
+              const count = projectSummary.countsByGroup[group] ?? 0
+              const dotColor = groupDotColors[idx % groupDotColors.length]
+              return (
+                <button
+                  key={group}
+                  type="button"
+                  onClick={() => setFilters((current) => ({ ...current, groupName: current.groupName === group ? '' : group }))}
+                  className={cn(
+                    'flex w-full items-center justify-between rounded-xl border px-3 py-2.5 text-left text-xs transition-colors',
+                    active
+                      ? 'border-[var(--u-accent-border)] bg-[var(--u-accent-soft)] font-semibold text-[var(--u-accent-text)]'
+                      : 'border-transparent text-[var(--u-text-2)] hover:bg-[var(--u-surface-hover)]',
+                  )}
+                >
+                  <span className="flex min-w-0 items-center gap-2.5 truncate">
+                    <span style={{ backgroundColor: dotColor }} className="h-2 w-2 shrink-0 rounded-full" />
+                    <Folder size={15} className="shrink-0 opacity-80" aria-hidden="true" />
+                    <span className="truncate">{group}</span>
+                  </span>
+                  <span className="tabular-nums font-mono text-[11px] text-[var(--u-muted)]">
+                    {count}
+                  </span>
+                </button>
+              )
+            })}
+          </div>
+
+          <div className="mt-5 space-y-2.5 rounded-2xl border border-[var(--u-border)] bg-[var(--u-surface-2)] p-4">
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-[var(--u-muted)]">项目已加载占用</span>
+              <span className="tabular-nums font-mono font-semibold text-[var(--u-text)]">
+                {loading && !overviewSource.length ? '—' : formatBytes(projectSummary.storage)}
+              </span>
+            </div>
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--u-border-strong)]">
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-amber-500 to-cyan-500 transition-all duration-500"
+                style={{ width: `${Math.min(100, Math.max(8, Math.round((projectSummary.total / 50) * 100)))}%` }}
+              />
+            </div>
+            <div className="flex justify-between text-[11px] text-[var(--u-faint)]">
+              <span>共 {projectSummary.total} 项母片</span>
+              <span>图像 {projectSummary.images} · 视频 {projectSummary.videos}</span>
+            </div>
+          </div>
+        </aside>
+
+        {/* RIGHT 9-COLUMN ASSET STAGE */}
+        <div className="min-w-0 space-y-4 lg:col-span-9">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--u-border-strong)] bg-[var(--u-panel)] p-3.5 shadow-sm">
+            <label className="relative min-w-[220px] flex-1">
+              <span className="sr-only">搜索名称、提示词或任务 ID</span>
+              <Search size={15} className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-[var(--u-faint)]" aria-hidden="true" />
+              <input
+                type="search"
+                value={filters.keyword}
+                onChange={(event) => setFilters((current) => ({ ...current, keyword: event.target.value }))}
+                placeholder="检索标题、Prompt 关键词或任务 ID..."
+                className="h-10 w-full rounded-xl border border-[var(--u-border-strong)] bg-[var(--u-surface-2)] pr-4 pl-9 text-xs text-[var(--u-text)] placeholder:text-[var(--u-faint)] focus:border-amber-500 focus:outline-none"
+              />
+            </label>
+
+            <div role="group" aria-label="媒体类型筛选" className="flex items-center rounded-xl border border-[var(--u-border)] bg-[var(--u-surface-2)] p-1">
+              {(
+                [
+                  { id: '' as const, label: '全部类型' },
+                  { id: 'image' as const, label: '仅看图像' },
+                  { id: 'video' as const, label: '仅看视频' },
+                  { id: 'audio' as const, label: '音频' },
+                ]
+              ).map((tab) => {
+                const active = filters.mediaType === tab.id
+                return (
+                  <button
+                    key={tab.id || 'all'}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setFilters((current) => ({ ...current, mediaType: tab.id }))}
+                    className={cn(
+                      'rounded-lg px-3 py-1.5 text-xs font-medium transition-colors',
+                      active
+                        ? 'bg-amber-400 font-semibold text-zinc-950 shadow-sm'
+                        : 'text-[var(--u-muted)] hover:text-[var(--u-text)]',
+                    )}
+                  >
+                    {tab.label}
+                  </button>
+                )
+              })}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <PrismSelect
+                ariaLabel="来源"
+                value={filters.sourceType}
+                onValueChange={(val) => setFilters((current) => ({ ...current, sourceType: val }))}
+                options={[
+                  { value: '', label: '全部来源' },
+                  { value: 'generated', label: '平台生成' },
+                  { value: 'local_upload', label: '本地上传' },
+                ]}
+              />
+              <PrismSelect
+                ariaLabel="状态"
+                value={filters.status}
+                onValueChange={(val) => setFilters((current) => ({ ...current, status: val }))}
+                options={[
+                  { value: '', label: '全部状态' },
+                  { value: 'ready', label: '就绪' },
+                  { value: 'processing', label: '处理中' },
+                  { value: 'failed', label: '失败' },
+                ]}
+              />
+              <PrismSelect
+                ariaLabel="公开状态"
+                value={filters.visibilityStatus}
+                onValueChange={(val) => setFilters((current) => ({ ...current, visibilityStatus: val as FilterState['visibilityStatus'] }))}
+                options={[
+                  { value: 'all', label: '全部公开状态' },
+                  { value: 'private', label: '私有' },
+                  { value: 'pending', label: '待审核' },
+                  { value: 'public', label: '已公开' },
+                  { value: 'rejected', label: '未通过' },
+                  { value: 'offline', label: '已下架' },
+                ]}
+              />
+              <PrismSelect
+                ariaLabel="排序"
+                value={filters.sort}
+                onValueChange={(val) => setFilters((current) => ({ ...current, sort: val }))}
+                options={[
+                  { value: 'created_at:desc', label: '最新优先' },
+                  { value: 'created_at:asc', label: '最早优先' },
+                  { value: 'name:asc', label: '名称 A-Z' },
+                  { value: 'file_size_bytes:desc', label: '文件由大到小' },
+                  { value: 'duration_ms:desc', label: '时长由长到短' },
+                ]}
+              />
+              <button className="u-btn u-btn--sm u-btn--quiet" type="button" onClick={() => setFilters(initialFilters)}>重置</button>
+            </div>
+          </div>
+
+          <AnimatePresence>
+            {selected.size > 0 && groups.length > 0 ? (
+              <motion.div
+                initial={{ opacity: 0, y: -8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -8 }}
+                className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--u-accent-border)] bg-[var(--u-accent-soft)] px-4 py-2.5 text-xs"
+              >
+                <span className="font-semibold text-[var(--u-accent-text)]">
+                  已批量勾选 {selected.size} 项资产（当前展示 {stats.total} 项）
+                </span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[var(--u-text-2)]">一键归入分组：</span>
+                  {groups.slice(0, 6).map((g) => (
+                    <button
+                      key={g}
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void batch('group', { group_name: g })}
+                      className="rounded-lg border border-[var(--u-border-strong)] bg-[var(--u-surface)] px-2.5 py-1 text-xs font-medium text-[var(--u-text)] transition-colors hover:border-amber-500"
+                    >
+                      {g}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={groupSelected}
+                    className="rounded-lg border border-dashed border-[var(--u-accent-border)] px-2.5 py-1 text-xs font-semibold text-[var(--u-accent-text)]"
+                  >
+                    更多分组…
+                  </button>
+                </div>
+              </motion.div>
+            ) : null}
+          </AnimatePresence>
+
+          {error && !items.length ? <ErrorState message={error} onRetry={() => void load(false)} /> : null}
+          {error && items.length ? (
+            <div className="u-banner u-banner--danger" role="alert">
+              <span>{error}</span>
+              <button className="u-btn u-btn--sm u-btn--quiet" type="button" onClick={() => void load(false)}>重试</button>
+            </div>
+          ) : null}
+
+          {loading && !items.length ? (
+            <div className="u-grid u-grid--gallery" aria-hidden="true">
+              {Array.from({ length: 6 }).map((_, index) => (
+                <div className="u-card media-skeleton-card" key={index}>
+                  <div className="u-skeleton media-skeleton-media" />
+                  <div className="u-card__body">
+                    <div className="u-skeleton media-skeleton-line" />
+                    <div className="u-skeleton media-skeleton-line is-short" />
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : null}
+
+          {!loading && !error && !items.length ? (
+            <EmptyState
+              icon={<ImageIcon size={24} strokeWidth={1.5} aria-hidden="true" />}
+              title={filters.groupName || filters.keyword || filters.mediaType ? '当前分组或筛选条件下暂无匹配资产' : '当前项目暂无资产'}
+              detail={filters.groupName || filters.keyword || filters.mediaType ? '可切换左侧其他分组或重置筛选条件，同级持久化分组目录始终保留。' : '上传文件或从创作任务生成资产后，会在这里统一管理图片、视频与音频。'}
+              action={
+                filters.groupName || filters.keyword || filters.mediaType ? (
+                  <button className="u-btn u-btn--sm" type="button" onClick={() => setFilters(initialFilters)}>重置筛选条件</button>
+                ) : app.featureFlags.media_upload ? (
+                  <button className="u-btn u-btn--primary u-btn--sm" type="button" onClick={() => window.dispatchEvent(new Event('mgs:open-media-upload'))}>上传本地母片</button>
+                ) : undefined
+              }
             />
-          ))}
-        </section>
-      </div>
+          ) : null}
 
-      {nextCursor && !loading ? (
-        <div className="media-library__more">
-          <button className="u-btn u-btn--sm" type="button" onClick={() => void load(true)}>加载更多</button>
+          <div
+            ref={selectionSurfaceRef}
+            className="media-assets-selection-surface"
+            onPointerDown={beginMarqueeSelection}
+            onPointerMove={moveMarqueeSelection}
+            onPointerUp={finishMarqueeSelection}
+            onPointerCancel={cancelMarqueeSelection}
+            onLostPointerCapture={loseMarqueeCapture}
+          >
+            <section className="u-grid u-grid--gallery" aria-busy={loading} aria-label="资产列表">
+              {items.map((asset) => (
+                <MediaAssetCard
+                  key={asset.id}
+                  asset={asset}
+                  selected={selected.has(asset.id)}
+                  selectionMode={selected.size > 0}
+                  onSelect={selectCard}
+                  onOpen={openCard}
+                  onRetry={(item) => void userApi.retryMediaAssetProcessing(item.id).then(patchAsset).catch((caught) => app.notify('error', caught instanceof Error ? caught.message : '重试处理失败'))}
+                  footer={asset.media_type === 'image' ? <ImagePublicationControls asset={asset} onChanged={() => setRefreshKey((value) => value + 1)} /> : asset.media_type === 'video' && asset.status === 'ready' ? <VideoPublicationControls key={`${asset.id}:${asset.visibility_status}`} assetID={asset.id} onChanged={() => setRefreshKey((value) => value + 1)} /> : asset.media_type === 'video' ? <PublicationControls mediaType="video" initialStatus={asset.visibility_status} restriction="视频处理完成后才可申请公开。" change={async () => ({ status: asset.visibility_status })} onChanged={() => undefined} /> : undefined}
+                />
+              ))}
+            </section>
+          </div>
+
+          {nextCursor && !loading ? (
+            <div className="media-library__more">
+              <button className="u-btn u-btn--sm" type="button" onClick={() => void load(true)}>加载更多</button>
+            </div>
+          ) : null}
+          {loading && items.length ? <p className="u-meta" role="status">正在加载更多资产</p> : null}
         </div>
-      ) : null}
-      {loading && items.length ? <p className="u-meta" role="status">正在加载更多资产</p> : null}
+      </div>
 
       {selected.size ? (
         <OverlayPortal>
@@ -576,10 +887,17 @@ export function MediaAssetsPage() {
             <button className="u-btn u-btn--sm u-btn--quiet" type="button" onClick={invert}>反选</button>
             <button className="u-btn u-btn--sm" type="button" disabled={busy} onClick={() => void batch('download')}>下载</button>
             <button className="u-btn u-btn--sm" type="button" disabled={busy} onClick={groupSelected}>分组</button>
-            <select className="u-filter gl-bulk__select" aria-label="目标项目" value={targetProjectID} onChange={(event) => setTargetProjectID(event.target.value)}>
-              <option value="">转移到项目</option>
-              {projects.projects.filter((project) => project.id !== projects.selectedProjectID).map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
-            </select>
+            <PrismSelect
+              ariaLabel="目标项目"
+              value={targetProjectID}
+              onValueChange={setTargetProjectID}
+              placeholder="转移到项目"
+              className="h-8 min-w-[132px]"
+              options={[
+                { value: '', label: '转移到项目' },
+                ...projects.projects.filter((project) => project.id !== projects.selectedProjectID).map((project) => ({ value: project.id, label: project.name })),
+              ]}
+            />
             <button className="u-btn u-btn--sm" type="button" disabled={busy || !targetProjectID} onClick={() => void batch('transfer-project', { target_project_id: targetProjectID })}>转移</button>
             <button className="u-btn u-btn--sm" type="button" disabled={busy || !selectedItems.some((item) => item.media_type === 'image' || item.media_type === 'video' && item.status === 'ready')} onClick={() => void publishSelected()}>公开</button>
             <button className="u-btn u-btn--sm u-btn--danger" type="button" disabled={busy} onClick={() => void batch('delete')}>删除</button>
@@ -611,9 +929,79 @@ export function MediaAssetsPage() {
       ) : null}
 
       {groupTarget ? <MediaGroupSelectionDialog existingGroups={groups} projectId={projects.selectedProjectID} value={groupTarget === 'batch' ? '' : groupTarget.group_name} onClose={() => setGroupTarget(null)} onSelect={async (groupName) => {
+        if (groupName.trim()) registerPersistentGroup(groupName)
         if (groupTarget === 'batch') await batch('group', { group_name: groupName })
         else patchAsset(await userApi.updateMediaAsset(groupTarget, { group_name: groupName }))
       }} /> : null}
+
+      {createGroupOpen ? (
+        <Modal title="新建资产分组" onClose={() => setCreateGroupOpen(false)}>
+          <form
+            className="grid gap-4"
+            onSubmit={(event) => {
+              event.preventDefault()
+              const trimmed = newGroupName.trim()
+              if (!trimmed) return
+              registerPersistentGroup(trimmed)
+              setFilters((current) => ({ ...current, groupName: trimmed }))
+              setCreateGroupOpen(false)
+              app.notify('success', `已创建并切换至分组「${trimmed}」`)
+            }}
+          >
+            <label className="u-field">
+              <span className="u-label">分组名称</span>
+              <input
+                className="u-input"
+                autoFocus
+                maxLength={40}
+                placeholder="例如：电商主图 / 角色设定 / 分镜母带"
+                value={newGroupName}
+                onChange={(event) => setNewGroupName(event.target.value)}
+              />
+            </label>
+            <p className="u-meta">新建分组会持久保留在分组导航栏中，您可随时将单张或批量资产归入该分组。</p>
+            <div className="flex justify-end gap-2">
+              <button type="button" className="u-btn u-btn--sm u-btn--quiet" onClick={() => setCreateGroupOpen(false)}>
+                取消
+              </button>
+              <button type="submit" className="u-btn u-btn--sm u-btn--primary" disabled={!newGroupName.trim()}>
+                创建分组
+              </button>
+            </div>
+          </form>
+        </Modal>
+      ) : null}
+
+      {renameTarget ? (
+        <Modal title="重命名资产" onClose={() => setRenameTarget(null)}>
+          <form
+            className="grid gap-4"
+            onSubmit={(event) => {
+              event.preventDefault()
+              void submitRenameAsset()
+            }}
+          >
+            <label className="u-field">
+              <span className="u-label">资产名称</span>
+              <input
+                className="u-input"
+                autoFocus
+                maxLength={80}
+                value={renameTarget.name}
+                onChange={(event) => setRenameTarget((current) => current ? { ...current, name: event.target.value } : null)}
+              />
+            </label>
+            <div className="flex justify-end gap-2">
+              <button type="button" className="u-btn u-btn--sm u-btn--quiet" onClick={() => setRenameTarget(null)}>
+                取消
+              </button>
+              <button type="submit" className="u-btn u-btn--sm u-btn--primary" disabled={detailBusy || !renameTarget.name.trim()}>
+                保存
+              </button>
+            </div>
+          </form>
+        </Modal>
+      ) : null}
 
       {mediaPreview ? (
         <MediaPreviewDialog

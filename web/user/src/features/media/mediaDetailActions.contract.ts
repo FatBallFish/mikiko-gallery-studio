@@ -30,7 +30,7 @@ const component = readFileSync(new URL('../../components.tsx', import.meta.url),
 assert.ok(!component.includes('复用 Prompt'))
 assert.ok(component.includes('owned.key === action.key || owned.label === action.label'), 'shared owned actions must deduplicate caller actions')
 const creation = readFileSync(new URL('../creation/CreationPage.tsx', import.meta.url), 'utf8')
-assert.ok(creation.includes('creationReuseEvent') && creation.includes('key={videoEntryRevision}'), 'same video task reuse must restore even when hash is unchanged')
+assert.ok(creation.includes('creationReuseEvent') && creation.includes('key={reuseRevision}'), 'same task reuse must restore even when hash is unchanged')
 const preview = readFileSync(new URL('./MediaPreviewDialog.tsx', import.meta.url), 'utf8')
 assert.ok(preview.includes("asset.media_type !== 'video' ? <label"), 'video must not expose canvas selector')
 assert.ok(preview.includes("asset.media_type === 'image' ? 'image_v2'"), 'asset insertion must create the current canvas image type')

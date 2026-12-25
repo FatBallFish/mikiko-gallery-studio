@@ -246,10 +246,15 @@ func newResponseReadTimeoutError(err error) *provider.UpstreamError {
 }
 
 func (c *Client) endpoint(requestPath string) string {
+	cleanPath := path.Clean("/" + requestPath)
 	if c.baseURL == "" {
-		return requestPath
+		return cleanPath
 	}
-	return c.baseURL + path.Clean("/"+requestPath)
+	base := c.baseURL
+	if strings.HasSuffix(base, "/v1") && (cleanPath == "/v1" || strings.HasPrefix(cleanPath, "/v1/")) {
+		base = strings.TrimSuffix(base, "/v1")
+	}
+	return base + cleanPath
 }
 
 func writeFilePart(writer *multipart.Writer, fieldName string, input provider.ImageInput) error {

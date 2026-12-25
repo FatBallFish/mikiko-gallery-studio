@@ -3,9 +3,12 @@ import { Plus, PlugZap, Star, Trash2 } from 'lucide-react'
 import { adminApi } from '../../../shared/admin-api'
 import type { TextModel, TextModelAccount } from '../../../shared/api-types'
 import { cn } from '../../../shared/classnames'
-import { Badge, Button, Drawer, EmptyBlock, ErrorBlock, InlineFeedback, LoadingBlock, Modal, RefreshIconButton, TooltipIconButton } from '../components'
-import { DataTable, FilterToolbar, type ColumnDef } from '../ui/dataTable'
+import { AdminTabs, Badge, Button, Drawer, EmptyBlock, ErrorBlock, InlineFeedback, LoadingBlock, MetricStrip, Modal, RefreshIconButton, TooltipIconButton } from '../components'
+import { DataTable, FilterToolbar, ListPage, type ColumnDef } from '../ui/dataTable'
 import { FormSection, LedgerField } from './AdminMediaTabs'
+import { AdminNumberInput, AdminSearchInput, AdminSelect } from '../ui/adminPrimitives'
+import { useBootstrapped } from '../ui/reactbits'
+import { TextAgentRoutingPanel } from './TextAgentRoutingPanel'
 import {
   accountDraftFromView,
   emptyTextModelAccountDraft,
@@ -44,6 +47,7 @@ export function TextModelsPage({ onFeedback, onDirtyChange, onBusyChange, onAcco
   const [modelAccountID, setModelAccountID] = useState('')
   const [modelDraft, setModelDraft] = useState<TextModelDraft | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null)
+  const [subTab, setSubTab] = useState<'accounts' | 'scenarios'>('accounts')
 
   const modelAccount = useMemo(() => accounts.find((item) => String(item.id) === modelAccountID), [accounts, modelAccountID])
   const selectedModels = useMemo(() => (modelAccount ? modelsByAccount[String(modelAccount.id)] ?? [] : []), [modelAccount, modelsByAccount])
@@ -224,8 +228,9 @@ export function TextModelsPage({ onFeedback, onDirtyChange, onBusyChange, onAcco
     }
   }
 
-  if (loading && !accounts.length) return <LoadingBlock label="正在加载文本模型配置..." />
-  if (error && !accounts.length) return <ErrorBlock message={error} onRetry={() => void loadAccounts()} />
+  const bootstrapped = useBootstrapped(loading)
+  if (!bootstrapped && loading) return <LoadingBlock label="正在加载文本模型配置..." />
+  if (error && !bootstrapped && !accounts.length) return <ErrorBlock message={error} onRetry={() => void loadAccounts()} />
 
   const readinessTitle = readiness.status === 'ready' ? '提示词优化已就绪' : '提示词优化尚未就绪'
   const readinessDetail = readiness.status === 'ready'
@@ -236,12 +241,14 @@ export function TextModelsPage({ onFeedback, onDirtyChange, onBusyChange, onAcco
 
   return (
     <section className="a-page-stack">
-      <section className="a-metrics" aria-label="文本模型概况">
-        <div className="a-metric"><div className="a-metric__label">文本账号</div><div className="a-metric__value">{accounts.length}</div><div className="a-metric__foot">{enabledAccounts} 启用 · {missingSecretAccounts} 缺密钥</div></div>
-        <div className="a-metric"><div className="a-metric__label">文本真实模型</div><div className="a-metric__value">{allModels.length}</div><div className="a-metric__foot">{allModels.filter((model) => model.enabled).length} 启用</div></div>
-        <div className="a-metric"><div className="a-metric__label">默认优化模型</div><div className="a-metric__value cfg-metric-value--text">{readiness.defaultModel ? readiness.defaultModel.display_name || readiness.defaultModel.model_code : '未设置'}</div><div className="a-metric__foot">{readiness.defaultAccount?.name ?? '提示词优化'}</div></div>
-        <div className="a-metric"><div className="a-metric__label">待完善</div><div className="a-metric__value" style={{ color: pendingCount ? 'var(--a-danger)' : undefined }}>{pendingCount}</div><div className="a-metric__foot">缺密钥账号 / 停用模型</div></div>
-      </section>
+      <MetricStrip
+        metrics={[
+          { label: '文本账号', value: String(accounts.length), trend: `${enabledAccounts} 启用 · ${missingSecretAccounts} 缺密钥`, tone: missingSecretAccounts ? 'warn' : 'good' },
+          { label: '文本真实模型', value: String(allModels.length), trend: `${allModels.filter((model) => model.enabled).length} 启用`, tone: 'neutral' },
+          { label: '默认优化模型', value: readiness.defaultModel ? readiness.defaultModel.display_name || readiness.defaultModel.model_code : '未设置', trend: readiness.defaultAccount?.name ?? '提示词优化', tone: readiness.defaultModel ? 'good' : 'warn' },
+          { label: '待完善', value: String(pendingCount), trend: pendingCount ? '缺密钥账号或停用模型' : '全部可用', tone: pendingCount ? 'bad' : 'good' },
+        ]}
+      />
 
       <section className={cn('flex min-w-0 items-start gap-3 rounded-md border px-3 py-2.5', readiness.status === 'ready' ? 'border-[color-mix(in_oklch,var(--a-success)_24%,transparent)] bg-[var(--a-success-soft)]' : 'border-[color-mix(in_oklch,var(--a-warn)_24%,transparent)] bg-[var(--a-warn-soft)]')} role="status">
         <span className={cn('mt-1 size-2 shrink-0 rounded-full', readiness.status === 'ready' ? 'bg-[var(--a-success)]' : 'bg-[var(--a-warn)]')} />
@@ -252,52 +259,80 @@ export function TextModelsPage({ onFeedback, onDirtyChange, onBusyChange, onAcco
       {mutationError && !accountDraft && !modelDraft && !deleteTarget ? <InlineFeedback tone="danger" message={mutationError} /> : null}
       {probe ? <InlineFeedback tone="success" message={probe} /> : null}
 
-      {accounts.length ? (
-        <FilterToolbar
-          fields={[{
-            key: 'query',
-            label: '搜索账号',
-            primary: true,
-            minWidth: '220px',
-            maxWidth: '420px',
-            control: <input value={query} onChange={(event) => setQuery(event.target.value)} className="a-input" placeholder="账号名称 / 接口格式 / Base URL" aria-label="搜索文本模型账号" />,
-          }]}
-          resultSummary={`共 ${accounts.length} 个文本账号 · 当前显示 ${filteredAccounts.length} 个`}
-        />
-      ) : null}
+      <AdminTabs<'accounts' | 'scenarios'>
+        ariaLabel="文本模型与业务场景路由分区"
+        value={subTab}
+        onChange={setSubTab}
+        items={[
+          { id: 'accounts', label: '文本账号与模型库', badge: String(accounts.length) },
+          { id: 'scenarios', label: 'AI 业务场景路由（剧本 / 润色 / 翻译）' },
+        ]}
+      />
 
-      <section className="a-panel a-panel--flush">
-        <div className="a-panel__head">
-          <div>
-            <h2>文本模型账号</h2>
-            <p>OpenAI 兼容接口；密钥只写不读。</p>
-          </div>
-          <div className="a-row-actions">
-            <RefreshIconButton label="刷新文本模型账号" refreshing={loading} onClick={() => void loadAccounts()} />
-            <Button variant="primary" size="sm" onClick={() => openAccountEditor(emptyTextModelAccountDraft())}>添加文本账号</Button>
-          </div>
-        </div>
-        {!accounts.length ? (
-          <div className="a-panel__body">
-            <EmptyBlock title="暂无文本模型账号" detail="新增一个 OpenAI 兼容账号后，再配置文本模型与价格。" action={<Button variant="primary" size="sm" onClick={() => openAccountEditor(emptyTextModelAccountDraft())}>添加文本账号</Button>} />
-          </div>
-        ) : (
-          <DataTable
-            className="cfg-account-table"
-            minWidth={1080}
-            columns={textAccountColumns({
-              modelsByAccount,
-              busy,
-              onEdit: (account) => openAccountEditor(accountDraftFromView(account)),
-              onConfigureModels: (account) => openModelDrawer(account),
-              onDelete: (account) => { setMutationError(''); setDeleteTarget({ kind: 'account', account }) },
-            })}
-            rows={filteredAccounts}
-            rowKey={(account) => account.id}
-            empty={<EmptyBlock title="未找到文本账号" detail="换一个账号名称、接口格式或 Base URL 关键词再试。" />}
-          />
-        )}
-      </section>
+      {subTab === 'accounts' ? (
+        <>
+          {accounts.length ? (
+            <FilterToolbar
+              fields={[{
+                key: 'query',
+                label: '搜索账号',
+                primary: true,
+                minWidth: '240px',
+                maxWidth: '420px',
+                control: (
+                  <AdminSearchInput
+                    value={query}
+                    onValueChange={setQuery}
+                    placeholder="输入账号名称 / 接口格式 / Base URL..."
+                    ariaLabel="搜索文本模型账号"
+                  />
+                ),
+              }]}
+              resultSummary={`共 ${accounts.length} 个文本账号 · 当前显示 ${filteredAccounts.length} 个`}
+            />
+          ) : null}
+
+          <section className="a-panel a-panel--flush">
+            <div className="a-panel__head">
+              <div>
+                <h2>文本模型账号</h2>
+                <p>统一使用 OpenAI 兼容协议接入千问、DeepSeek 或 GPT 文本模型；配置完成后可在「AI 业务场景路由」中按业务场景精准分流。</p>
+              </div>
+              <div className="a-row-actions">
+                <RefreshIconButton label="刷新文本模型账号" refreshing={loading} onClick={() => void loadAccounts()} />
+                <Button variant="primary" size="sm" onClick={() => openAccountEditor(emptyTextModelAccountDraft())}>添加文本账号</Button>
+              </div>
+            </div>
+            {!accounts.length ? (
+              <div className="a-panel__body">
+                <EmptyBlock title="暂无文本模型账号" detail="新增一个 OpenAI 兼容账号后，再配置文本模型与价格。" action={<Button variant="primary" size="sm" onClick={() => openAccountEditor(emptyTextModelAccountDraft())}>添加文本账号</Button>} />
+              </div>
+            ) : (
+              <DataTable
+                className="cfg-account-table"
+                minWidth={980}
+                refreshing={loading}
+                columns={textAccountColumns({
+                  modelsByAccount,
+                  busy,
+                  onEdit: (account) => openAccountEditor(accountDraftFromView(account)),
+                  onConfigureModels: (account) => openModelDrawer(account),
+                  onDelete: (account) => { setMutationError(''); setDeleteTarget({ kind: 'account', account }) },
+                })}
+                rows={filteredAccounts}
+                rowKey={(account) => account.id}
+                empty={<EmptyBlock title="未找到文本账号" detail="换一个账号名称、接口格式或 Base URL 关键词再试。" />}
+              />
+            )}
+          </section>
+        </>
+      ) : (
+        <TextAgentRoutingPanel
+          accounts={accounts}
+          allModels={allModels}
+          onFeedback={onFeedback}
+        />
+      )}
 
       {accountDraft ? (
         <Drawer
@@ -323,7 +358,21 @@ export function TextModelsPage({ onFeedback, onDirtyChange, onBusyChange, onAcco
               <LedgerField label="Base URL" required hint="仅支持无凭据的 HTTP(S) 地址。"><input className="a-input" value={accountDraft.baseUrl} placeholder="https://api.example.com" onChange={(event) => setAccountDraft({ ...accountDraft, baseUrl: event.target.value })} /></LedgerField>
             </FormSection>
             <FormSection index={2} title="鉴权" description="密钥只写不读，保存后显示掩码。">
-              <LedgerField label="API 密钥"><div className="flex gap-2"><select className="a-select" style={{ maxWidth: 112 }} value={accountDraft.secretMode} onChange={(event) => setAccountDraft({ ...accountDraft, secretMode: event.target.value as TextModelAccountDraft['secretMode'], apiKey: '' })}><option value="keep">保持</option><option value="replace">替换</option><option value="clear">清除</option></select><input className="a-input" type="password" disabled={accountDraft.secretMode !== 'replace'} value={accountDraft.apiKey} placeholder={accountDraft.hasSecret ? `已配置 ${accountDraft.fingerprint}` : '未配置'} onChange={(event) => setAccountDraft({ ...accountDraft, apiKey: event.target.value })} /></div></LedgerField>
+              <LedgerField label="API 密钥">
+                <div className="grid grid-cols-[112px_minmax(0,1fr)] items-center gap-2">
+                  <AdminSelect
+                    ariaLabel="API 密钥更新策略"
+                    value={accountDraft.secretMode}
+                    options={[
+                      { value: 'keep', label: '保持' },
+                      { value: 'replace', label: '替换' },
+                      { value: 'clear', label: '清除' },
+                    ]}
+                    onValueChange={(next) => setAccountDraft({ ...accountDraft, secretMode: next as TextModelAccountDraft['secretMode'], apiKey: '' })}
+                  />
+                  <input className="a-input" type="password" disabled={accountDraft.secretMode !== 'replace'} value={accountDraft.apiKey} placeholder={accountDraft.hasSecret ? `已配置 ${accountDraft.fingerprint}` : '未配置'} onChange={(event) => setAccountDraft({ ...accountDraft, apiKey: event.target.value })} />
+                </div>
+              </LedgerField>
               <LedgerField label="账号状态"><select className="a-select" value={accountDraft.enabled ? 'enabled' : 'disabled'} onChange={(event) => setAccountDraft({ ...accountDraft, enabled: event.target.value === 'enabled' })}><option value="enabled">启用</option><option value="disabled">停用</option></select></LedgerField>
             </FormSection>
           </form>
@@ -404,12 +453,22 @@ export function TextModelsPage({ onFeedback, onDirtyChange, onBusyChange, onAcco
               <LedgerField label="模型代码" required><input className="a-input" value={modelDraft.modelCode} placeholder="model-id" onChange={(event) => setModelDraft({ ...modelDraft, modelCode: event.target.value })} style={{ fontFamily: 'var(--font-admin-mono)' }} /></LedgerField>
               <LedgerField label="展示名称"><input className="a-input" value={modelDraft.displayName} placeholder="展示名称" onChange={(event) => setModelDraft({ ...modelDraft, displayName: event.target.value })} /></LedgerField>
             </FormSection>
-            <FormSection index={2} title="价格" description="每百万 Token 的输入与输出价格。">
+            <FormSection index={2} title="价格" description="每百万 Token 的输入与输出价格（仅允许非负数字）。">
               <div className="a-form__pair">
-                <LedgerField label="输入价" required><input className="a-input" inputMode="decimal" value={modelDraft.inputPrice} onChange={(event) => setModelDraft({ ...modelDraft, inputPrice: event.target.value })} /></LedgerField>
-                <LedgerField label="输出价" required><input className="a-input" inputMode="decimal" value={modelDraft.outputPrice} onChange={(event) => setModelDraft({ ...modelDraft, outputPrice: event.target.value })} /></LedgerField>
+                <LedgerField label="输入价" required><AdminNumberInput mode="decimal" value={modelDraft.inputPrice} onValueChange={(inputPrice) => setModelDraft({ ...modelDraft, inputPrice })} /></LedgerField>
+                <LedgerField label="输出价" required><AdminNumberInput mode="decimal" value={modelDraft.outputPrice} onValueChange={(outputPrice) => setModelDraft({ ...modelDraft, outputPrice })} /></LedgerField>
               </div>
-              <LedgerField label="币种" required><input className="a-input" value={modelDraft.currency} placeholder="USD" onChange={(event) => setModelDraft({ ...modelDraft, currency: event.target.value })} /></LedgerField>
+              <LedgerField label="币种" required>
+                <AdminSelect
+                  ariaLabel="文本模型计价币种"
+                  value={modelDraft.currency}
+                  options={[
+                    { value: 'CNY', label: 'CNY（人民币 ¥）' },
+                    { value: 'USD', label: 'USD（美元 $）' },
+                  ]}
+                  onValueChange={(currency) => setModelDraft({ ...modelDraft, currency })}
+                />
+              </LedgerField>
             </FormSection>
             <FormSection index={3} title="状态">
               <LedgerField label="模型状态"><select className="a-select" value={modelDraft.enabled ? 'enabled' : 'disabled'} onChange={(event) => setModelDraft({ ...modelDraft, enabled: event.target.value === 'enabled' })}><option value="enabled">启用</option><option value="disabled">停用</option></select></LedgerField>

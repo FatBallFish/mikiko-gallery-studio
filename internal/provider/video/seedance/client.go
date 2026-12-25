@@ -77,6 +77,14 @@ func NewClient(cfg Config) (*Client, error) {
 	}, nil
 }
 
+func isSeedance25Or26(modelCode string) bool {
+	lower := strings.ToLower(strings.TrimSpace(modelCode))
+	return strings.Contains(lower, "seedance-2-5") ||
+		strings.Contains(lower, "seedance-2.5") ||
+		strings.Contains(lower, "seedance-2-6") ||
+		strings.Contains(lower, "seedance-2.6")
+}
+
 func (c *Client) Submit(ctx context.Context, req videoprovider.Request) (videoprovider.Job, error) {
 	if err := validateRequest(req); err != nil {
 		return videoprovider.Job{}, err
@@ -95,17 +103,52 @@ func (c *Client) Submit(ctx context.Context, req videoprovider.Request) (videopr
 		}
 		content = append(content, entry)
 	}
-	payload := map[string]any{"model": c.modelCode, "content": content, "duration": req.DurationSeconds, "resolution": strings.ToLower(req.Resolution), "generate_audio": req.GenerateAudio, "output_format": req.OutputFormat}
-	// Ark rejects an explicit ratio for first-frame / first-last-frame tasks: the
-	// output ratio follows the first-frame image, so ratio is text-to-video only.
+	payload := map[string]any{
+		"model":      c.modelCode,
+		"content":    content,
+		"duration":   req.DurationSeconds,
+		"resolution": strings.ToLower(req.Resolution),
+	}
+	is25Or26 := isSeedance25Or26(c.modelCode)
+	// output_format (mp4/mov) is officially supported on Seedance-2.5 and Seedance-2.6 series.
+	if is25Or26 {
+		outFmt := strings.TrimSpace(req.OutputFormat)
+		if outFmt == "" {
+			outFmt = "mp4"
+		}
+		payload["output_format"] = outFmt
+	}
+	lowerModel := strings.ToLower(c.modelCode)
+	if (!strings.Contains(lowerModel, "seedance-1-0") && !strings.Contains(lowerModel, "seedance-1.0")) || req.GenerateAudio {
+		payload["generate_audio"] = req.GenerateAudio
+	}
+	// Ark rejects an explicit ratio for first-frame / first-last-frame tasks on 2.5/2.6:
+	// the output ratio follows the first-frame image.
 	if !hasFrameInput(req) {
 		payload["ratio"] = req.AspectRatio
+	}
+	if is25Or26 {
+		switch strings.ToLower(strings.TrimSpace(req.TaskType)) {
+		case "video_edit":
+			// Official Seedance 2.5/2.6 rule: edit requires omni_reference_task_type="edit", ratio="adaptive", duration=-1.
+			payload["omni_reference_task_type"] = "edit"
+			payload["ratio"] = "adaptive"
+			payload["duration"] = -1
+		case "video_extend":
+			// Official Seedance 2.5/2.6 rule: extend requires omni_reference_task_type="extend", ratio="adaptive".
+			payload["omni_reference_task_type"] = "extend"
+			payload["ratio"] = "adaptive"
+		case "reference_to_video":
+			payload["omni_reference_task_type"] = "reference"
+		}
 	}
 	if c.callbackURL != "" {
 		payload["callback_url"] = c.callbackURL
 	}
-	if value, ok := req.ProviderOptions["watermark"]; ok {
-		payload["watermark"] = value
+	for _, optKey := range []string{"watermark", "seed", "camera_fixed", "draft", "omni_reference_task_type", "return_last_frame", "execution_expires_after", "priority"} {
+		if value, ok := req.ProviderOptions[optKey]; ok {
+			payload[optKey] = value
+		}
 	}
 	var response seedanceTask
 	requestID, err := c.doJSON(ctx, http.MethodPost, "/api/v3/contents/generations/tasks", payload, &response, true, req.IdempotencyKey)
@@ -226,7 +269,7 @@ func mapState(value string) (videoprovider.State, error) {
 		return videoprovider.StateRunning, nil
 	case "succeeded", "success":
 		return videoprovider.StateSucceeded, nil
-	case "failed", "error":
+	case "failed", "error", "expired":
 		return videoprovider.StateFailed, nil
 	case "cancelled", "canceled":
 		return videoprovider.StateCancelled, nil
@@ -377,11 +420,21 @@ func inlineLimitFor(kind string) int64 {
 }
 
 func validateRequest(req videoprovider.Request) error {
-	if strings.TrimSpace(req.IdempotencyKey) == "" || req.Prompt == "" || req.DurationSeconds <= 0 || req.Resolution == "" || req.AspectRatio == "" || req.OutputFormat == "" {
-		return invalidRequest("idempotency key, prompt, duration, resolution, aspect ratio and output format are required")
+	if strings.TrimSpace(req.IdempotencyKey) == "" || req.Prompt == "" || (req.DurationSeconds <= 0 && req.DurationSeconds != -1) || req.Resolution == "" || req.AspectRatio == "" {
+		return invalidRequest("idempotency key, prompt, duration, resolution and aspect ratio are required")
+	}
+	allowedOptions := map[string]bool{
+		"watermark":                true,
+		"seed":                     true,
+		"camera_fixed":             true,
+		"draft":                    true,
+		"omni_reference_task_type": true,
+		"return_last_frame":        true,
+		"execution_expires_after":  true,
+		"priority":                 true,
 	}
 	for key := range req.ProviderOptions {
-		if key != "watermark" {
+		if !allowedOptions[key] {
 			return invalidRequest("unknown provider option " + key)
 		}
 	}

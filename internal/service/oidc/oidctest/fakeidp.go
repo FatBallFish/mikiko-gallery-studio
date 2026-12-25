@@ -42,13 +42,13 @@ type Server struct {
 	ClientID     string
 	ClientSecret string
 
-	mu           sync.Mutex
-	key          *rsa.PrivateKey
-	kid          string
-	codes        map[string]codeBinding
-	identity     Identity
-	breakNonce   bool
-	ignorePKCE   bool
+	mu         sync.Mutex
+	key        *rsa.PrivateKey
+	kid        string
+	codes      map[string]codeBinding
+	identity   Identity
+	breakNonce bool
+	ignorePKCE bool
 }
 
 func Start(t testing.TB) *Server {
@@ -67,11 +67,11 @@ func Start(t testing.TB) *Server {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /.well-known/openid-configuration", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]any{
-			"issuer":                 server.URL,
-			"authorization_endpoint": server.URL + "/authorize",
-			"token_endpoint":         server.URL + "/token",
-			"userinfo_endpoint":      server.URL + "/userinfo",
-			"jwks_uri":               server.URL + "/keys",
+			"issuer":                                server.URL,
+			"authorization_endpoint":                server.URL + "/authorize",
+			"token_endpoint":                        server.URL + "/token",
+			"userinfo_endpoint":                     server.URL + "/userinfo",
+			"jwks_uri":                              server.URL + "/keys",
 			"id_token_signing_alg_values_supported": []string{"RS256"},
 		})
 	})

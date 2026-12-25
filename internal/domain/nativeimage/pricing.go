@@ -40,6 +40,12 @@ func PricingForModel(model string) (Pricing, bool) {
 		p.LayerTiers = []PriceTier{{"1K", 2610000, .15}, {"2K", 4624220, .30}}
 	case "doubao-seedream-5-0-flash-260915":
 		p.OutputTiers = []PriceTier{{"all", 4624220, .12}}
+	case "gemini-3.1-flash-image", "gemini-3.1-flash-image-preview",
+		"gemini-3-pro-image", "gemini-3-pro-image-preview",
+		"gemini-2.5-flash-image", "gemini-2.5-flash-image-preview":
+		p.OutputTiers = []PriceTier{{"1K", 1572864, .064}, {"2K", 4500000, .095}, {"4K", 17203200, .143}}
+	case "gemini-nano-banana-3":
+		p.OutputTiers = []PriceTier{{"1K", 1572864, .095}, {"2K", 4500000, .153}, {"4K", 17203200, .267}}
 	default:
 		return Pricing{}, false
 	}

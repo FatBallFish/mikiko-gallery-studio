@@ -17,6 +17,7 @@ export type AdminRouteId =
   | 'access-accounts'
   | 'pricing'
   | 'video-tasks'
+  | 'director-presets'
   | 'media-policy'
   | 'audit'
   | 'system-users'
@@ -49,6 +50,7 @@ export const ADMIN_ROUTE_PERMISSION_MAP: Record<ProtectedAdminRouteId, AdminPerm
   'access-accounts': 'manage:models',
   pricing: 'manage:models',
   'video-tasks': 'manage:models',
+  'director-presets': 'manage:config',
   'media-policy': 'manage:config',
   audit: 'view:audit',
   'system-users': 'manage:admins',
@@ -71,6 +73,7 @@ export const ADMIN_ROUTE_ORDER: ProtectedAdminRouteId[] = [
   'access-accounts',
   'pricing',
   'video-tasks',
+  'director-presets',
   'media-policy',
   'audit',
   'system-users',

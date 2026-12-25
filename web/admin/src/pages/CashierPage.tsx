@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
-import { Archive, Pause, Pencil, Play, RotateCcw } from 'lucide-react'
+import { Archive, CreditCard, Pause, Pencil, Play, Plus, RotateCcw, ShieldCheck } from 'lucide-react'
 import type { AlipaySignatureCheckResult, CashierCustomAmountConfig, CashierOverview, CashierPlan, CashierPlanStatus, CashierPlanTransitionAction, PageResult, PaymentOrder, PaymentProviderInstance, PaymentProviderType, PaymentSchedulerStrategy, PaymentVisibleMethod, PaymentWebhookEvent } from '../../../shared/api-types'
 import { adminApi } from '../../../shared/admin-api'
 import { cn } from '../../../shared/classnames'
-import { AdminTabs, Badge, Drawer, EmptyBlock, ErrorBlock, Field, InlineFeedback, LoadingBlock, Modal, PageHeader, RefreshIconButton, TooltipIconButton } from '../components'
+import { AdminTabs, Badge, Button, Drawer, EmptyBlock, ErrorBlock, Field, InlineFeedback, LoadingBlock, MetricStrip, Modal, PageHeader, RefreshIconButton, TooltipIconButton } from '../components'
 import { adminButton, adminPage } from '../ui/classes'
 import { copyText } from '../ui/clipboard'
 import { adminDataGrid, adminGridCols } from '../ui/dataGrid'
@@ -36,6 +36,8 @@ import {
 import { cashierWebhookEventAction } from './cashierWebhookEventActions'
 import { createLatestListRequestGuard } from './listRefresh'
 import { FormSection, LedgerField, SwitchField } from './AdminMediaTabs'
+import { AdminCheckboxChip, AdminInlineActionField, AdminNumberInput, AdminSearchInput, AdminSelect, AdminSwitch } from '../ui/adminPrimitives'
+import { AdminSpotlightCard } from '../ui/reactbits'
 
 type CashierData = {
   overview: CashierOverview
@@ -85,10 +87,10 @@ type PlanTransitionDraft = {
 }
 
 const cashierTabs: Array<{ id: CashierTabId; label: string; detail: string }> = [
-  { id: 'overview', label: '概览', detail: '指标与体验额度' },
+  { id: 'overview', label: '渠道一体化总览', detail: '支付方式与收款实例一站式配置' },
   { id: 'plans', label: '充值套餐', detail: '固定积分包与自定义金额' },
-  { id: 'methods', label: '支付方式', detail: '用户可见入口' },
-  { id: 'instances', label: '渠道实例', detail: '多账号与限额' },
+  { id: 'methods', label: '支付方式明细', detail: '用户可见入口排序' },
+  { id: 'instances', label: '渠道账号明细', detail: '全部商户号与限额' },
   { id: 'orders', label: '订单', detail: '补单查单退款' },
   { id: 'events', label: '回调事件', detail: '验签与重试' },
 ]
@@ -137,7 +139,7 @@ const cashierClasses = {
   actions: 'flex flex-wrap items-center justify-end gap-2',
   orderFilter: 'flex flex-wrap items-center justify-between gap-4',
   orderFilterFields: 'grid flex-1 grid-cols-[minmax(180px,1fr)_minmax(120px,.5fr)_minmax(120px,.5fr)_minmax(120px,.5fr)_minmax(120px,.5fr)] gap-3 max-[1100px]:grid-cols-2 max-[620px]:grid-cols-1',
-  webhookInspector: 'grid gap-2 rounded-lg border border-[var(--border)] bg-[var(--canvas)] p-4 text-[var(--fg)]',
+  webhookInspector: 'col-span-full grid gap-2 rounded-lg border border-[var(--border)] bg-[var(--canvas)] p-4 text-[var(--fg)]',
   webhookPre: 'max-h-[220px] overflow-auto whitespace-pre-wrap rounded-lg bg-[var(--canvas)] p-3 font-mono text-xs',
   jeepayTemplate: 'grid gap-3 rounded-lg border border-[var(--line)] bg-[var(--canvas)] p-4',
   templateButtonRow: 'grid grid-cols-[repeat(auto-fit,minmax(180px,1fr))] gap-2',
@@ -173,8 +175,8 @@ const cashierClasses = {
   callbackHint: 'text-xs leading-5 text-[var(--soft)]',
   secretConfig: 'col-span-full grid gap-3 rounded-lg border border-[var(--border)] bg-[var(--surface-solid)] p-4',
   secretConfigGrid: 'grid grid-cols-[minmax(0,1fr)_minmax(220px,.7fr)] gap-3 max-[760px]:grid-cols-1',
-  supportedMethods: 'grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-2',
-  checkOption: 'grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--canvas)] p-2 text-sm has-[:checked]:border-[var(--accent)]/40 has-[:checked]:bg-[var(--accent)]/10',
+  supportedMethods: 'flex flex-wrap items-center gap-2',
+  checkOption: 'inline-flex cursor-pointer items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--canvas)] px-3 py-2 text-sm font-medium transition-colors has-[:checked]:border-[var(--accent)]/40 has-[:checked]:bg-[var(--accent)]/10',
   inlineControl: 'flex items-center gap-2',
   methodName: 'grid gap-1',
   methodCode: 'grid gap-1',
@@ -214,13 +216,7 @@ export function CashierPage({
   const [closingOrderID, setClosingOrderID] = useState<number | string | null>(null)
   const [retryingEventID, setRetryingEventID] = useState<number | string | null>(null)
   const [loading, setLoading] = useState(true)
-  const visibleTabs = cashierTabs.filter((tab) => {
-    if (!allowedTabs) return true
-    if (allowedTabs.includes(tab.id)) return true
-    // Cashier configuration is the single entry for overview, payment methods,
-    // channel instances, orders and webhook events. Plans stay on PackagesPage.
-    return tab.id !== 'plans' && ['overview', 'methods', 'instances', 'orders', 'events'].includes(tab.id)
-  })
+  const visibleTabs = cashierTabs.filter((tab) => !allowedTabs || allowedTabs.includes(tab.id))
   const safeInitialTab = visibleTabs.some((tab) => tab.id === initialTab) ? initialTab : visibleTabs[0]?.id ?? 'overview'
   const [activeTab, setActiveTab] = useState<CashierTabId>(safeInitialTab)
   const [customAmountOpen, setCustomAmountOpen] = useState(false)
@@ -660,7 +656,7 @@ export function CashierPage({
   if (!data) return <EmptyBlock title="暂无收银台数据" detail="后台尚未返回收银台配置。" />
 
   const isOrdersPage = visibleTabs.length === 1 && visibleTabs[0]?.id === 'orders'
-  const isConfigPage = visibleTabs.some((tab) => tab.id === 'methods' || tab.id === 'instances')
+  const isConfigPage = (allowedTabs?.length === 1 && allowedTabs[0] === 'overview') || visibleTabs.some((tab) => tab.id === 'methods' || tab.id === 'instances')
   const isPackagesPage = visibleTabs.length === 1 && visibleTabs[0]?.id === 'plans'
   const showSoloTabs = visibleTabs.length > 1
   const tabs = visibleTabs.map((tab) => ({
@@ -669,10 +665,17 @@ export function CashierPage({
   }))
 
   return (
-    <section className={cashierClasses.page}>
+    <section className={cn(cashierClasses.page, 'relative')}>
       <PageHeader
+        eyebrow="Payment Channels"
         title={pageTitle}
-        description={isConfigPage ? '管理支付方式、渠道实例和体验额度，长表单使用抽屉分步配置。' : '管理收银台相关套餐、订单和支付配置。'}
+        description={isConfigPage ? '单屏一体化管理「前台可见支付入口 ↔ 底层收款渠道账号 ↔ 自定义充值汇率与新客体验金」，已剔除重复的旧版明细页签。' : '管理收银台相关套餐、订单和支付配置。'}
+        primaryAction={isConfigPage ? (
+          <Button variant="primary" size="sm" onClick={() => setInstanceDialog(newProviderDraft('alipay_direct' as PaymentProviderType))}>
+            <Plus className="size-4" />
+            新增支付渠道账号
+          </Button>
+        ) : undefined}
         secondaryActions={<RefreshIconButton label={`刷新${pageTitle}`} refreshing={loading} onClick={() => void load()} />}
       />
       {showSoloTabs ? (
@@ -690,65 +693,129 @@ export function CashierPage({
 
       {activeTab === 'overview' && !isOrdersPage ? (
         <>
-          {isConfigPage ? <CashierConfigOverview data={data} onAddInstance={() => setInstanceDialog(newProviderDraft('mock'))} /> : <CashierOverviewCards data={data} />}
-          {isConfigPage ? <CashierSection title="注册送体验额度">
-            <form className="a-form" onSubmit={(event) => void saveTrialConfig(event)}>
-              <section className="a-form__section">
-                <div className="a-form__head"><h3><span className="a-form__num">1</span>注册送体验额度</h3><p>体验额度优先于充值余额消耗，过期后自动失效。</p></div>
-              <div className={cashierClasses.toolbar}>
-                <p>{trialDraft ? cashierTrialConfigDraftDetail(trialDraft) : data.trial.detail}</p>
-                <div className={cashierClasses.actions}>
-                  <StatusBadge badge={cashierEnabledBadge(Boolean(trialDraft?.enabled))} />
-                  <button type="submit" className={adminButton.base} disabled={savingTrial || !trialDraft}>{savingTrial ? '保存中' : '保存体验额度'}</button>
-                </div>
-              </div>
-              <label className={cashierClasses.toggle}>
-                <input
-                  type="checkbox"
-                  checked={Boolean(trialDraft?.enabled)}
-                  onChange={(event) => setTrialDraft((current) => current ? { ...current, enabled: event.target.checked } : current)}
-                />
-                <span>启用注册送体验额度</span>
-              </label>
-              <div className={cashierClasses.amountGrid}>
-                <Field label="赠送积分">
-                  <input
-                    value={trialDraft?.points ?? ''}
-                    onChange={(event) => setTrialDraft((current) => current ? { ...current, points: event.target.value } : current)}
-                    inputMode="decimal"
-                    placeholder="20.00000"
-                  />
-                </Field>
-                <Field label="有效天数">
-                  <input
-                    value={trialDraft?.valid_days ?? ''}
-                    onChange={(event) => setTrialDraft((current) => current ? { ...current, valid_days: event.target.value } : current)}
-                    type="number"
-                    min="1"
-                    step="1"
-                  />
-                </Field>
-                <Field label="提醒阈值">
-                  <input
-                    value={trialDraft?.expiry_reminder_days ?? ''}
-                    onChange={(event) => setTrialDraft((current) => current ? { ...current, expiry_reminder_days: event.target.value } : current)}
-                    type="number"
-                    min="0"
-                    step="1"
-                  />
-                </Field>
-                <label className={cashierClasses.toggle}>
-                  <input
-                    type="checkbox"
-                    checked={Boolean(trialDraft?.grant_once_per_user)}
-                    onChange={(event) => setTrialDraft((current) => current ? { ...current, grant_once_per_user: event.target.checked } : current)}
-                  />
-                  <span>每个用户仅领取一次</span>
-                </label>
-              </div>
-              </section>
-            </form>
-          </CashierSection> : null}
+          {isConfigPage ? (
+            <UnifiedPaymentChannelsWorkspace
+              data={data}
+              methodsDraft={methodsDraft}
+              savingMethods={savingMethods}
+              savingInstance={savingInstance}
+              onUpdateMethod={updateMethodDraft}
+              onUpdateMethodCode={updateMethodCodeDraft}
+              onAddMethod={addVisibleMethodDraft}
+              onDeleteMethod={deleteVisibleMethodDraft}
+              onSaveMethods={saveVisibleMethods}
+              onResetMethods={() => setMethodsDraft(data.methods)}
+              onAddInstanceForProvider={(providerType) => setInstanceDialog(newProviderDraft(providerType))}
+              onEditInstance={(instance) => setInstanceDialog(providerDraftFromInstance(instance))}
+              onDeleteInstance={(instance) => void deleteInstance(instance)}
+            />
+          ) : (
+            <CashierOverviewCards data={data} />
+          )}
+          {isConfigPage ? (
+            <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+              <CashierSection title="自定义金额充值与全局积分汇率">
+                <form className="a-form" onSubmit={(event) => void saveCustomAmount(event)}>
+                  <section className="a-form__section" style={{ padding: 0 }}>
+                    <div className={cashierClasses.toolbar}>
+                      <p className="m-0 text-xs text-[var(--a-ink-3)]">控制用户收银台自由输入充值金额的区间，以及人民币兑积分基准汇率。</p>
+                      <div className={cashierClasses.actions}>
+                        <StatusBadge badge={cashierEnabledBadge(Boolean(customDraft?.enabled))} />
+                        <Button variant="primary" size="sm" type="submit" disabled={savingCustomAmount}>{savingCustomAmount ? '保存中...' : '保存汇率规则'}</Button>
+                      </div>
+                    </div>
+                    <AdminSwitch
+                      checked={Boolean(customDraft?.enabled)}
+                      onCheckedChange={(checked) => setCustomDraft((current) => current ? { ...current, enabled: checked } : current)}
+                      label="允许用户自由输入充值金额"
+                      description="关闭后用户仅能选择固定充值套餐包。"
+                    />
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                      <Field label="单笔最低金额">
+                        <AdminNumberInput
+                          mode="decimal"
+                          prefix="¥"
+                          value={customDraft?.min_amount_cny ?? ''}
+                          onValueChange={(min_amount_cny) => setCustomDraft((current) => current ? { ...current, min_amount_cny } : current)}
+                          placeholder="1.00"
+                        />
+                      </Field>
+                      <Field label="单笔最高金额">
+                        <AdminNumberInput
+                          mode="decimal"
+                          prefix="¥"
+                          value={customDraft?.max_amount_cny ?? ''}
+                          onValueChange={(max_amount_cny) => setCustomDraft((current) => current ? { ...current, max_amount_cny } : current)}
+                          placeholder="999.00"
+                        />
+                      </Field>
+                      <Field label="1 积分对应人民币">
+                        <AdminNumberInput
+                          mode="decimal"
+                          prefix="¥"
+                          value={customDraft?.cny_per_point ?? ''}
+                          onValueChange={(cny_per_point) => setCustomDraft((current) => current ? { ...current, cny_per_point } : current)}
+                          placeholder="0.01000"
+                        />
+                      </Field>
+                    </div>
+                  </section>
+                </form>
+              </CashierSection>
+
+              <CashierSection title="新用户注册赠送体验额度">
+                <form className="a-form" onSubmit={(event) => void saveTrialConfig(event)}>
+                  <section className="a-form__section" style={{ padding: 0 }}>
+                    <div className={cashierClasses.toolbar}>
+                      <p className="m-0 text-xs text-[var(--a-ink-3)]">{trialDraft ? cashierTrialConfigDraftDetail(trialDraft) : data.trial.detail}</p>
+                      <div className={cashierClasses.actions}>
+                        <StatusBadge badge={cashierEnabledBadge(Boolean(trialDraft?.enabled))} />
+                        <Button variant="primary" size="sm" type="submit" disabled={savingTrial || !trialDraft}>{savingTrial ? '保存中...' : '保存体验额度'}</Button>
+                      </div>
+                    </div>
+                    <AdminSwitch
+                      checked={Boolean(trialDraft?.enabled)}
+                      onCheckedChange={(checked) => setTrialDraft((current) => current ? { ...current, enabled: checked } : current)}
+                      label="启用注册送体验额度"
+                      description="体验积分优先于充值积分扣减，到期未用完自动失效。"
+                    />
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                      <Field label="赠送积分">
+                        <AdminNumberInput
+                          mode="decimal"
+                          suffix="积分"
+                          value={trialDraft?.points ?? ''}
+                          onValueChange={(points) => setTrialDraft((current) => current ? { ...current, points } : current)}
+                          placeholder="20.00000"
+                        />
+                      </Field>
+                      <Field label="有效天数">
+                        <AdminNumberInput
+                          mode="integer"
+                          suffix="天"
+                          value={trialDraft?.valid_days ?? ''}
+                          onValueChange={(valid_days) => setTrialDraft((current) => current ? { ...current, valid_days } : current)}
+                        />
+                      </Field>
+                      <Field label="到期提醒阈值">
+                        <AdminNumberInput
+                          mode="integer"
+                          suffix="天前"
+                          value={trialDraft?.expiry_reminder_days ?? ''}
+                          onValueChange={(expiry_reminder_days) => setTrialDraft((current) => current ? { ...current, expiry_reminder_days } : current)}
+                        />
+                      </Field>
+                    </div>
+                    <AdminSwitch
+                      checked={Boolean(trialDraft?.grant_once_per_user)}
+                      onCheckedChange={(checked) => setTrialDraft((current) => current ? { ...current, grant_once_per_user: checked } : current)}
+                      label="每个用户终身仅可领取一次"
+                    />
+                  </section>
+                </form>
+              </CashierSection>
+            </div>
+          ) : null}
         </>
       ) : null}
 
@@ -764,12 +831,18 @@ export function CashierPage({
           >
             <div className={cashierClasses.toolbar}>
               {!isPackagesPage ? <p>{cashierPlanSectionCopy.toolbarDetail}</p> : <span />}
-              <label className="flex items-center gap-2 text-sm font-semibold text-[var(--text)]">
-                <span>状态</span>
-                <select value={planStatusFilter} disabled={savingPlan} onChange={(event) => void changePlanFilter(event.target.value as CashierPlanStatus)}>
-                  {cashierPlanFilterOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-                </select>
-              </label>
+              <div className="flex items-center gap-2 text-sm font-semibold text-[var(--text)]">
+                <span className="whitespace-nowrap">状态</span>
+                <AdminSelect
+                  size="sm"
+                  className="w-[144px]"
+                  ariaLabel="套餐状态"
+                  value={planStatusFilter}
+                  disabled={savingPlan}
+                  options={cashierPlanFilterOptions}
+                  onValueChange={(next) => void changePlanFilter(next as CashierPlanStatus)}
+                />
+              </div>
             </div>
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
               {data.plans.items.map((plan) => {
@@ -827,14 +900,11 @@ export function CashierPage({
             <form className="a-form" onSubmit={(event) => void saveCustomAmount(event)}>
               <section className="a-form__section">
                 <div className="a-form__head"><h3><span className="a-form__num">1</span>自定义金额</h3><p>控制用户输入金额的范围与人民币积分汇率。</p></div>
-              <label className={cashierClasses.toggle}>
-                <input
-                  type="checkbox"
-                  checked={Boolean(customDraft?.enabled)}
-                  onChange={(event) => setCustomDraft((current) => current ? { ...current, enabled: event.target.checked } : current)}
-                />
-                <span>允许用户输入金额</span>
-              </label>
+              <AdminSwitch
+                checked={Boolean(customDraft?.enabled)}
+                onCheckedChange={(checked) => setCustomDraft((current) => current ? { ...current, enabled: checked } : current)}
+                label="允许用户输入金额"
+              />
               <div className={cashierClasses.amountGrid}>
                 <Field label="最小金额">
                   <input
@@ -905,38 +975,35 @@ export function CashierPage({
                         />
                         <p>{row.title}</p>
                       </div>
-                      <select
+                      <AdminSelect
+                        size="sm"
                         value={method.source_provider_type ?? ''}
-                        onChange={(event) => updateMethodDraft(index, { source_provider_type: event.target.value as PaymentProviderType })}
-                        aria-label={`${row.title} 渠道类型`}
-                      >
-                        {cashierProviderTypesForMethod(method.method).map((provider) => (
-                          <option key={provider} value={provider}>{cashierProviderLabel(provider)}</option>
-                        ))}
-                      </select>
-                      <select
-                        value={method.scheduler_strategy ?? 'round_robin'}
-                        onChange={(event) => updateMethodDraft(index, { scheduler_strategy: event.target.value as PaymentSchedulerStrategy })}
-                        aria-label={`${row.title} 调度策略`}
-                      >
-                        {schedulerOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-                      </select>
-                      <input
-                        value={method.display_order}
-                        type="number"
-                        min="0"
-                        step="1"
-                        onChange={(event) => updateMethodDraft(index, { display_order: Number(event.target.value) || 0 })}
-                        aria-label={`${row.title} 展示排序`}
+                        ariaLabel={`${row.title} 渠道类型`}
+                        options={cashierProviderTypesForMethod(method.method).map((provider) => ({
+                          value: provider,
+                          label: cashierProviderLabel(provider),
+                        }))}
+                        onValueChange={(next) => updateMethodDraft(index, { source_provider_type: next as PaymentProviderType })}
                       />
-                      <label className={cashierClasses.toggle}>
-                        <input
-                          type="checkbox"
-                          checked={method.enabled}
-                          onChange={(event) => updateMethodDraft(index, { enabled: event.target.checked })}
-                        />
-                        <span>{cashierVisibleFlagLabel(method.enabled)}</span>
-                      </label>
+                      <AdminSelect
+                        size="sm"
+                        value={method.scheduler_strategy ?? 'round_robin'}
+                        ariaLabel={`${row.title} 调度策略`}
+                        options={schedulerOptions}
+                        onValueChange={(next) => updateMethodDraft(index, { scheduler_strategy: next as PaymentSchedulerStrategy })}
+                      />
+                      <AdminNumberInput
+                        size="sm"
+                        mode="integer"
+                        value={method.display_order}
+                        onValueChange={(val) => updateMethodDraft(index, { display_order: Number(val) || 0 })}
+                        ariaLabel={`${row.title} 展示排序`}
+                      />
+                      <AdminSwitch
+                        checked={method.enabled}
+                        onCheckedChange={(checked) => updateMethodDraft(index, { enabled: checked })}
+                        label={cashierVisibleFlagLabel(method.enabled)}
+                      />
                       <div className={adminDataGrid.actions}>
                         <button type="button" className={cn(adminButton.base, adminButton.ghost, adminButton.small, adminButton.danger)} disabled={savingMethods} onClick={() => deleteVisibleMethodDraft(index)}>删除</button>
                       </div>
@@ -978,16 +1045,16 @@ export function CashierPage({
             <form onSubmit={(event) => void applyOrderFilters(event)}>
               <FilterBar
                 fields={[
-                  { key: 'order_no', label: '订单号', primary: true, control: <input value={orderFilters.order_no} onChange={(event) => setOrderFilters({ ...orderFilters, order_no: event.target.value })} placeholder="订单号 / 用户 ID..." /> },
-                  { key: 'user_id', label: '用户 ID', primary: true, control: <input value={orderFilters.user_id} onChange={(event) => setOrderFilters({ ...orderFilters, user_id: event.target.value })} inputMode="numeric" placeholder="用户 ID" /> },
+                  { key: 'order_no', label: '订单号', primary: true, control: <AdminSearchInput value={orderFilters.order_no} onValueChange={(order_no) => setOrderFilters({ ...orderFilters, order_no })} placeholder="输入订单号，按回车查询..." /> },
+                  { key: 'user_id', label: '用户 ID', primary: true, control: <AdminNumberInput mode="integer" value={orderFilters.user_id} onValueChange={(user_id) => setOrderFilters({ ...orderFilters, user_id })} placeholder="用户 ID" /> },
                   { key: 'status', label: '状态', primary: true, control: <select value={orderFilters.status} onChange={(event) => setOrderFilters({ ...orderFilters, status: event.target.value })}><option value="">全部状态</option><option value="pending">待支付</option><option value="completed">已到账</option><option value="canceled">已关闭</option><option value="failed">支付失败</option><option value="partially_refunded">部分退款</option><option value="refunded">已退款</option></select> },
                   { key: 'visible_method', label: '支付方式', control: <select value={orderFilters.visible_method} onChange={(event) => setOrderFilters({ ...orderFilters, visible_method: event.target.value })}><option value="">全部方式</option><option value="mock">Mock</option><option value="alipay">支付宝</option><option value="wxpay">微信支付</option></select> },
                   { key: 'purchase_type', label: '购买类型', control: <select value={orderFilters.purchase_type} onChange={(event) => setOrderFilters({ ...orderFilters, purchase_type: event.target.value })}><option value="">全部类型</option><option value="plan">固定积分包</option><option value="custom_amount">自定义金额</option></select> },
                 ]}
                 actions={(
                   <>
-                    <button type="submit" className={cn(adminButton.base, adminButton.primary, adminButton.small)}>查询</button>
-                    <button type="button" className={cn(adminButton.base, adminButton.ghost, adminButton.small)} onClick={() => void resetOrderFilters()}>重置</button>
+                    <Button variant="primary" size="sm" type="submit">查询</Button>
+                    <Button variant="ghost" size="sm" type="button" onClick={() => void resetOrderFilters()}>重置</Button>
                   </>
                 )}
               />
@@ -1097,35 +1164,33 @@ export function CashierPage({
                 </select>
               </LedgerField>
               <LedgerField label="支持方式">
-                <div className={cashierClasses.supportedMethods}>
+                <div className="flex flex-wrap gap-2">
                   {cashierProviderSupportedMethodOptions(instanceDialog.provider_type, instanceDialog.supported_methods).map((option) => (
-                    <label key={option.value} className={cashierClasses.checkOption}>
-                      <input
-                        type="checkbox"
-                        checked={option.checked}
-                        onChange={(event) => setInstanceDialog({
-                          ...instanceDialog,
-                          supported_methods: cashierToggleSupportedMethod(instanceDialog.supported_methods, option.value, event.target.checked),
-                        })}
-                      />
-                      <span>{option.label}</span>
-                    </label>
+                    <AdminCheckboxChip
+                      key={option.value}
+                      checked={option.checked}
+                      label={option.label}
+                      onCheckedChange={(checked) => setInstanceDialog({
+                        ...instanceDialog,
+                        supported_methods: cashierToggleSupportedMethod(instanceDialog.supported_methods, option.value, checked),
+                      })}
+                    />
                   ))}
                 </div>
               </LedgerField>
               <SwitchField label="启用该实例" checked={instanceDialog.enabled} onChange={(enabled) => setInstanceDialog({ ...instanceDialog, enabled })} hint="停用后该实例不再参与支付调度。" />
             </FormSection>
 
-            <FormSection index={2} title="调度与金额限制" description="按排序、权重与单日限额筛选可用渠道实例。">
+            <FormSection index={2} title="调度与金额限制" description="按排序、权重与单日限额筛选可用渠道实例（仅允许有效数字输入）。">
               <div className="a-form__pair">
-                <LedgerField label="排序" hint={cashierProviderInstanceFieldHints.sortOrder}><input className="a-input" value={instanceDialog.sort_order} onChange={(event) => setInstanceDialog({ ...instanceDialog, sort_order: event.target.value })} type="number" min="0" /></LedgerField>
-                <LedgerField label="调度权重" hint={cashierProviderInstanceFieldHints.schedulerWeight}><input className="a-input" value={instanceDialog.scheduler_weight} onChange={(event) => setInstanceDialog({ ...instanceDialog, scheduler_weight: event.target.value })} type="number" min="1" /></LedgerField>
+                <LedgerField label="排序" hint={cashierProviderInstanceFieldHints.sortOrder}><AdminNumberInput mode="integer" value={instanceDialog.sort_order} onValueChange={(sort_order) => setInstanceDialog({ ...instanceDialog, sort_order })} /></LedgerField>
+                <LedgerField label="调度权重" hint={cashierProviderInstanceFieldHints.schedulerWeight}><AdminNumberInput mode="integer" value={instanceDialog.scheduler_weight} onValueChange={(scheduler_weight) => setInstanceDialog({ ...instanceDialog, scheduler_weight })} /></LedgerField>
               </div>
               <div className="a-form__pair">
-                <LedgerField label="单笔最低金额" hint={cashierProviderInstanceFieldHints.minAmount}><input className="a-input" value={instanceDialog.min_amount_cny} onChange={(event) => setInstanceDialog({ ...instanceDialog, min_amount_cny: event.target.value })} inputMode="decimal" placeholder="1.00000" /></LedgerField>
-                <LedgerField label="单笔最高金额" hint={cashierProviderInstanceFieldHints.maxAmount}><input className="a-input" value={instanceDialog.max_amount_cny} onChange={(event) => setInstanceDialog({ ...instanceDialog, max_amount_cny: event.target.value })} inputMode="decimal" placeholder="500.00000" /></LedgerField>
+                <LedgerField label="单笔最低金额" hint={cashierProviderInstanceFieldHints.minAmount}><AdminNumberInput mode="decimal" prefix="¥" value={instanceDialog.min_amount_cny} onValueChange={(min_amount_cny) => setInstanceDialog({ ...instanceDialog, min_amount_cny })} placeholder="1.00000" /></LedgerField>
+                <LedgerField label="单笔最高金额" hint={cashierProviderInstanceFieldHints.maxAmount}><AdminNumberInput mode="decimal" prefix="¥" value={instanceDialog.max_amount_cny} onValueChange={(max_amount_cny) => setInstanceDialog({ ...instanceDialog, max_amount_cny })} placeholder="500.00000" /></LedgerField>
               </div>
-              <LedgerField label="单日限额" hint={cashierProviderInstanceFieldHints.dailyLimit}><input className="a-input cfg-narrow-input" value={instanceDialog.daily_amount_limit_cny} onChange={(event) => setInstanceDialog({ ...instanceDialog, daily_amount_limit_cny: event.target.value })} inputMode="decimal" placeholder="5000.00000" /></LedgerField>
+              <LedgerField label="单日限额" hint={cashierProviderInstanceFieldHints.dailyLimit}><AdminNumberInput mode="decimal" prefix="¥" className="cfg-narrow-input" value={instanceDialog.daily_amount_limit_cny} onValueChange={(daily_amount_limit_cny) => setInstanceDialog({ ...instanceDialog, daily_amount_limit_cny })} placeholder="5000.00000" /></LedgerField>
             </FormSection>
 
             <FormSection index={3} title="渠道凭据与回调" description="标记 * 的字段为必填；保存前建议先执行一次探测或签名联调。">
@@ -1256,12 +1321,26 @@ export function CashierPage({
             <Field label="追扣原因">
               <input value={chargebackDialog.reason} onChange={(event) => setChargebackDialog({ ...chargebackDialog, reason: event.target.value })} placeholder="渠道拒付已确认" />
             </Field>
-            <Field label="Idempotency-Key">
-              <div className={cashierClasses.inlineControl}>
-                <input value={chargebackDialog.idempotency_key} onChange={(event) => setChargebackDialog({ ...chargebackDialog, idempotency_key: event.target.value })} placeholder="必填，用于防止重复追扣" />
-                <button className={cn(adminButton.base, adminButton.ghost, adminButton.small)} type="button" onClick={() => setChargebackDialog({ ...chargebackDialog, idempotency_key: newCashierOrderChargebackKey(chargebackDialog.order.id) })}>生成</button>
-              </div>
-            </Field>
+            <AdminInlineActionField
+              label="Idempotency-Key"
+              className="col-span-full"
+              control={
+                <input
+                  value={chargebackDialog.idempotency_key}
+                  onChange={(event) => setChargebackDialog({ ...chargebackDialog, idempotency_key: event.target.value })}
+                  placeholder="必填，用于防止重复追扣"
+                />
+              }
+              action={
+                <button
+                  className={cn(adminButton.base, adminButton.ghost)}
+                  type="button"
+                  onClick={() => setChargebackDialog({ ...chargebackDialog, idempotency_key: newCashierOrderChargebackKey(chargebackDialog.order.id) })}
+                >
+                  生成
+                </button>
+              }
+            />
           </div>
         </Modal>
       ) : null}
@@ -1322,88 +1401,320 @@ function OrderOverviewPanel({ data }: { data: CashierData }) {
   )
 }
 
-function CashierConfigOverview({ data, onAddInstance }: { data: CashierData; onAddInstance: () => void }) {
-  const providers = data.instances.items.slice(0, 4)
-  const methodRows = data.methods.slice(0, 4)
-  const riskMetrics = [
-    { label: '订单同步频率', value: `${data.events.total ? 'Every 5m' : 'Manual'}` },
-    { label: '单日支付上限', value: highestDailyLimit(data.instances.items) },
-    { label: '异常订单阻断', value: data.overview.failed_webhook_count > 0 ? `${data.overview.failed_webhook_count} 待处理` : 'Enabled', positive: data.overview.failed_webhook_count === 0 },
-  ]
+function UnifiedPaymentChannelsWorkspace({
+  data,
+  methodsDraft,
+  savingMethods,
+  savingInstance,
+  onUpdateMethod,
+  onUpdateMethodCode,
+  onAddMethod,
+  onDeleteMethod,
+  onSaveMethods,
+  onResetMethods,
+  onAddInstanceForProvider,
+  onEditInstance,
+  onDeleteInstance,
+}: {
+  data: CashierData
+  methodsDraft: PaymentVisibleMethod[]
+  savingMethods: boolean
+  savingInstance: boolean
+  onUpdateMethod: (index: number, patch: Partial<PaymentVisibleMethod>) => void
+  onUpdateMethodCode: (index: number, code: string) => void
+  onAddMethod: () => void
+  onDeleteMethod: (index: number) => void
+  onSaveMethods: (event: FormEvent<HTMLFormElement>) => Promise<void>
+  onResetMethods: () => void
+  onAddInstanceForProvider: (providerType: PaymentProviderType) => void
+  onEditInstance: (instance: PaymentProviderInstance) => void
+  onDeleteInstance: (instance: PaymentProviderInstance) => void
+}) {
+  const enabledMethodCount = methodsDraft.filter((m) => m.enabled).length
+  const readyInstances = data.instances.items.filter((i) => i.enabled && i.config_status === 'configured')
+  const methodsDirty = JSON.stringify(methodsDraft) !== JSON.stringify(data.methods)
+
+  const boundInstanceIds = new Set<string | number>()
 
   return (
-    <div className="grid gap-6">
-      <div className={cashierClasses.configPanelGrid}>
-        <section className={cashierClasses.configPanel}>
-          <div className={cashierClasses.configPanelHead}>
-            <h3 className={cashierClasses.configPanelTitle}>支付通道管理</h3>
-            <button type="button" className={cn(adminButton.base, adminButton.ghost, adminButton.small)} onClick={onAddInstance}>添加通道</button>
+    <div className="grid gap-5">
+      <MetricStrip
+        metrics={[
+          {
+            label: '用户端可见支付方式',
+            value: `${enabledMethodCount} / ${methodsDraft.length}`,
+            trend: '实时控制收银台入口',
+            tone: enabledMethodCount > 0 ? 'good' : 'warn',
+          },
+          {
+            label: '已就绪收款账号',
+            value: `${readyInstances.length} / ${data.instances.items.length}`,
+            trend: `单日最高限额 ${highestDailyLimit(data.instances.items)}`,
+            tone: readyInstances.length > 0 ? 'good' : 'warn',
+          },
+          {
+            label: '今日收款总额',
+            value: `¥ ${Number(data.overview.today_amount_cny ?? '0').toFixed(2)}`,
+            trend: `今日成功 ${data.overview.today_completed_count} 笔 · 成功率 ${data.overview.success_rate}`,
+            tone: 'neutral',
+          },
+          {
+            label: '待处理异常回调',
+            value: String(data.overview.failed_webhook_count),
+            trend: data.overview.failed_webhook_count > 0 ? '请前往回调事件排查' : '签名与入账链路正常',
+            tone: data.overview.failed_webhook_count > 0 ? 'bad' : 'good',
+          },
+        ]}
+      />
+
+      <form className="a-panel a-panel--pad grid gap-5" onSubmit={(event) => void onSaveMethods(event)}>
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--a-line)] pb-4">
+          <div className="grid gap-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <CreditCard className="size-4 text-[var(--a-accent)]" aria-hidden="true" />
+              <h2 className="m-0 text-base font-bold text-[var(--a-ink)]">支付方式与底层收款渠道一体化矩阵</h2>
+              {methodsDirty ? <Badge tone="warning">有未保存的入口变更</Badge> : <Badge tone="success">已同步生效</Badge>}
+            </div>
+            <p className="m-0 text-xs text-[var(--a-ink-3)]">
+              每张卡片代表用户在充值弹窗看到的一个支付方式，下方直接挂载为其供流的收款商户号实例；点击即可增改账号密钥，告别多页签来回切换。
+            </p>
           </div>
-          <div className={cashierClasses.providerList}>
-            {providers.length ? providers.map((provider) => <ProviderItem key={provider.id} provider={provider} />) : <EmptyBlock title="暂无支付通道" detail="新增支付渠道实例后可在用户收银台调度。" />}
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="secondary" size="sm" type="button" disabled={savingMethods} onClick={onAddMethod}>
+              <Plus className="size-3.5" />
+              新增支付方式
+            </Button>
+            {methodsDirty ? (
+              <Button variant="ghost" size="sm" type="button" disabled={savingMethods} onClick={onResetMethods}>
+                恢复
+              </Button>
+            ) : null}
+            <Button variant="primary" size="sm" type="submit" disabled={savingMethods}>
+              {savingMethods ? '保存中...' : '保存支付方式变更'}
+            </Button>
           </div>
-        </section>
-        <section className={cashierClasses.configPanel}>
-          <div className={cashierClasses.configPanelHead}>
-            <h3 className={cashierClasses.configPanelTitle}>收银台展示设置</h3>
-          </div>
-          <div className={cashierClasses.providerList}>
-            <ToggleSetting title="允许自定义充值金额" detail="开启后用户可输入任意金额按比例兑换积分" enabled={Boolean(data.customAmount.enabled)} />
-            {methodRows.map((method) => (
-              <ToggleSetting key={method.method} title={method.label || cashierSupportedMethodLabel(method.method)} detail={`${method.method} · ${cashierProviderLabel(method.source_provider_type || cashierProviderTypesForMethod(method.method)[0])}`} enabled={method.enabled} />
-            ))}
-          </div>
-        </section>
-      </div>
-      <section className={cashierClasses.riskPanel}>
-        <div className={cashierClasses.configPanelHead}>
-          <h3 className={cashierClasses.configPanelTitle}>风控与对账</h3>
         </div>
-        <div className={cashierClasses.riskMetricGrid}>
-          {riskMetrics.map((metric) => <RiskMetric key={metric.label} {...metric} />)}
+
+        <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+          {methodsDraft.map((method, index) => {
+            const row = cashierVisibleMethodRow(method)
+            const compatibleTypes = cashierProviderTypesForMethod(method.method)
+            const activeProviderType = (method.source_provider_type || compatibleTypes[0] || 'mock') as PaymentProviderType
+            const matchingInstances = data.instances.items.filter(
+              (inst) =>
+                inst.provider_type === activeProviderType ||
+                (inst.supported_methods ?? []).includes(method.method),
+            )
+            matchingInstances.forEach((inst) => boundInstanceIds.add(inst.id))
+
+            return (
+              <AdminSpotlightCard
+                key={`${method.method}-${index}`}
+                tone={method.enabled ? 'good' : 'neutral'}
+                className={cn(
+                  'a-panel a-panel--flush',
+                  !method.enabled && 'opacity-80',
+                )}
+                innerClassName="grid content-start gap-4 p-4"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="grid gap-0.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <strong className="text-[15px] font-bold text-[var(--a-ink)]">{row.title}</strong>
+                      <code className="a-tag">{method.method || '未设代码'}</code>
+                      <Badge tone={method.enabled ? 'success' : 'neutral'}>
+                        {method.enabled ? '用户可见' : '已隐藏'}
+                      </Badge>
+                    </div>
+                    <span className="text-xs text-[var(--a-ink-3)]">
+                      当前走 {cashierProviderLabel(activeProviderType)} · {row.schedulerLabel}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-2.5">
+                    <AdminSwitch
+                      checked={method.enabled}
+                      onCheckedChange={(checked) => onUpdateMethod(index, { enabled: checked })}
+                      ariaLabel={`启用 ${row.title}`}
+                    />
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      type="button"
+                      className="text-[var(--a-danger)]"
+                      disabled={savingMethods}
+                      onClick={() => onDeleteMethod(index)}
+                    >
+                      移除
+                    </Button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div className="a-field">
+                    <span>收银台展示名称</span>
+                    <input
+                      className="a-input a-input--sm"
+                      value={method.label}
+                      onChange={(e) => onUpdateMethod(index, { label: e.target.value })}
+                      placeholder="例如：支付宝"
+                    />
+                  </div>
+                  <div className="a-field">
+                    <span>支付方式代码</span>
+                    <AdminSelect
+                      size="sm"
+                      ariaLabel={`${row.title} 支付方式代码`}
+                      value={method.method}
+                      options={[
+                        ...commonVisibleMethodOptions.map((code) => ({
+                          value: code,
+                          label: `${cashierSupportedMethodLabel(code)} (${code})`,
+                        })),
+                        ...(!commonVisibleMethodOptions.includes(method.method) && method.method
+                          ? [{ value: method.method, label: method.method }]
+                          : []),
+                      ]}
+                      onValueChange={(nextCode) => onUpdateMethodCode(index, nextCode)}
+                    />
+                  </div>
+                  <div className="a-field">
+                    <span>绑定底层渠道类型</span>
+                    <AdminSelect
+                      size="sm"
+                      ariaLabel={`${row.title} 渠道类型`}
+                      value={activeProviderType}
+                      options={compatibleTypes.map((p) => ({
+                        value: p,
+                        label: cashierProviderLabel(p),
+                      }))}
+                      onValueChange={(next) =>
+                        onUpdateMethod(index, { source_provider_type: next as PaymentProviderType })
+                      }
+                    />
+                  </div>
+                  <div className="grid grid-cols-[minmax(0,1fr)_84px] gap-2">
+                    <div className="a-field">
+                      <span>多账号调度</span>
+                      <AdminSelect
+                        size="sm"
+                        ariaLabel={`${row.title} 调度策略`}
+                        value={method.scheduler_strategy ?? 'round_robin'}
+                        options={schedulerOptions}
+                        onValueChange={(next) =>
+                          onUpdateMethod(index, { scheduler_strategy: next as PaymentSchedulerStrategy })
+                        }
+                      />
+                    </div>
+                    <div className="a-field">
+                      <span>展示排序</span>
+                      <AdminNumberInput
+                        size="sm"
+                        mode="integer"
+                        value={method.display_order}
+                        onValueChange={(val) => onUpdateMethod(index, { display_order: Number(val) || 0 })}
+                        ariaLabel={`${row.title} 展示排序`}
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Inline Bound Provider Accounts List */}
+                <div className="grid gap-2 rounded-lg border border-[var(--a-line)] bg-[var(--a-surface-2)] p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-[var(--a-ink-2)]">
+                      关联收款渠道账号（{matchingInstances.length} 个）
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onAddInstanceForProvider(activeProviderType)}
+                      className="a-row-btn a-row-btn--primary"
+                    >
+                      <Plus className="size-3.5" />
+                      新增{cashierProviderLabel(activeProviderType)}账号
+                    </button>
+                  </div>
+
+                  {matchingInstances.length ? (
+                    <div className="grid gap-2">
+                      {matchingInstances.map((inst) => {
+                        const needsConfig = inst.config_status !== 'configured'
+                        return (
+                          <div
+                            key={inst.id}
+                            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--a-line)] bg-[var(--a-surface)] px-3 py-2"
+                          >
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <strong className="truncate text-[13px] font-semibold text-[var(--a-ink)]">
+                                  {inst.name}
+                                </strong>
+                                <Badge tone={needsConfig ? 'warning' : inst.enabled ? 'success' : 'neutral'}>
+                                  {needsConfig ? '待填密钥' : inst.enabled ? '启用中' : '已停用'}
+                                </Badge>
+                              </div>
+                              <div className="a-mono text-[11px] text-[var(--a-ink-3)]">
+                                {cashierProviderLabel(inst.provider_type)} · 权重 {inst.scheduler_weight}
+                                {inst.limits?.daily_amount_limit_cny ? ` · 日限 ¥${Number(inst.limits.daily_amount_limit_cny).toFixed(0)}` : ''}
+                              </div>
+                            </div>
+                            <div className="flex shrink-0 items-center gap-1.5">
+                              <button
+                                type="button"
+                                className="a-row-btn"
+                                onClick={() => onEditInstance(inst)}
+                              >
+                                配置密钥
+                              </button>
+                              <button
+                                type="button"
+                                disabled={savingInstance}
+                                className="a-row-btn a-row-btn--danger"
+                                onClick={() => onDeleteInstance(inst)}
+                              >
+                                删除
+                              </button>
+                            </div>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  ) : (
+                    <div className="rounded-lg border border-dashed border-[var(--a-line-2)] bg-[var(--a-surface)] px-3 py-3 text-center text-xs text-[var(--a-ink-3)]">
+                      当前支付方式尚未绑定收款渠道账号，点击右上角即可一键新增并填入商户密钥。
+                    </div>
+                  )}
+                </div>
+              </AdminSpotlightCard>
+            )
+          })}
         </div>
-      </section>
-    </div>
-  )
-}
 
-function ProviderItem({ provider }: { provider: PaymentProviderInstance }) {
-  const warning = provider.enabled && provider.config_status !== 'configured'
-  return (
-    <div className={cashierClasses.providerItem}>
-      <div className="flex min-w-0 items-center gap-4">
-        <div className={cn(cashierClasses.providerDot, warning ? 'bg-[var(--amber)]' : provider.enabled ? 'bg-[var(--green)]' : 'bg-[var(--muted)]')} />
-        <div className="min-w-0">
-          <div className={cashierClasses.providerName}>{provider.name}</div>
-          <div className={cashierClasses.providerType}>{cashierProviderLabel(provider.provider_type)} · {cashierProviderSupportedMethodsLabel(provider.supported_methods)}</div>
-        </div>
-      </div>
-      <div className="flex shrink-0 items-center gap-2">
-        {warning ? <Badge tone="warning">需配置</Badge> : <StatusBadge badge={cashierEnabledBadge(provider.enabled)} />}
-      </div>
-    </div>
-  )
-}
-
-function ToggleSetting({ title, detail, enabled }: { title: string; detail: string; enabled: boolean }) {
-  return (
-    <div className={cashierClasses.toggleSetting}>
-      <div className="min-w-0">
-        <div className={cashierClasses.providerName}>{title}</div>
-        <div className={cashierClasses.providerType}>{detail}</div>
-      </div>
-      <div className={cn(cashierClasses.toggleSwitch, enabled ? 'bg-[var(--accent)]' : 'bg-[var(--border-strong)]')} aria-hidden="true">
-        <div className={cn(cashierClasses.toggleKnob, enabled ? 'right-1' : 'left-1')} />
-      </div>
-    </div>
-  )
-}
-
-function RiskMetric({ label, value, positive }: { label: string; value: string; positive?: boolean }) {
-  return (
-    <div className={cashierClasses.riskMetric}>
-      <div className={cashierClasses.riskLabel}>{label}</div>
-      <div className={cn(cashierClasses.riskValue, positive && 'text-[var(--green)]')}>{value}</div>
+        {/* Any unbound legacy instances */}
+        {data.instances.items.some((inst) => !boundInstanceIds.has(inst.id)) ? (
+          <div className="grid gap-2 rounded-lg border border-[var(--a-line)] bg-[var(--a-surface-2)] p-3.5">
+            <div className="flex items-center gap-2 text-xs font-semibold text-[var(--a-ink-2)]">
+              <ShieldCheck className="size-4 text-[var(--a-ink-3)]" />
+              <span>其他未挂载到前台入口的备用渠道实例</span>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {data.instances.items
+                .filter((inst) => !boundInstanceIds.has(inst.id))
+                .map((inst) => (
+                  <button
+                    key={inst.id}
+                    type="button"
+                    onClick={() => onEditInstance(inst)}
+                    className="a-row-btn"
+                  >
+                    <span>{inst.name}</span>
+                    <span className="text-[11px] text-[var(--a-ink-3)]">({cashierProviderLabel(inst.provider_type)})</span>
+                  </button>
+                ))}
+            </div>
+          </div>
+        ) : null}
+      </form>
     </div>
   )
 }

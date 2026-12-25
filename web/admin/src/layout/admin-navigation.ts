@@ -16,6 +16,7 @@ export const protectedRoutes: ProtectedAdminRouteId[] = [
   'access-accounts',
   'pricing',
   'video-tasks',
+  'director-presets',
   'media-policy',
   'audit',
   'system-users',
@@ -53,6 +54,7 @@ export const navGroups: AdminNavGroup[] = [
     items: [
       { id: 'access-accounts', label: '接入账号' },
       { id: 'routing', label: '路由模型' },
+      { id: 'director-presets', label: '视觉预设库' },
       { id: 'video-tasks', label: '视频任务' },
       { id: 'call-records', label: '图片任务' },
     ],
@@ -98,6 +100,7 @@ export const routeTitles: Record<ProtectedAdminRouteId, string> = {
   'access-accounts': '接入账号',
   pricing: '价格策略',
   'video-tasks': '视频任务',
+  'director-presets': '视觉预设库',
   'media-policy': '媒体策略',
   audit: '审计日志',
   'system-users': '管理员',

@@ -208,6 +208,7 @@ export const PromptTemplateEditor = forwardRef<PromptTemplateEditorHandle, {
   onChange: (value: string) => void
   onAddAsset?: () => void
   onPasteFiles?: (files: File[]) => void | Promise<void>
+  footerActions?: React.ReactNode
 }>(({
   value,
   assets,
@@ -216,10 +217,11 @@ export const PromptTemplateEditor = forwardRef<PromptTemplateEditorHandle, {
   disabled = false,
   autoFocus = false,
   expanded = false,
-  placeholder = '描述想要生成的内容...，输入 @ 引用资产，输入 $ 添加变量',
+  placeholder = '输入画面描述，支持 @ 引用资产、$ 插入变量…',
   onChange,
   onAddAsset,
   onPasteFiles,
+  footerActions,
 }, ref) => {
   const editorRef = useRef<LexicalEditor | null>(null)
   const composingRef = useRef(false)
@@ -388,13 +390,6 @@ export const PromptTemplateEditor = forwardRef<PromptTemplateEditorHandle, {
 
   return (
     <div className="prompt-template-shell" data-expanded={expanded || undefined} onKeyDownCapture={handleMenuKeyDown}>
-      <div className="prompt-template-toolbar" aria-label="提示词模板工具栏">
-        <button type="button" title="插入资产" aria-label="插入资产" disabled={disabled} onClick={() => { activeAutocompleteRef.current = null; setAutocomplete(null); setManualMenu((kind) => kind === 'reference' ? null : 'reference') }}><AtSign size={15} /><span>资产</span></button>
-        <button type="button" title="插入变量" aria-label="插入变量" disabled={disabled} onClick={() => { activeAutocompleteRef.current = null; setAutocomplete(null); setManualMenu((kind) => kind === 'variable' ? null : 'variable') }}><Braces size={15} /><span>变量</span></button>
-        <span className="prompt-template-toolbar-spacer" />
-        <button type="button" title="撤销" aria-label="撤销" disabled={disabled} onClick={() => editorRef.current?.dispatchCommand(UNDO_COMMAND, undefined)}><Undo2 size={15} /></button>
-        <button type="button" title="重做" aria-label="重做" disabled={disabled} onClick={() => editorRef.current?.dispatchCommand(REDO_COMMAND, undefined)}><Redo2 size={15} /></button>
-      </div>
       <LexicalComposer initialConfig={{
         namespace: 'PromptTemplateEditor',
         nodes: [PromptTokenNode],
@@ -437,6 +432,18 @@ export const PromptTemplateEditor = forwardRef<PromptTemplateEditorHandle, {
         </div>
       </LexicalComposer>
       {parsed.error ? <p className="prompt-template-error"><AlertCircle size={14} />{parsed.error.message}</p> : null}
+      <div className="prompt-template-toolbar" aria-label="提示词模板工具栏">
+        <button type="button" title="插入资产" aria-label="插入资产" disabled={disabled} onClick={() => { activeAutocompleteRef.current = null; setAutocomplete(null); setManualMenu((kind) => kind === 'reference' ? null : 'reference') }}><AtSign size={13} /><span>资产</span></button>
+        <button type="button" title="插入变量" aria-label="插入变量" disabled={disabled} onClick={() => { activeAutocompleteRef.current = null; setAutocomplete(null); setManualMenu((kind) => kind === 'variable' ? null : 'variable') }}><Braces size={13} /><span>变量</span></button>
+        {value.length > 0 ? (
+          <>
+            <button type="button" title="撤销" aria-label="撤销" disabled={disabled} onClick={() => editorRef.current?.dispatchCommand(UNDO_COMMAND, undefined)}><Undo2 size={13} /></button>
+            <button type="button" title="重做" aria-label="重做" disabled={disabled} onClick={() => editorRef.current?.dispatchCommand(REDO_COMMAND, undefined)}><Redo2 size={13} /></button>
+          </>
+        ) : null}
+        <span className="prompt-template-toolbar-spacer" />
+        {footerActions}
+      </div>
       <p className="prompt-template-count">{Array.from(value).length} / 4000</p>
       {menuKind ? (
         <div className="prompt-token-menu" role="listbox" aria-label={menuKind === 'reference' ? '选择资产' : '选择或添加变量'}>

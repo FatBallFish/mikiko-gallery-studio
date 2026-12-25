@@ -202,6 +202,7 @@ func runNormalWorkerWithOptions(ctx context.Context, startup workerBootstrap, op
 		AllowLoopbackArtifactHosts: cfg.Worker.AllowLoopbackVideoArtifacts,
 		HTTPClient:                 videoArtifactHTTPClient,
 		ClaimAllowed:               newRedisVideoClaimGate(redisClient).Allowed,
+		MaxActiveItems:             cfg.Worker.VideoConcurrency,
 		Observer:                   workerMetricsObserver{metrics: metrics},
 	})
 	mediaCommandRunner := mappedMediaCommandRunner{ffmpeg: cfg.Worker.FFmpegPath, ffprobe: cfg.Worker.FFprobePath}

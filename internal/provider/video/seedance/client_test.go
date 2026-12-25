@@ -340,4 +340,43 @@ func TestClientDefaultsVideoRoleFromMIMEWhenRoleMissing(t *testing.T) {
 	if entry["type"] != "video_url" || entry["role"] != "reference_video" {
 		t.Fatalf("video entry from MIME fallback = %#v", entry)
 	}
+	if _, hasOutFmt := body["output_format"]; hasOutFmt {
+		t.Fatalf("seedance 2.0 must not send 2.5/2.6-only output_format field: %#v", body)
+	}
+}
+
+func TestClientSeedance26VideoEditForcesDurationMinusOneAndAdaptiveRatio(t *testing.T) {
+	var body map[string]any
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"id":"ark-expired","status":"expired","error":{"code":"TaskExpired","message":"expired"}}`)
+			return
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"id":"ark-edit-26","status":"queued"}`)
+	}))
+	defer server.Close()
+	client, err := seedance.NewClient(seedance.Config{BaseURL: server.URL, APIKey: "key", ModelCode: "doubao-seedance-2-6-261215", Verified: true, HTTPClient: server.Client()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := videoprovider.Request{
+		TaskID: "task-edit", IdempotencyKey: "idem-edit", TaskType: "video_edit",
+		Prompt: "将视频中的阴天改为晚霞", DurationSeconds: 10, Resolution: "1080p", AspectRatio: "16:9",
+		Inputs: []videoprovider.Input{{AssetID: "clip", Role: "reference_video", URL: "https://93.184.216.34/clip.mp4", MediaType: "video", MIMEType: "video/mp4"}},
+	}
+	if _, err := client.Submit(t.Context(), req); err != nil {
+		t.Fatal(err)
+	}
+	if body["omni_reference_task_type"] != "edit" || body["ratio"] != "adaptive" || body["duration"] != float64(-1) || body["output_format"] != "mp4" {
+		t.Fatalf("seedance 2.6 edit body = %#v", body)
+	}
+	st, err := client.Get(t.Context(), videoprovider.JobRef{ID: "ark-expired"})
+	if err != nil || st.State != videoprovider.StateFailed {
+		t.Fatalf("expired status should map to terminal failed, got %#v, %v", st, err)
+	}
 }

@@ -5,6 +5,8 @@ import { adminApi } from '../../../shared/admin-api'
 import { cn } from '../../../shared/classnames'
 import { Badge, Drawer, EmptyBlock, ErrorBlock, Field, InlineFeedback, LoadingBlock, MetricStrip, Modal, PageHeader, RefreshIconButton, TooltipIconButton } from '../components'
 import { DataTable, FilterToolbar, ListPage, Pager, type ColumnDef } from '../ui/dataTable'
+import { AdminSearchInput, AdminSwitch } from '../ui/adminPrimitives'
+import { useBootstrapped } from '../ui/reactbits'
 import { cashierPlanDraftFromRow, cashierPlanDraftCanSave, cashierPlanEmptyDraft, cashierPlanPayloadFromDraft, type CashierPlanDraft } from './cashierPlanDraft'
 import { cashierPlanActions, cashierPlanEmptyState, cashierPlanPurchaseBadge, type CashierPlanAction } from './cashierPlanPurchase'
 import { cashierPlanStatusBadge, cashierPlanTypeLabel } from './cashierStatusRows'
@@ -105,8 +107,9 @@ export function PackagesPage({ onFeedback }: { onFeedback: (title: string, detai
     }
   }
 
-  if (loading && !rows.length) return <LoadingBlock label="载入套餐列表" />
-  if (error && !rows.length) return <ErrorBlock message={error} onRetry={() => void load()} />
+  const bootstrapped = useBootstrapped(loading)
+  if (!bootstrapped && loading) return <LoadingBlock label="载入套餐列表" />
+  if (error && !bootstrapped && !rows.length) return <ErrorBlock message={error} onRetry={() => void load()} />
 
   const enabled = rows.filter((plan) => plan.status === 'active').length
   const purchasable = rows.filter((plan) => plan.purchase_enabled).length
@@ -128,16 +131,13 @@ export function PackagesPage({ onFeedback }: { onFeedback: (title: string, detai
         secondaryActions={<RefreshIconButton label="刷新套餐列表" refreshing={loading} disabled={saving} onClick={() => void load(page)} />}
       />
       {error ? <InlineFeedback tone="danger" message={`套餐列表刷新失败：${error}`} /> : null}
-      {loading && rows.length ? <InlineFeedback tone="neutral" message="正在刷新套餐，当前数据会保留到新结果返回。" /> : null}
       <MetricStrip metrics={metrics} />
       <ListPage
-        resultSummary={<><h2>套餐列表</h2><p>售价、积分、赠送与有效期在编辑抽屉里维护。</p></>}
-        actions={<span className="a-hint">共 {total} 个套餐</span>}
         filters={(
           <form onSubmit={(event: FormEvent) => { event.preventDefault(); void load(1) }}>
             <FilterToolbar
               fields={[
-                { key: 'query', label: '搜索套餐', primary: true, control: <input className="a-input" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="套餐代码或名称" /> },
+                { key: 'query', label: '搜索套餐', primary: true, control: <AdminSearchInput value={query} onValueChange={setQuery} placeholder="套餐代码或名称" /> },
                 { key: 'plan_type', label: '套餐类型', primary: true, control: <select className="a-select" value={planType} onChange={(event) => setPlanType(event.target.value)}><option value="">全部类型</option><option value="points_package">积分包</option><option value="subscription">订阅套餐</option></select> },
                 { key: 'status', label: '套餐状态', primary: true, control: <select className="a-select" value={status} onChange={(event) => setStatus(event.target.value)}><option value="">未删除</option><option value="active">启用</option><option value="disabled">停用</option><option value="archived">已归档</option><option value="all">全部状态</option></select> },
                 { key: 'sort', label: '排序', control: <select className="a-select" value={`${sortBy}:${sortOrder}`} onChange={(event) => { const [field, direction] = event.target.value.split(':'); setSortBy(field); setSortOrder(direction) }}><option value="sort_order:asc">排序值升序</option><option value="sort_order:desc">排序值降序</option><option value="price_cny:asc">价格升序</option><option value="price_cny:desc">价格降序</option><option value="points:asc">积分升序</option><option value="points:desc">积分降序</option></select> },
@@ -216,25 +216,26 @@ function PackageForm({ draft, onChange }: { draft: CashierPlanDraft; onChange: (
       </section>
       <section className="a-form__section">
         <div className="a-form__head"><h3><span className="a-form__num">3</span>有效期</h3></div>
-        <label className="a-switch">
-          <input type="checkbox" checked={draft.credit_expiry_enabled} onChange={(event) => onChange({ ...draft, credit_expiry_enabled: event.target.checked, duration_days: event.target.checked ? draft.duration_days || '30' : '' })} />
-          <span className="a-switch__track" />
-          <span>积分有有效期</span>
-        </label>
+        <AdminSwitch
+          checked={draft.credit_expiry_enabled}
+          onCheckedChange={(checked) => onChange({ ...draft, credit_expiry_enabled: checked, duration_days: checked ? draft.duration_days || '30' : '' })}
+          label="积分有有效期"
+        />
         {draft.credit_expiry_enabled ? <Field label="有效天数" hint="从积分到账时间开始计算。"><input className="a-input" type="number" min="1" value={draft.duration_days} onChange={(event) => onChange({ ...draft, duration_days: event.target.value })} /></Field> : null}
       </section>
       <section className="a-form__section">
         <div className="a-form__head"><h3><span className="a-form__num">4</span>状态</h3></div>
-        <label className="a-switch">
-          <input type="checkbox" checked={draft.status !== 'disabled' && draft.status !== 'archived'} onChange={(event) => onChange({ ...draft, status: event.target.checked ? 'active' : 'disabled' })} />
-          <span className="a-switch__track" />
-          <span>启用套餐</span>
-        </label>
-        <label className="a-switch">
-          <input type="checkbox" checked={draft.purchase_enabled} disabled={draft.plan_type === 'subscription'} onChange={(event) => onChange({ ...draft, purchase_enabled: event.target.checked })} />
-          <span className="a-switch__track" />
-          <span>在收银台开放购买</span>
-        </label>
+        <AdminSwitch
+          checked={draft.status !== 'disabled' && draft.status !== 'archived'}
+          onCheckedChange={(checked) => onChange({ ...draft, status: checked ? 'active' : 'disabled' })}
+          label="启用套餐"
+        />
+        <AdminSwitch
+          checked={draft.purchase_enabled}
+          disabled={draft.plan_type === 'subscription'}
+          onCheckedChange={(checked) => onChange({ ...draft, purchase_enabled: checked })}
+          label="在收银台开放购买"
+        />
       </section>
       <div className="a-banner a-banner--warn"><span>!</span><div><strong style={{ fontSize: 13 }}>修改不会影响历史订单</strong><div className="a-hint">已购买用户的积分与订单金额保持不变。</div></div></div>
     </form>

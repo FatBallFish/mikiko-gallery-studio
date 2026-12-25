@@ -357,6 +357,9 @@ func runNormalStartupWithOptions(startup apiStartup, options normalStartupOption
 	adminAuthSvc := adminauthservice.NewService(cfg.Auth, adminStore)
 	auditSvc := auditservice.NewService(entstore.NewAuditStore(client))
 	clusterStore := entstore.NewClusterStore(client)
+	if err := verifyActiveWorkerAtStartup(metricsContext, cfg, clusterStore, nil); err != nil {
+		return err
+	}
 	clusterSvc := clusterservice.NewService(clusterservice.ServiceOptions{
 		Store:          clusterStore,
 		InstallationID: cfg.Runtime.InstallationID, DeploymentRole: domaincluster.NodeRole(cfg.Runtime.DeploymentRole),
@@ -402,6 +405,8 @@ func runNormalStartupWithOptions(startup apiStartup, options normalStartupOption
 	api.SetAdminVideoService(adminVideoSvc)
 	canvasGenerator := canvasservice.NewTaskGenerator(taskSvc, canvasservice.NewImageBillingEstimator(billingSvc), videoTaskSvc)
 	canvasGenerator.SetReferenceAssets(assetSvc, mediaAssetSvc)
+	canvasGenerator.SetDirectorPresetSource(adminSvc)
+	canvasGenerator.SetVideoCapabilitySource(videoRoutingSvc)
 	canvasSvc := canvasservice.NewService(entstore.NewCanvasStore(client), canvasGenerator, nil)
 	canvasSvc.SetObserver(observability.DefaultMetrics())
 	api.SetCanvasService(canvasSvc)

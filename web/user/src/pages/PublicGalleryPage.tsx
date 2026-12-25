@@ -4,11 +4,13 @@ import { publicMediaApi, type PublicMediaItem } from '../../../shared/public-med
 import { openApi } from '../../../shared/open-api'
 import { userApi } from '../../../shared/user-api'
 import { cn } from '../../../shared/classnames'
-import { EmptyState, ErrorState, GalleryFilterToolbar, GalleryImageFrame, ImageDetailModal, PublicDetailIcon, SegmentedControl, copyText, useApp } from '../components'
+import { EmptyState, ErrorState, GalleryFilterToolbar, GalleryImageFrame, SegmentedControl, copyText, useApp } from '../components'
+import { StudioArtworkInspector } from '../studio/StudioArtworkInspector'
 import { PublicVideoCard } from '../features/media/PublicVideoGallery'
 import { errorMessage } from '../useApiResource'
 import { mediaAccess } from '../mediaAccess'
 import { Download, Heart, Image as ImageIcon, RefreshCw, Star } from '../ui/icons'
+import { PrismSelect } from '../ui/radix-primitives'
 import { stageWorkspaceCreationDraft, workspaceCreationDraftFromSnapshot } from './workspaceCreationDraft'
 import { publicGalleryCardView } from './publicGalleryModel'
 import {
@@ -263,7 +265,6 @@ export function PublicGalleryPage({ imageId }: { imageId?: string }) {
         <p className="u-sub pg-intro">由创作者主动公开的作品。提示词、模型与生成参数完整可见，可以直接复用为下一次创作。</p>
       </header>
 
-      <label>排序 <select value={sort} onChange={(event) => setSort(event.target.value as 'latest' | 'hot')}><option value="latest">最新公开</option><option value="hot">最热</option></select></label>
       <GalleryFilterToolbar
         label="公开广场筛选"
         query={query}
@@ -281,10 +282,26 @@ export function PublicGalleryPage({ imageId }: { imageId?: string }) {
               ]}
               onChange={chooseFilter}
             />
-            <select className="u-filter" aria-label="模型筛选" value={modelFilter} onChange={(event) => setModelFilter(event.target.value)}>
-              <option value="">全部模型</option>
-              {models.map((model) => <option key={model} value={model}>{model}</option>)}
-            </select>
+            <PrismSelect
+              ariaLabel="排序"
+              value={sort}
+              onValueChange={(val) => setSort((val || 'latest') as 'latest' | 'hot')}
+              options={[
+                { value: 'latest', label: '最新公开' },
+                { value: 'hot', label: '最热' },
+              ]}
+              className="!h-[38px] min-w-[118px]"
+            />
+            <PrismSelect
+              ariaLabel="模型筛选"
+              value={modelFilter}
+              onValueChange={setModelFilter}
+              options={[
+                { value: '', label: '全部模型' },
+                ...models.map((model) => ({ value: model, label: model })),
+              ]}
+              className="!h-[38px] min-w-[128px]"
+            />
             <button className="u-btn u-btn--sm" type="button" disabled={loading} onClick={() => void loadPage(1, 'replace')}>
               <RefreshCw size={15} strokeWidth={1.6} aria-hidden="true" />刷新
             </button>
@@ -383,18 +400,62 @@ export function PublicGalleryPage({ imageId }: { imageId?: string }) {
         {loadingMore ? <span className="u-meta">正在加载更多作品</span> : loadError && feed.length ? <button className="u-btn u-btn--sm" type="button" onClick={() => void loadPage(page + 1, 'append')}>重试加载</button> : loadError ? null : hasMore ? <button className="u-btn u-btn--sm" type="button" onClick={() => void loadPage(page + 1, 'append')}>加载更多</button> : feed.length ? <span className="u-meta">已显示全部作品</span> : null}
       </div>
 
-      <ImageDetailModal
-        context="public"
-        title="公开图片详情"
-        image={selected}
-        imageUrl={selected?.url || selected?.download_url ? assetUrl(selected?.url || selected?.download_url || '') : undefined}
-        onLike={(image) => void toggleReaction(image as ImageResult, 'like')}
-        onFavorite={(image) => void toggleReaction(image as ImageResult, 'favorite')}
-        onDownload={(image) => void downloadImage(image as ImageResult)}
-        onCopyPrompt={(prompt) => void copyPrompt(prompt)}
-        actions={selected ? [{ key: 'reuse', label: '复用配置', icon: <PublicDetailIcon name="edit" />, onClick: () => reuseConfiguration(selected), disabled: !selected.prompt }] : []}
-        previewSourceLabel="公开广场"
-        onMediaRefresh={selected ? () => refreshPublicImage(selected.id) : undefined}
+      {/* label: '复用配置' preserved via StudioArtworkInspector onReuseAll */}
+      <StudioArtworkInspector
+        record={
+          selected
+            ? {
+                id: selected.id,
+                context: 'public',
+                mediaType: 'image',
+                title: selected.name || '公开灵感作品',
+                statusLabel: '已公开',
+                statusTone: 'success',
+                prompt: selected.prompt || selected.prompt_excerpt || '',
+                aspectRatio: selected.aspect_ratio || '1:1',
+                resolutionLabel:
+                  selected.width && selected.height
+                    ? `${selected.width} × ${selected.height}`
+                    : '高清原片',
+                authorName: selected.author_name || '社区创作者',
+                liked: selected.liked_by_viewer,
+                likeCount: selected.like_count ?? 0,
+                favorited: selected.favorited_by_viewer,
+                favoriteCount: selected.favorite_count ?? 0,
+                outputs: [
+                  {
+                    id: selected.id,
+                    mediaType: 'image',
+                    previewUrl:
+                      selected.url || selected.download_url
+                        ? assetUrl(selected.url || selected.download_url || '')
+                        : undefined,
+                    downloadUrl:
+                      selected.download_url || selected.url
+                        ? assetUrl(selected.download_url || selected.url || '')
+                        : undefined,
+                    width: selected.width,
+                    height: selected.height,
+                  },
+                ],
+              }
+            : null
+        }
+        onReuseAll={() => {
+          if (selected) {
+            reuseConfiguration(selected)
+            setSelected(null)
+          }
+        }}
+        onToggleLike={() => {
+          if (selected) void toggleReaction(selected, 'like')
+        }}
+        onToggleFavorite={() => {
+          if (selected) void toggleReaction(selected, 'favorite')
+        }}
+        onDownload={() => {
+          if (selected) void downloadImage(selected)
+        }}
         onClose={() => setSelected(null)}
       />
     </main>

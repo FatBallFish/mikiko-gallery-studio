@@ -1,17 +1,16 @@
 .canvas-node.canvas-node-v2 { display: block; overflow: visible; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
 .canvas-node-v2[data-selected="true"] { border: 0; box-shadow: none; }
-.canvas-node-v2 .canvas-media-v2__body, .canvas-node-v2 .canvas-media-v2 { height: 100%; }
-.canvas-node-v2 .canvas-media-v2__title { position: absolute; bottom: calc(100% + 8px); left: 0; right: 0; }
-.canvas-node-v2[data-selected="true"] .canvas-media-v2__body { outline: 2px solid var(--accent); outline-offset: 3px; }
-.canvas-node-v2[data-connect-valid="true"] .canvas-media-v2__body { outline: 2px solid #5bbca5; }
-.canvas-node-v2[data-connect-invalid="true"] .canvas-media-v2__body { outline: 2px solid #d96c69; }
-.canvas-node-v2[data-reference-eligible="true"]:hover .canvas-media-v2__body { outline: 2px solid #5bbca5; outline-offset: 3px; }
+.canvas-node-v2 .canvas-media-v2 { height: 100%; }
+.canvas-node-v2[data-connect-valid="true"] .canvas-media-v2 { border-color: #34d399; box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.28), var(--u-shadow); }
+.canvas-node-v2[data-connect-invalid="true"] .canvas-media-v2 { border-color: #f43f5e; box-shadow: 0 0 0 3px rgba(244, 63, 94, 0.24), var(--u-shadow); }
+.canvas-node-v2[data-reference-eligible="true"]:hover .canvas-media-v2 { border-color: #34d399; box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.28), var(--u-shadow); }
 .canvas-node[data-reference-eligible="true"]:hover { cursor: crosshair; }
 .canvas-node-v2 .canvas-media-v2__body { position: relative; touch-action: none; }
 .canvas-node-v2 .canvas-media-v2__body > video { pointer-events: none; }
-.canvas-media-preview-button { position: absolute; right: 12px; bottom: 12px; display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 12px; border: 1px solid var(--border); border-radius: 6px; color: var(--fg); background: var(--surface); cursor: pointer; }
+.canvas-media-preview-button { position: absolute; right: 10px; bottom: 10px; display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 11px; border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 999px; color: #f8fafc; background: rgba(9, 11, 18, 0.78); backdrop-filter: blur(12px); font-size: 11.5px; font-weight: 600; cursor: pointer; transition: background 140ms ease, border-color 140ms ease; }
+.canvas-media-preview-button:hover { border-color: #f59e0b; background: #f59e0b; color: #09090b; }
 .canvas-media-preview-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-.canvas-console-anchor { position: absolute; z-index: 25; overflow: auto; overscroll-behavior: contain; }
+.canvas-console-anchor { position: absolute; z-index: 34; overflow: auto; overscroll-behavior: contain; }
 .canvas-console-anchor > .canvas-console-v2-anchor { width: 100%; min-width: 0; }
 .canvas-reference-pick { position: absolute; z-index: 35; top: 20px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 16px; padding: 12px 16px; border: 1px solid var(--accent); border-radius: 10px; background: var(--surface); font-size: 13px; }
 .canvas-reference-pick button { min-height: 36px; padding: 0 10px; color: var(--fg); border: 1px solid var(--border); border-radius: 6px; background: var(--bg); }
@@ -30,8 +29,8 @@
   display: grid;
   grid-template-rows: 58px minmax(0, 1fr);
   overflow: visible;
-  color: var(--fg);
-  background: var(--bg);
+  color: var(--u-text, var(--ink));
+  background: var(--u-bg-canvas, var(--bg));
   letter-spacing: 0;
 }
 
@@ -42,10 +41,10 @@
   align-items: center;
   gap: 12px;
   min-width: 0;
-  padding: 0 14px;
-  border-bottom: 1px solid var(--border);
-  background: color-mix(in srgb, var(--surface) 94%, transparent);
-  backdrop-filter: blur(16px);
+  padding: 0 16px;
+  border-bottom: 1px solid var(--u-border-strong);
+  background: var(--u-glass);
+  backdrop-filter: blur(20px) saturate(140%);
 }
 
 .canvas-editor-header button,
@@ -59,10 +58,11 @@
   min-height: 36px;
   padding: 0;
   border: 1px solid transparent;
-  border-radius: 6px;
-  color: var(--muted);
+  border-radius: 10px;
+  color: var(--u-muted);
   background: transparent;
   cursor: pointer;
+  transition: color 140ms ease, background 140ms ease, border-color 140ms ease;
 }
 
 .canvas-editor-header button:hover,
@@ -70,9 +70,9 @@
 .canvas-toolbox button[aria-pressed="true"],
 .canvas-zoom-controls button:hover,
 .canvas-command-controls button:hover {
-  color: var(--fg);
-  border-color: var(--border);
-  background: var(--bg);
+  color: var(--u-text);
+  border-color: var(--u-border-strong);
+  background: var(--u-surface-hover);
 }
 
 .canvas-editor-header button:disabled,
@@ -95,10 +95,10 @@
   white-space: nowrap;
 }
 
-.canvas-editor-header > div:nth-child(2) span { color: var(--muted); font-size: 11px; }
-.canvas-editor-header > div:nth-child(2) strong { font-size: 14px; }
-.canvas-save-state { color: var(--muted); font-size: 12px; }
-.canvas-save-state[data-error="true"] { color: #d96c69; }
+.canvas-editor-header > div:nth-child(2) span { color: var(--u-muted); font-size: 11px; }
+.canvas-editor-header > div:nth-child(2) strong { font-size: 14px; font-weight: 700; color: var(--u-text); }
+.canvas-save-state { display: inline-flex; align-items: center; height: 26px; padding: 0 10px; border-radius: 999px; border: 1px solid rgba(16, 185, 129, 0.25); background: var(--u-emerald-soft); color: var(--u-emerald-text); font-family: var(--font-mono); font-size: 11px; font-weight: 600; }
+.canvas-save-state[data-error="true"] { border-color: rgba(244, 63, 94, 0.35); background: rgba(244, 63, 94, 0.12); color: var(--danger); }
 .canvas-header-actions { display: flex; gap: 4px; }
 
 .canvas-readonly-banner {
@@ -154,7 +154,7 @@
   overflow: hidden;
   touch-action: none;
   cursor: default;
-  background: color-mix(in srgb, var(--bg) 82%, #1d2321);
+  background: var(--u-bg-canvas);
 }
 
 .canvas-viewport[data-mode="pan"] { cursor: grab; }
@@ -163,8 +163,44 @@
   pointer-events: none;
   position: absolute;
   inset: 0;
-  opacity: .5;
-  background-image: radial-gradient(circle, color-mix(in srgb, var(--muted) 34%, transparent) 1px, transparent 1.2px);
+  opacity: 0.9;
+  background-image: radial-gradient(circle, var(--u-dot-grid) 1.15px, transparent 1.25px);
+}
+
+.canvas-hud-hint {
+  position: absolute;
+  top: 14px;
+  left: 16px;
+  z-index: 15;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 13px;
+  border: 1px solid var(--u-border-strong);
+  border-radius: 14px;
+  background: var(--u-glass);
+  color: var(--u-text-2);
+  font-size: 11.5px;
+  box-shadow: var(--u-shadow);
+  backdrop-filter: blur(18px);
+}
+.canvas-hud-hint__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #f59e0b;
+  box-shadow: 0 0 10px #f59e0b;
+}
+.canvas-hud-hint b {
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--u-accent-soft);
+  color: var(--u-accent-text);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+@media (max-width: 900px) {
+  .canvas-hud-hint { display: none; }
 }
 
 .canvas-world {
@@ -190,10 +226,21 @@
 .canvas-edge-visible,
 .canvas-edge-draft {
   fill: none;
-  stroke: color-mix(in srgb, var(--muted) 62%, transparent);
-  stroke-width: 1.5;
+  stroke: var(--u-edge-base);
+  stroke-width: 2.2;
 }
-.canvas-edges g[data-selected="true"] .canvas-edge-visible { stroke: var(--accent); stroke-width: 2.5; }
+.canvas-edge-pulse {
+  fill: none;
+  stroke: url(#canvasEdgePulseGrad);
+  stroke-width: 2;
+  stroke-dasharray: 7 7;
+  animation: canvas-edge-flow 1.4s linear infinite;
+}
+@keyframes canvas-edge-flow {
+  from { stroke-dashoffset: 28; }
+  to { stroke-dashoffset: 0; }
+}
+.canvas-edges g[data-selected="true"] .canvas-edge-visible { stroke: #f59e0b; stroke-width: 3; }
 .canvas-edge-hit { pointer-events: stroke; fill: none; stroke: transparent; stroke-width: 14; cursor: pointer; }
 .canvas-edge-hit:focus-visible { stroke: color-mix(in srgb, var(--accent) 20%, transparent); outline: none; }
 .canvas-edge-draft { stroke: #5bbca5; stroke-width: 2; stroke-dasharray: 7 5; }
@@ -206,17 +253,17 @@
   min-width: 180px;
   min-height: 110px;
   overflow: hidden;
-  border: 1px solid color-mix(in srgb, var(--border) 86%, transparent);
-  border-radius: 7px;
-  background: color-mix(in srgb, var(--surface) 97%, transparent);
-  box-shadow: 0 10px 28px color-mix(in srgb, #000 18%, transparent);
+  border: 1px solid var(--u-border-strong);
+  border-radius: 16px;
+  background: var(--u-panel);
+  box-shadow: var(--u-shadow);
   cursor: default;
   user-select: none;
 }
 
 .canvas-node[data-selected="true"] {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 20%, transparent), 0 14px 34px color-mix(in srgb, #000 24%, transparent);
+  border-color: #f59e0b;
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.25), var(--u-shadow);
 }
 
 .canvas-node[data-connecting="true"] { border-style: dashed; border-color: #5bbca5; }
@@ -254,13 +301,13 @@
   height: 18px;
   padding: 0;
   transform: translateY(-50%);
-  border: 5px solid var(--surface);
+  border: 4px solid var(--u-panel);
   border-radius: 50%;
-  background: var(--muted);
-  box-shadow: 0 0 0 1px var(--border);
+  background: #f59e0b;
+  box-shadow: 0 0 0 1px var(--u-border-strong), 0 0 12px rgba(245, 158, 11, 0.45);
   cursor: crosshair;
 }
-.canvas-port-target { left: -10px; }
+.canvas-port-target { left: -10px; background: #06b6d4; box-shadow: 0 0 0 1px var(--u-border-strong), 0 0 12px rgba(6, 182, 212, 0.45); }
 .canvas-port-source { right: -10px; }
 .canvas-port:hover, .canvas-port:focus-visible { background: var(--accent); outline: none; }
 
@@ -395,16 +442,16 @@
 
 .canvas-node-menu {
   position: absolute;
-  z-index: 20;
+  z-index: 38;
   display: grid;
-  min-width: 176px;
+  min-width: 184px;
   max-height: 288px;
   overflow: auto;
-  padding: 5px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--surface);
-  box-shadow: 0 18px 42px color-mix(in srgb, #000 30%, transparent);
+  padding: 6px;
+  border: 1px solid var(--line-2, var(--border));
+  border-radius: 12px;
+  background: var(--u-popover, var(--bg-elev, var(--surface)));
+  box-shadow: var(--shadow-lg, 0 22px 54px rgba(0, 0, 0, .45));
 }
 .canvas-node-menu button { display: grid; grid-template-columns: 24px minmax(0, 1fr); align-items: center; gap: 8px; min-height: 40px; padding: 0 10px; border: 0; border-radius: 4px; color: var(--fg); background: transparent; text-align: left; cursor: pointer; }
 .canvas-node-menu button:hover, .canvas-node-menu button:focus-visible { background: var(--bg); outline: none; }
@@ -412,19 +459,19 @@
 
 .canvas-asset-drawer {
   position: absolute;
-  z-index: 30;
+  z-index: 36;
   top: 70px;
   right: 14px;
   bottom: 14px;
   display: grid;
-  grid-template-rows: 42px 40px auto minmax(0, 1fr);
-  gap: 8px;
-  width: min(360px, calc(100vw - 28px));
-  padding: 10px;
-  border: 1px solid var(--border);
-  border-radius: 7px;
-  background: color-mix(in srgb, var(--surface) 97%, transparent);
-  box-shadow: 0 24px 60px color-mix(in srgb, #000 32%, transparent);
+  grid-template-rows: 44px 40px auto minmax(0, 1fr);
+  gap: 10px;
+  width: min(372px, calc(100vw - 28px));
+  padding: 14px;
+  border: 1px solid var(--line-2, var(--border));
+  border-radius: 16px;
+  background: var(--u-popover, var(--bg-elev, #0c0e15));
+  box-shadow: var(--shadow-lg, 0 28px 70px rgba(0, 0, 0, .5));
 }
 .canvas-asset-drawer > header { display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--border); }
 .canvas-asset-drawer > header button { display: grid; place-items: center; width: 36px; height: 36px; color: var(--muted); }
@@ -445,11 +492,11 @@
   align-items: center;
   gap: 3px;
   padding: 5px;
-  border: 1px solid var(--border);
-  border-radius: 7px;
-  background: color-mix(in srgb, var(--surface) 94%, transparent);
-  box-shadow: 0 12px 30px color-mix(in srgb, #000 20%, transparent);
-  backdrop-filter: blur(12px);
+  border: 1px solid var(--line-2, var(--border));
+  border-radius: 12px;
+  background: var(--u-popover, var(--bg-elev, var(--surface)));
+  box-shadow: var(--shadow-md, 0 12px 30px rgba(0, 0, 0, .25));
+  backdrop-filter: blur(16px);
 }
 
 .canvas-toolbox { top: 72px; left: 16px; flex-direction: column; }
@@ -605,19 +652,19 @@
   z-index: 30;
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
   width: max-content;
   max-width: calc(100% - 24px);
-  padding: 12px 6px 6px;
+  padding: 12px 10px 7px;
   transform: translateX(-50%);
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  background: color-mix(in srgb, var(--surface) 92%, transparent);
-  box-shadow: var(--pg-shadow-lg, 0 12px 32px rgba(0, 0, 0, .12));
-  backdrop-filter: blur(14px);
+  border: 1px solid var(--u-border-strong);
+  border-radius: 18px;
+  background: var(--u-glass);
+  box-shadow: var(--u-popover-shadow);
+  backdrop-filter: blur(20px) saturate(140%);
 }
 
-.canvas-dock i { width: 1px; height: 20px; margin: 0 3px; background: var(--border); }
+.canvas-dock i { width: 1px; height: 22px; margin: 0 3px; background: var(--u-border-strong); }
 
 .canvas-dock button {
   display: inline-grid;
@@ -626,10 +673,11 @@
   min-height: 38px;
   padding: 0;
   border: 1px solid transparent;
-  border-radius: 10px;
-  color: var(--muted);
+  border-radius: 11px;
+  color: var(--u-text-2);
   background: transparent;
   cursor: pointer;
+  transition: color 140ms ease, background 140ms ease, border-color 140ms ease;
 }
 
 .canvas-dock .canvas-dock-grip {
@@ -648,8 +696,8 @@
 .canvas-dock-grip span { width: 22px; height: 3px; border-radius: 3px; background: var(--muted); }
 .canvas-dock .canvas-dock-grip:active { cursor: grabbing; }
 
-.canvas-dock button:hover { color: var(--fg); border-color: var(--border); background: var(--bg); }
-.canvas-dock button[aria-pressed="true"] { color: var(--fg); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.canvas-dock button:hover { color: var(--u-text); border-color: var(--u-border-strong); background: var(--u-surface-hover); }
+.canvas-dock button[aria-pressed="true"] { color: var(--u-accent-text); border-color: var(--u-accent-border); background: var(--u-accent-soft); box-shadow: 0 0 16px rgba(245, 158, 11, 0.16); }
 .canvas-dock button:disabled { opacity: .38; cursor: not-allowed; }
 
 .canvas-dock-menu {

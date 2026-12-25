@@ -188,6 +188,25 @@ components:
               type: string
               enum: [standard, fast]
               description: fast requires a model profile that explicitly supports it.
+        banana:
+          type: object
+          additionalProperties: false
+          properties:
+            temperature:
+              type: number
+              minimum: 0
+              maximum: 2
+            response_modalities:
+              type: array
+              items:
+                type: string
+                enum: [TEXT, IMAGE]
+            route_mode:
+              type: string
+              enum: [auto, antigravity, gemini_v1beta]
+            auth_mode:
+              type: string
+              enum: [x-goog-api-key, bearer, query]
     NativeImageAnnotation:
       type: object
       additionalProperties: false
@@ -245,7 +264,7 @@ components:
       properties:
         version: { type: string }
         model: { type: string }
-        adapter: { type: string, enum: [qwen_image, seedream_image] }
+        adapter: { type: string, enum: [qwen_image, seedream_image, gemini_banana] }
         operations:
           type: array
           items:
@@ -268,6 +287,9 @@ components:
           type: array
           items: { type: string }
         size_modes:
+          type: array
+          items: { type: string }
+        aspect_ratios:
           type: array
           items: { type: string }
         negative_prompt: { type: boolean }
@@ -324,6 +346,16 @@ components:
           additionalProperties: false
           properties:
             optimize_prompt_mode: { type: string, enum: [standard, fast] }
+        banana:
+          type: object
+          additionalProperties: false
+          properties:
+            temperature: { type: number, minimum: 0, maximum: 2 }
+            response_modalities:
+              type: array
+              items: { type: string, enum: [TEXT, IMAGE] }
+            route_mode: { type: string, enum: [auto, antigravity, gemini_v1beta] }
+            auth_mode: { type: string, enum: [x-goog-api-key, bearer, query] }
     NativeImageConfig:
       type: object
       required: [model]

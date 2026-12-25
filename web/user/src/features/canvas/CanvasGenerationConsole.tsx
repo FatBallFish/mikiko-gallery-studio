@@ -9,6 +9,7 @@ import { ArrowUp, Check, ChevronDown, Expand, FolderOpen, ImagePlus, LoaderCircl
 import type { Capability, PromptOptimizationEstimate, ReferenceAsset, VideoCapability } from '../../../../shared/api-types'
 import { userApi } from '../../../../shared/user-api'
 import { Modal } from '../../components'
+import { PrismSelect, PrismSwitch } from '../../ui/radix-primitives'
 import { PromptTemplateEditor } from '../../pages/PromptTemplateEditor'
 import { PromptVariableForm } from '../../pages/PromptVariableForm'
 import { parsePromptTemplate } from '../../pages/promptTemplateParser'
@@ -132,19 +133,65 @@ export function CanvasGenerationConsole(props: CanvasGenerationConsoleProps) {
 
   function select(label: string, key: string, options: readonly (string | number)[] | undefined) {
     if (!options?.length) return null
-    return <label className="canvas-console-v2__field" key={key}><span>{label}</span><select value={String(draft[key] ?? '')} disabled={locked} onChange={(event) => patch({ [key]: typeof options[0] === 'number' ? Number(event.target.value) : event.target.value }, key as keyof VideoDraft)}>{!options.map(String).includes(String(draft[key] ?? '')) ? <option value="">请选择</option> : null}{options.map((value) => <option key={value} value={value}>{taskLabels[value] ?? canvasMediaParameterLabel(value)}</option>)}</select></label>
+    const rawVal = String(draft[key] ?? '')
+    const selectOptions = [
+      ...(!options.map(String).includes(rawVal) ? [{ value: '', label: '请选择', disabled: true }] : []),
+      ...options.map((value) => ({
+        value: String(value),
+        label: taskLabels[value] ?? canvasMediaParameterLabel(value),
+      })),
+    ]
+    return (
+      <div className="canvas-console-v2__field" key={key}>
+        <span>{label}</span>
+        <PrismSelect
+          ariaLabel={label}
+          value={rawVal}
+          disabled={locked}
+          className="h-9 w-full"
+          options={selectOptions}
+          onValueChange={(val) =>
+            patch({ [key]: typeof options[0] === 'number' ? Number(val) : val }, key as keyof VideoDraft)
+          }
+        />
+      </div>
+    )
   }
 
-  const content = <section className={`canvas-console-v2 ${expanded ? 'is-expanded' : ''}`} aria-label={video ? '视频生成控制台' : '图片生成控制台'} aria-busy={locked} onPointerDown={(event) => event.stopPropagation()} onWheel={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
+  const availableModelGroups = (video ? videoCapability?.model_groups : imageCapability?.model_groups) ?? []
+  const currentModelCode = String(draft.route_model_code ?? '')
+  const modelSelectOptions = [
+    ...(!currentModelCode ? [{ value: '', label: '选择模型', disabled: true }] : []),
+    ...(currentModelCode && !availableModelGroups.some((item) => item.code === currentModelCode)
+      ? [{ value: currentModelCode, label: `${currentModelCode}（当前不可用）` }]
+      : []),
+    ...availableModelGroups.map((item) => ({ value: item.code, label: item.name })),
+  ]
+
+  const content = <section className={`canvas-console-v2 ${expanded ? 'is-expanded' : ''}`} data-media={video ? 'video' : 'image'} aria-label={video ? '视频生成控制台' : '图片生成控制台'} aria-busy={locked} onPointerDown={(event) => event.stopPropagation()} onWheel={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
     <header className="canvas-console-v2__top">
-      <div className="canvas-console-v2__menu-anchor"><button type="button" className="canvas-console-v2__text-button" disabled={locked} aria-expanded={menu} onClick={() => setMenu(!menu)}><Upload size={16} />上传<ChevronDown size={12} /></button>
+      <div className="canvas-console-v2__menu-anchor"><button type="button" className="canvas-console-v2__text-button" disabled={locked} aria-expanded={menu} onClick={() => setMenu(!menu)}><Upload size={15} />上传素材<ChevronDown size={12} /></button>
         {menu ? <div className="canvas-console-v2__upload-menu">
-          {roles.length > 1 ? <label>参考用途<select value={currentRole} onChange={(event) => setRole(event.target.value as CanvasInputRole)}>{roles.map((item) => <option value={item} key={item}>{videoTaskInputLabel(item as VideoDraftInputRole)}</option>)}</select></label> : null}
+          {roles.length > 1 ? (
+            <div className="grid gap-1.5 p-1.5 text-[11px] text-[var(--u-muted)]">
+              <span>参考用途</span>
+              <PrismSelect
+                ariaLabel="参考用途"
+                value={String(currentRole ?? '')}
+                className="h-8 w-full"
+                options={roles.map((item) => ({ value: item, label: videoTaskInputLabel(item as VideoDraftInputRole) }))}
+                onValueChange={(val) => setRole(val as CanvasInputRole)}
+              />
+            </div>
+          ) : null}
           <button type="button" onClick={() => { setMenu(false); onUpload(currentRole) }}><Upload size={15} />本地上传</button><button type="button" onClick={() => { setMenu(false); onLibrary(currentRole) }}><FolderOpen size={15} />资产库上传</button>
         </div> : null}
       </div>
       <button type="button" className="canvas-console-v2__text-button" disabled={locked} onClick={() => { setMenu(false); onPickCanvasReference(currentRole) }}><MousePointer2 size={15} />画布参考</button>
-      <span className="canvas-console-v2__eyebrow">{video ? '视频创作' : '图片创作'}</span>
+      <span className={`canvas-console-v2__eyebrow ${video ? 'is-video' : 'is-image'}`}>
+        <Sparkles size={12} />
+        {video ? '导演视频节点推演' : '光学图像节点推演'}
+      </span>
       <button className="canvas-console-v2__icon-button" type="button" aria-label={expanded ? '收起编辑器' : '全屏编辑'} onClick={() => { setMenu(false); setParameters(false); setExpanded(!expanded) }}>{expanded ? <Shrink size={16} /> : <Expand size={16} />}</button>
     </header>
     {!video && draft.operation === 'layer_decomposition' ? <p className="u-meta">图层拆分来源 · 单张必填</p> : null}
@@ -160,26 +207,40 @@ export function CanvasGenerationConsole(props: CanvasGenerationConsoleProps) {
     {!video ? <>        <NativeImageControls onRefreshReference={async (id) => (await userApi.getMediaAssetAccess(id, 'preview')).url} persistedMarks={draft.ui_reference_marks} onPersistMarks={(ui_reference_marks) => onPatchDraft({ ui_reference_marks })} layerPriceReady={model?.native_image_layer_pricing_confirmed === true} layerUnavailableReason={model?.native_image_layer_unavailable_reason} mappingManaged accessToken={accessToken} profile={model?.native_image_profile} value={draft as NativeImageRequestFields} onChange={(next) => patch({ ...next, ...(next.operation === 'layer_decomposition' ? { output_image_count: 1, size_mode: 'auto', requested_size: '' } : {}) })} disabled={locked} references={references.map((reference) => reference.asset)} editingReferenceID={editingReferenceID} onEditingReferenceChange={setEditingReferenceID} onPendingChange={setPendingMarks} onEditedChange={setEditedReferenceIDs} onUploadMarkedReference={props.onUploadMarkedReference} onRestoreReference={props.onRestoreReference} /></> : null}
     {parameters ? <div className="canvas-console-v2__parameters" aria-label="生成参数">
       {video ? select('生成方式', 'task_type', videoModel?.task_types) : <NativeImageModeControl variant="canvas" profile={layerModel?.native_image_profile} value={draft as NativeImageRequestFields} referenceCount={references.length} layerPriceReady={layerModel?.task_types.includes('image_edit') === true && layerModel?.native_image_layer_pricing_confirmed === true} layerUnavailableReason={layerModel?.native_image_layer_unavailable_reason} disabled={locked} onChange={(next) => patch(next as Record<string, unknown>)} />}
-      {video ? <>{select('时长 / 秒', 'duration_seconds', videoOptions?.durations)}{select('分辨率', 'resolution', videoOptions?.resolutions)}{select('画面比例', 'aspect_ratio', videoOptions?.aspect_ratios)}{select('生成数量', 'output_count', Array.from({ length: videoModel?.max_output_count ?? 1 }, (_, index) => index + 1))}{videoOptions?.audio_generation ? <label className="canvas-console-v2__field"><span>生成音频</span><input type="checkbox" checked={videoDraft?.generate_audio ?? false} disabled={locked} onChange={(event) => patch({ generate_audio: event.target.checked, audio_mode: event.target.checked ? 'generated' : 'silent' }, 'generate_audio')} /></label> : null}</> : <>
-        {select('尺寸模式', 'size_mode', model?.size_modes)}{draft.size_mode === 'ratio' ? <>{select('基础分辨率', 'base_resolution', model?.base_resolution)}{select('画面比例', 'aspect_ratio', model?.aspect_ratios)}</> : null}{draft.size_mode === 'pixel' ? select('像素尺寸', 'requested_size', model?.pixel_sizes) : null}{select('画质', 'quality', model?.quality ?? model?.qualities)}{select('格式', 'output_format', model?.output_format)}<label className="canvas-console-v2__field"><span>生成数量</span><input type="number" min={1} max={workspaceTaskImageSafetyLimit} step={1} value={draft.operation === 'layer_decomposition' ? 1 : Number(draft.output_image_count ?? 1)} disabled={locked || draft.operation === 'layer_decomposition'} onChange={(event) => patch({ output_image_count: Number(event.target.value) })} /></label>
+      {video ? <>{select('时长 / 秒', 'duration_seconds', videoOptions?.durations)}{select('分辨率', 'resolution', videoOptions?.resolutions)}{select('画面比例', 'aspect_ratio', videoOptions?.aspect_ratios)}{select('生成数量', 'output_count', Array.from({ length: videoModel?.max_output_count ?? 1 }, (_, index) => index + 1))}{videoOptions?.audio_generation ? <div className="canvas-console-v2__field"><span>生成音频</span><div className="flex h-9 items-center"><PrismSwitch checked={videoDraft?.generate_audio ?? false} disabled={locked} label={videoDraft?.generate_audio ? '有声' : '静音'} onCheckedChange={(checked) => patch({ generate_audio: checked, audio_mode: checked ? 'generated' : 'silent' }, 'generate_audio')} /></div></div> : null}</> : <>
+        {select('尺寸模式', 'size_mode', model?.size_modes)}{draft.size_mode === 'ratio' ? <>{select('基础分辨率', 'base_resolution', model?.base_resolution)}{select('画面比例', 'aspect_ratio', model?.aspect_ratios)}</> : null}{draft.size_mode === 'pixel' ? select('像素尺寸', 'requested_size', model?.pixel_sizes) : null}{select('画质', 'quality', model?.quality ?? model?.qualities)}{select('格式', 'output_format', model?.output_format)}<label className="canvas-console-v2__field"><span>生成数量</span><input className="canvas-console-v2__num-input" type="number" min={1} max={workspaceTaskImageSafetyLimit} step={1} value={draft.operation === 'layer_decomposition' ? 1 : Number(draft.output_image_count ?? 1)} disabled={locked || draft.operation === 'layer_decomposition'} onChange={(event) => patch({ output_image_count: Number(event.target.value) })} /></label>
       </>}
     </div> : null}
     {optimizer.stage === 'confirming' ? <div className="canvas-console-v2__notice" role="status"><span>优化预计消耗 {optimizer.quote?.estimated_points} 积分</span><button type="button" onClick={() => void optimize(true)}>确认优化</button><button type="button" onClick={() => setOptimizer({ stage: 'idle', original: '' })}>取消</button></div> : null}
     {optimizer.stage === 'applied' ? <div className="canvas-console-v2__notice" role="status"><Check size={14} /><span>提示词已优化</span><button type="button" disabled={template !== optimizer.result || locked} onClick={() => { patchPrompt(optimizer.original); setOptimizer({ stage: 'idle', original: '' }) }}><Undo2 size={13} />撤销</button></div> : null}
     {optimizer.error || estimate?.error ? <p className="canvas-console-v2__error" role="alert">{optimizer.error || estimate?.error}</p> : null}
     <footer className="canvas-console-v2__bottom">
-      <select className="canvas-console-v2__model" aria-label="生成模型" value={String(draft.route_model_code ?? '')} disabled={locked} onChange={(event) => { const code = event.target.value; void (async () => {
-        try {
-          const originals = (draft.ui_reference_marks as { originals?: Array<[string, { id: string }]> } | undefined)?.originals ?? []
-          for (const [assetID, original] of originals) if (references.some((item) => item.asset.id === assetID)) await props.onRestoreReference?.(assetID, original.id)
-          patch({ route_model_code: code, ui_reference_marks: undefined })
-        } catch (reason) { setOptimizer({ stage: 'error', original: template, error: reason instanceof Error ? reason.message : '恢复原始引用失败' }) }
-      })() }}><option value="" disabled>选择模型</option>{draft.route_model_code && !(video ? videoCapability?.model_groups : imageCapability?.model_groups)?.some((item) => item.code === draft.route_model_code) ? <option value={String(draft.route_model_code)}>{String(draft.route_model_code)}（当前不可用）</option> : null}{(video ? videoCapability?.model_groups : imageCapability?.model_groups)?.map((item) => <option key={item.code} value={item.code}>{item.name}</option>)}</select>
+      <div className="min-w-[146px] max-w-[196px]">
+        <PrismSelect
+          ariaLabel="生成模型"
+          value={currentModelCode}
+          disabled={locked}
+          placeholder="选择模型"
+          className="h-9 w-full"
+          options={modelSelectOptions}
+          onValueChange={(code) => {
+            void (async () => {
+              try {
+                const originals = (draft.ui_reference_marks as { originals?: Array<[string, { id: string }]> } | undefined)?.originals ?? []
+                for (const [assetID, original] of originals) if (references.some((item) => item.asset.id === assetID)) await props.onRestoreReference?.(assetID, original.id)
+                patch({ route_model_code: code, ui_reference_marks: undefined })
+              } catch (reason) {
+                setOptimizer({ stage: 'error', original: template, error: reason instanceof Error ? reason.message : '恢复原始引用失败' })
+              }
+            })()
+          }}
+        />
+      </div>
       <button type="button" className="canvas-console-v2__text-button canvas-console-v2__summary" aria-label="生成参数" aria-expanded={parameters} disabled={locked} onClick={() => setParameters(!parameters)}><SlidersHorizontal size={14} /><span>{canvasMediaParameterSummary(draft, video)}</span></button>
       <button type="button" className="canvas-console-v2__icon-button" aria-label="优化提示词" title="优化提示词" disabled={locked || !template.trim()} onClick={() => void optimize()}>{optimizer.stage === 'estimating' || optimizer.stage === 'running' ? <LoaderCircle size={16} className="canvas-media-v2__spinner" /> : <Sparkles size={16} />}</button>
-      <span className="canvas-console-v2__points" aria-live="polite">{estimating ? <LoaderCircle className="canvas-media-v2__spinner" size={13} /> : null}{estimating ? '估算中' : estimate?.valid ? `${estimate.display_points ?? estimate.estimated_points ?? '—'} 积分` : '待估算'}</span>
+      <span className="canvas-console-v2__points tabular-nums" aria-live="polite">{estimating ? <LoaderCircle className="canvas-media-v2__spinner" size={13} /> : null}{estimating ? '估算中' : estimate?.valid ? `◈ ${estimate.display_points ?? estimate.estimated_points ?? '—'} 积分` : '待估算'}</span>
       {onEstimate && !estimate?.valid && !estimating ? <button type="button" className="canvas-console-v2__text-button" disabled={locked || errors.length > 0} onClick={onEstimate}>估算</button> : null}
-      <button type="button" className="canvas-console-v2__generate" disabled={!canGenerate} title={errors[0] || (missingVariable ? '请填写模板变量' : estimate?.sufficient === false ? '积分不足' : !estimate?.valid ? '等待有效报价' : '开始生成')} onClick={onGenerate}>{busy ? <LoaderCircle size={16} className="canvas-media-v2__spinner" /> : <ArrowUp size={16} />}{busy ? canvasMediaRunLabel(run) || '生成中' : '生成'}</button>
+      <button type="button" className={`canvas-console-v2__generate ${video ? 'is-video' : 'is-image'}`} disabled={!canGenerate} title={errors[0] || (missingVariable ? '请填写模板变量' : estimate?.sufficient === false ? '积分不足' : !estimate?.valid ? '等待有效报价' : '开始生成')} onClick={onGenerate}>{busy ? <LoaderCircle size={15} className="canvas-media-v2__spinner" /> : <ArrowUp size={15} />}{busy ? canvasMediaRunLabel(run) || '生成中' : video ? '渲染视频节点' : '生成光学节点'}</button>
     </footer>
     {errors.length ? <p className="canvas-console-v2__hint">{errors[0]}</p> : null}
   </section>

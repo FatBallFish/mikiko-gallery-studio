@@ -11,9 +11,11 @@
 //     with task_status PENDING/RUNNING/SUCCEEDED/FAILED/CANCELED/UNKNOWN
 //   - POST {base}/api/v1/tasks/{task_id}/cancel
 //
-// Private deployment assets (presigned MinIO URLs) are unreachable from
-// Aliyun: when an input URL is not publicly routable the client uploads the
-// file through the DashScope upload policy flow and passes the file-mgr https URL.
+// Private or local deployment assets are unreachable from Aliyun directly: when
+// in-memory asset bytes are supplied (or a private URL is resolved), the client
+// uploads the file through the DashScope upload policy flow (which writes a
+// private OSS object) and passes its oss://<objectKey> URI together with
+// X-DashScope-OssResourceResolve: enable on the synthesis request.
 package bailian
 
 import (
@@ -82,43 +84,59 @@ func NewClient(cfg Config) (*Client, error) {
 }
 
 type wanMedia struct {
-	Type string `json:"type"`
-	URL  string `json:"url"`
+	Type           string `json:"type"`
+	URL            string `json:"url"`
+	ReferenceVoice string `json:"reference_voice,omitempty"`
+}
+
+func isHappyWanModel(modelCode string) bool {
+	lower := strings.ToLower(strings.TrimSpace(modelCode))
+	return strings.HasPrefix(lower, "happywan")
+}
+
+func isWan27Model(modelCode string) bool {
+	lower := strings.ToLower(strings.TrimSpace(modelCode))
+	return strings.HasPrefix(lower, "wan2.7")
+}
+
+// isWan2SplitModel matches legacy Wan <= 2.6 models that still use the split
+// size / img_url / first_frame_url / reference_urls payloads. Wan 2.7+, Wan 3.0
+// and HappyWan all use the unified input.media[] + parameters.resolution/ratio API.
+func isWan2SplitModel(modelCode string) bool {
+	lower := strings.ToLower(strings.TrimSpace(modelCode))
+	return strings.HasPrefix(lower, "wan2.6") ||
+		strings.HasPrefix(lower, "wan2.5") ||
+		strings.HasPrefix(lower, "wan2.2") ||
+		strings.HasPrefix(lower, "wan2.1") ||
+		strings.HasPrefix(lower, "wanx2.")
 }
 
 func (c *Client) Submit(ctx context.Context, req videoprovider.Request) (videoprovider.Job, error) {
 	if err := validateRequest(req); err != nil {
 		return videoprovider.Job{}, err
 	}
-	media := make([]wanMedia, 0, len(req.Inputs))
-	for _, input := range req.Inputs {
-		mediaType, ok := wanMediaType(input.Role)
-		if !ok {
-			return videoprovider.Job{}, invalidRequest("unsupported input role " + input.Role)
+	uploadedIdx := make(map[int]bool)
+	if len(req.Inputs) > 0 {
+		inputsCopy := append([]videoprovider.Input(nil), req.Inputs...)
+		for idx := range inputsCopy {
+			if len(inputsCopy[idx].Data) > 0 && strings.TrimSpace(inputsCopy[idx].URL) == "" {
+				if _, ok := wanMediaType(inputsCopy[idx].Role); !ok {
+					return videoprovider.Job{}, invalidRequest("unsupported input role " + inputsCopy[idx].Role)
+				}
+				uploadedURL, upErr := c.resolveAssetURL(ctx, inputsCopy[idx])
+				if upErr != nil {
+					return videoprovider.Job{}, upErr
+				}
+				inputsCopy[idx].URL = uploadedURL
+				inputsCopy[idx].Data = nil
+				uploadedIdx[idx] = true
+			}
 		}
-		if !publiclyRoutableAssetURL(input.URL) {
-			// Wan3.0 downloads input media itself and only accepts
-			// http/https URLs that are reachable from Aliyun (base64 and
-			// oss:// are rejected by the generation workers), so private
-			// deployment assets cannot be passed through — fail fast with
-			// an actionable error instead of an upstream download failure.
-			return videoprovider.Job{}, invalidRequest("bailian input assets must be stored on publicly reachable storage; asset " + input.AssetID + " resolves to a private address")
-		}
-		media = append(media, wanMedia{Type: mediaType, URL: input.URL})
+		req.Inputs = inputsCopy
 	}
-	input := map[string]any{"prompt": req.Prompt}
-	if len(media) > 0 {
-		input["media"] = media
-	}
-	payload := map[string]any{
-		"model": c.modelCode,
-		"input": input,
-		"parameters": map[string]any{
-			"resolution":    mapResolution(req.Resolution),
-			"ratio":         strings.ToLower(strings.TrimSpace(req.AspectRatio)),
-			"duration":      req.DurationSeconds,
-			"prompt_extend": false,
-		},
+	payload, pathSuffix, err := c.buildSubmitPayload(req, uploadedIdx)
+	if err != nil {
+		return videoprovider.Job{}, err
 	}
 	var response struct {
 		Output struct {
@@ -127,13 +145,262 @@ func (c *Client) Submit(ctx context.Context, req videoprovider.Request) (videopr
 		Code    string `json:"code"`
 		Message string `json:"message"`
 	}
-	if _, err := c.doJSON(ctx, http.MethodPost, "/api/v1/services/aigc/video-generation/video-synthesis", payload, &response, true, req.IdempotencyKey, map[string]string{"X-DashScope-Async": "enable"}); err != nil {
+	headers := map[string]string{"X-DashScope-Async": "enable"}
+	if len(uploadedIdx) > 0 || hasOSSInputURL(req.Inputs) {
+		headers["X-DashScope-OssResourceResolve"] = "enable"
+	}
+	if _, err := c.doJSON(ctx, http.MethodPost, pathSuffix, payload, &response, true, req.IdempotencyKey, headers); err != nil {
 		return videoprovider.Job{}, err
 	}
 	if strings.TrimSpace(response.Output.TaskID) == "" {
 		return videoprovider.Job{}, invalidResponse("missing task_id", nil)
 	}
 	return videoprovider.Job{ID: response.Output.TaskID, State: videoprovider.StateQueued}, nil
+}
+
+func hasOSSInputURL(inputs []videoprovider.Input) bool {
+	for _, in := range inputs {
+		if strings.HasPrefix(strings.ToLower(strings.TrimSpace(in.URL)), "oss://") {
+			return true
+		}
+	}
+	return false
+}
+
+func (c *Client) buildSubmitPayload(req videoprovider.Request, uploadedIdx map[int]bool) (map[string]any, string, error) {
+	endpoint := "/api/v1/services/aigc/video-generation/video-synthesis"
+	lowerModel := strings.ToLower(strings.TrimSpace(c.modelCode))
+	if strings.Contains(lowerModel, "kf2v") {
+		endpoint = "/api/v1/services/aigc/image2video/video-synthesis"
+	}
+
+	if isWan2SplitModel(c.modelCode) {
+		return c.buildWan2SplitPayload(req, endpoint, uploadedIdx)
+	}
+
+	isWan27 := isWan27Model(c.modelCode)
+	isWan27I2V := isWan27 && strings.Contains(lowerModel, "-i2v")
+	isWan27R2V := isWan27 && strings.Contains(lowerModel, "-r2v")
+	isWan27Edit := isWan27 && strings.Contains(lowerModel, "videoedit")
+
+	media := make([]wanMedia, 0, len(req.Inputs))
+	var pendingR2VVoice string
+	hasFirstFrame := false
+	for idx, input := range req.Inputs {
+		mediaType, ok := wanMediaType(input.Role)
+		if !ok {
+			return nil, "", invalidRequest("unsupported input role " + input.Role)
+		}
+		if !uploadedIdx[idx] && !publiclyRoutableAssetURL(input.URL) {
+			return nil, "", invalidRequest("bailian input assets must be stored on publicly reachable storage; asset " + input.AssetID + " resolves to a private address")
+		}
+		if mediaType == "first_frame" {
+			hasFirstFrame = true
+		}
+		if isWan27I2V {
+			switch mediaType {
+			case "reference_video":
+				mediaType = "first_clip"
+			case "reference_audio":
+				mediaType = "driving_audio"
+			}
+		} else if isWan27R2V && mediaType == "reference_audio" {
+			pendingR2VVoice = input.URL
+			continue
+		}
+		media = append(media, wanMedia{Type: mediaType, URL: input.URL})
+	}
+	if isWan27R2V && pendingR2VVoice != "" {
+		attached := false
+		for idx := range media {
+			if media[idx].Type == "reference_image" || media[idx].Type == "reference_video" {
+				media[idx].ReferenceVoice = pendingR2VVoice
+				attached = true
+				break
+			}
+		}
+		if !attached {
+			media = append(media, wanMedia{Type: "reference_audio", URL: pendingR2VVoice})
+		}
+	}
+
+	input := map[string]any{"prompt": req.Prompt}
+	if neg, ok := req.ProviderOptions["negative_prompt"].(string); ok && strings.TrimSpace(neg) != "" {
+		input["negative_prompt"] = strings.TrimSpace(neg)
+	}
+	if len(media) > 0 {
+		input["media"] = media
+	}
+
+	taskLower := strings.ToLower(strings.TrimSpace(req.TaskType))
+	ratioLower := strings.ToLower(strings.TrimSpace(req.AspectRatio))
+	params := map[string]any{
+		"resolution": mapResolution(req.Resolution),
+		"ratio":      ratioLower,
+		"duration":   req.DurationSeconds,
+	}
+	if isHappyWanModel(c.modelCode) {
+		params["audio"] = req.GenerateAudio
+		refTask := ""
+		if optRef, ok := req.ProviderOptions["reference_task_type"].(string); ok && strings.TrimSpace(optRef) != "" {
+			refTask = strings.ToLower(strings.TrimSpace(optRef))
+			params["reference_task_type"] = refTask
+		} else if len(media) > 0 {
+			switch taskLower {
+			case "video_edit":
+				refTask = "edit"
+			case "video_extend":
+				refTask = "extend"
+			case "reference_to_video":
+				refTask = "reference"
+			default:
+				refTask = "auto"
+			}
+			params["reference_task_type"] = refTask
+		}
+		switch {
+		case taskLower == "video_edit" || refTask == "edit":
+			// Official HappyWan rule: video_edit requires ratio="adaptive" and duration=-1.
+			params["ratio"] = "adaptive"
+			params["duration"] = -1
+		case taskLower == "video_extend" || refTask == "extend":
+			// Official HappyWan rule: video_extend requires ratio="adaptive".
+			params["ratio"] = "adaptive"
+		case len(media) == 0 && ratioLower == "adaptive":
+			params["ratio"] = "16:9"
+		}
+		if dynRange, ok := req.ProviderOptions["dynamic_range"].(string); ok && strings.TrimSpace(dynRange) != "" && mapResolution(req.Resolution) == "4K" {
+			params["dynamic_range"] = strings.ToLower(strings.TrimSpace(dynRange))
+		}
+	} else if isWan27 {
+		if v, ok := req.ProviderOptions["prompt_extend"].(bool); ok {
+			params["prompt_extend"] = v
+		}
+		switch {
+		case isWan27I2V:
+			// Wan 2.7 I2V derives output ratio from first_frame / first_clip + resolution.
+			delete(params, "ratio")
+		case isWan27Edit:
+			params["ratio"] = "adaptive"
+		case isWan27R2V && hasFirstFrame && ratioLower == "adaptive":
+			delete(params, "ratio")
+		case ratioLower == "adaptive":
+			params["ratio"] = "16:9"
+		}
+	} else {
+		promptExtend := false
+		if v, ok := req.ProviderOptions["prompt_extend"].(bool); ok {
+			promptExtend = v
+		}
+		params["prompt_extend"] = promptExtend
+		if req.GenerateAudio {
+			params["audio"] = true
+		}
+		if taskLower == "video_extend" {
+			params["ratio"] = "adaptive"
+		}
+	}
+	for _, optKey := range []string{"watermark", "return_last_frame", "output_format", "seed", "shot_type"} {
+		if optKey == "shot_type" && (isWan27 || isHappyWanModel(c.modelCode)) {
+			continue
+		}
+		if value, ok := req.ProviderOptions[optKey]; ok {
+			params[optKey] = value
+		}
+	}
+
+	return map[string]any{
+		"model":      c.modelCode,
+		"input":      input,
+		"parameters": params,
+	}, endpoint, nil
+}
+
+func (c *Client) buildWan2SplitPayload(req videoprovider.Request, endpoint string, uploadedIdx map[int]bool) (map[string]any, string, error) {
+	lowerModel := strings.ToLower(strings.TrimSpace(c.modelCode))
+	input := map[string]any{"prompt": req.Prompt}
+	if neg, ok := req.ProviderOptions["negative_prompt"].(string); ok && strings.TrimSpace(neg) != "" {
+		input["negative_prompt"] = strings.TrimSpace(neg)
+	}
+
+	var firstFrameURL, lastFrameURL, audioURL string
+	var refURLs []string
+	for idx, item := range req.Inputs {
+		if _, ok := wanMediaType(item.Role); !ok {
+			return nil, "", invalidRequest("unsupported input role " + item.Role)
+		}
+		if !uploadedIdx[idx] && !publiclyRoutableAssetURL(item.URL) {
+			return nil, "", invalidRequest("bailian input assets must be stored on publicly reachable storage; asset " + item.AssetID + " resolves to a private address")
+		}
+		switch strings.ToLower(strings.TrimSpace(item.Role)) {
+		case "first_frame":
+			firstFrameURL = item.URL
+		case "last_frame":
+			lastFrameURL = item.URL
+		case "reference_audio":
+			audioURL = item.URL
+		case "reference_image", "reference_video":
+			refURLs = append(refURLs, item.URL)
+		}
+	}
+
+	params := map[string]any{
+		"duration": req.DurationSeconds,
+	}
+	promptExtend := true
+	if v, ok := req.ProviderOptions["prompt_extend"].(bool); ok {
+		promptExtend = v
+	}
+
+	switch {
+	case strings.Contains(lowerModel, "-r2v"):
+		if len(refURLs) == 0 && firstFrameURL != "" {
+			refURLs = append(refURLs, firstFrameURL)
+		}
+		if len(refURLs) > 0 {
+			input["reference_urls"] = refURLs
+		}
+		params["size"] = mapWan2Size(req.Resolution, req.AspectRatio)
+		if !strings.HasPrefix(lowerModel, "wanx2.1") && !strings.HasPrefix(lowerModel, "wan2.2") {
+			params["audio"] = req.GenerateAudio
+		}
+	case strings.Contains(lowerModel, "kf2v") || (firstFrameURL != "" && lastFrameURL != ""):
+		input["first_frame_url"] = firstFrameURL
+		input["last_frame_url"] = lastFrameURL
+		params["resolution"] = mapResolution(req.Resolution)
+		params["prompt_extend"] = promptExtend
+	case strings.Contains(lowerModel, "-i2v") || firstFrameURL != "":
+		input["img_url"] = firstFrameURL
+		if audioURL != "" {
+			input["audio_url"] = audioURL
+		}
+		params["resolution"] = mapResolution(req.Resolution)
+		params["prompt_extend"] = promptExtend
+		if !strings.HasPrefix(lowerModel, "wanx2.1") && !strings.HasPrefix(lowerModel, "wan2.2") {
+			params["audio"] = req.GenerateAudio
+		}
+	default:
+		if audioURL != "" {
+			input["audio_url"] = audioURL
+		}
+		params["size"] = mapWan2Size(req.Resolution, req.AspectRatio)
+		params["prompt_extend"] = promptExtend
+		if !strings.HasPrefix(lowerModel, "wanx2.1") && !strings.HasPrefix(lowerModel, "wan2.2") {
+			params["audio"] = req.GenerateAudio
+		}
+	}
+
+	for _, optKey := range []string{"watermark", "seed", "shot_type"} {
+		if value, ok := req.ProviderOptions[optKey]; ok {
+			params[optKey] = value
+		}
+	}
+
+	return map[string]any{
+		"model":      c.modelCode,
+		"input":      input,
+		"parameters": params,
+	}, endpoint, nil
 }
 
 func (c *Client) Reconcile(ctx context.Context, req videoprovider.Request) (videoprovider.Job, bool, error) {
@@ -153,8 +420,12 @@ func (c *Client) Get(ctx context.Context, ref videoprovider.JobRef) (videoprovid
 			TaskID     string `json:"task_id"`
 			TaskStatus string `json:"task_status"`
 			VideoURL   string `json:"video_url"`
-			Message    string `json:"message"`
-			Code       string `json:"code"`
+			Results    []struct {
+				URL      string `json:"url"`
+				VideoURL string `json:"video_url"`
+			} `json:"results"`
+			Message string `json:"message"`
+			Code    string `json:"code"`
 		} `json:"output"`
 		Usage map[string]any `json:"usage"`
 	}
@@ -167,14 +438,34 @@ func (c *Client) Get(ctx context.Context, ref videoprovider.JobRef) (videoprovid
 	}
 	usage := clone(response.Usage)
 	status := videoprovider.Status{JobID: response.Output.TaskID, State: state, Usage: usage, ErrorCode: response.Output.Code, ErrorMessage: firstNonEmpty(response.Output.Message, response.Output.Code)}
-	if seconds := anySeconds(usage["video_duration"]); seconds > 0 {
+	if seconds := anySeconds(usage["output_video_duration"]); seconds > 0 {
+		if status.Usage == nil {
+			status.Usage = map[string]any{}
+		}
+		status.Usage["output_seconds"] = seconds
+	} else if seconds := anySeconds(usage["video_duration"]); seconds > 0 {
+		if status.Usage == nil {
+			status.Usage = map[string]any{}
+		}
+		status.Usage["output_seconds"] = seconds
+	} else if seconds := anySeconds(usage["duration"]); seconds > 0 {
 		if status.Usage == nil {
 			status.Usage = map[string]any{}
 		}
 		status.Usage["output_seconds"] = seconds
 	}
+	if inSeconds := anySeconds(usage["input_video_duration"]); inSeconds > 0 {
+		if status.Usage == nil {
+			status.Usage = map[string]any{}
+		}
+		status.Usage["input_seconds"] = inSeconds
+	}
 	if state == videoprovider.StateSucceeded {
-		if artifactURL := strings.TrimSpace(response.Output.VideoURL); artifactURL != "" {
+		artifactURL := strings.TrimSpace(response.Output.VideoURL)
+		if artifactURL == "" && len(response.Output.Results) > 0 {
+			artifactURL = firstNonEmpty(response.Output.Results[0].VideoURL, response.Output.Results[0].URL)
+		}
+		if artifactURL != "" {
 			status.Artifacts = []videoprovider.Artifact{{URL: artifactURL, MIMEType: "video/mp4"}}
 		}
 	}
@@ -210,34 +501,70 @@ func (c *Client) VerifyCallback(_ context.Context, _ http.Header, _ []byte) (vid
 }
 
 func (c *Client) NormalizeUsage(status videoprovider.Status) (videoprovider.Usage, error) {
-	return videoprovider.Usage{OutputSeconds: decimal3(status.Usage["output_seconds"]), Raw: clone(status.Usage)}, nil
+	return videoprovider.Usage{
+		OutputSeconds:     decimal3(status.Usage["output_seconds"]),
+		InputVideoSeconds: decimal3(status.Usage["input_seconds"]),
+		Raw:               clone(status.Usage),
+	}, nil
 }
 
-// resolveAssetURL passes public URLs through and uploads private deployment
-// assets (presigned MinIO) to DashScope object storage, returning an https
-// URL that Wan3.0 can read.
+// resolveAssetURL passes public URLs through and uploads local/private
+// deployment assets to DashScope temporary object storage, returning an
+// oss://<objectKey> URI resolved via X-DashScope-OssResourceResolve: enable.
 func (c *Client) resolveAssetURL(ctx context.Context, input videoprovider.Input) (string, error) {
+	maxBytes := int64(maxUploadImageBytes)
+	if strings.EqualFold(strings.TrimSpace(input.Role), "reference_video") {
+		maxBytes = int64(maxUploadVideoBytes)
+	}
+	if len(input.Data) > 0 {
+		if int64(len(input.Data)) > maxBytes {
+			return "", invalidRequest(fmt.Sprintf("private asset exceeds %d bytes upload limit", maxBytes))
+		}
+		mimeType := strings.TrimSpace(input.MIMEType)
+		if mimeType == "" {
+			mimeType = http.DetectContentType(input.Data)
+		}
+		filename := sanitizeUploadFilename(path.Base(strings.TrimSpace(input.ObjectKey)), mimeType)
+		return c.uploadToDashScope(ctx, filename, input.Data, mimeType)
+	}
 	if input.URL == "" {
 		return "", invalidRequest("input url is required")
 	}
 	if publiclyRoutableAssetURL(input.URL) {
 		return input.URL, nil
 	}
-	maxBytes := int64(maxUploadImageBytes)
-	if strings.EqualFold(strings.TrimSpace(input.Role), "reference_video") {
-		maxBytes = int64(maxUploadVideoBytes)
-	}
 	data, mimeType, err := c.downloadAsset(ctx, input, maxBytes)
 	if err != nil {
 		return "", err
 	}
-	filename := orDefault(path.Base(strings.TrimSpace(input.ObjectKey)), "asset")
-	if !strings.Contains(filename, ".") {
-		if ext, ok := extensionByMIME(mimeType); ok {
-			filename += ext
+	filename := sanitizeUploadFilename(path.Base(strings.TrimSpace(input.ObjectKey)), mimeType)
+	return c.uploadToDashScope(ctx, filename, data, mimeType)
+}
+
+func sanitizeUploadFilename(rawName, mimeType string) string {
+	base := strings.TrimSpace(rawName)
+	if base == "" || base == "." || base == "/" {
+		base = "asset"
+	}
+	var b strings.Builder
+	for _, r := range base {
+		switch {
+		case (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '.' || r == '_' || r == '-':
+			b.WriteRune(r)
+		default:
+			b.WriteByte('_')
 		}
 	}
-	return c.uploadToDashScope(ctx, filename, data, mimeType)
+	cleaned := strings.Trim(b.String(), "._")
+	if cleaned == "" {
+		cleaned = "asset"
+	}
+	if !strings.Contains(cleaned, ".") {
+		if ext, ok := extensionByMIME(mimeType); ok {
+			cleaned += ext
+		}
+	}
+	return cleaned
 }
 
 func extensionByMIME(mimeType string) (string, bool) {
@@ -248,10 +575,22 @@ func extensionByMIME(mimeType string) (string, bool) {
 		return ".jpg", true
 	case "image/webp":
 		return ".webp", true
+	case "image/gif":
+		return ".gif", true
 	case "video/mp4":
 		return ".mp4", true
 	case "video/quicktime":
 		return ".mov", true
+	case "video/webm":
+		return ".webm", true
+	case "audio/mpeg", "audio/mp3":
+		return ".mp3", true
+	case "audio/wav", "audio/x-wav", "audio/wave":
+		return ".wav", true
+	case "audio/mp4", "audio/x-m4a", "audio/aac":
+		return ".m4a", true
+	case "audio/ogg":
+		return ".ogg", true
 	default:
 		return "", false
 	}
@@ -326,7 +665,7 @@ func (c *Client) uploadToDashScope(ctx context.Context, filename string, data []
 	if policy.Data.XOSSForbidOverwrite != "" {
 		_ = writer.WriteField("x-oss-forbid-overwrite", policy.Data.XOSSForbidOverwrite)
 	}
-	_ = writer.WriteField("Key", objectKey)
+	_ = writer.WriteField("key", objectKey)
 	part, err := writer.CreateFormFile("file", filename)
 	if err != nil {
 		return "", invalidRequest("build upload form: " + err.Error())
@@ -350,18 +689,12 @@ func (c *Client) uploadToDashScope(ctx context.Context, filename string, data []
 	if resp.StatusCode >= 400 {
 		return "", invalidRequest(fmt.Sprintf("upload asset to dashscope: status %d", resp.StatusCode))
 	}
-	// The workspace maas gateway only accepts http/https media URLs (an
-	// oss:// scheme is rejected with "media.url scheme must be http/https");
-	// generation workers read the file-mgr bucket with service credentials
-	// even though the uploaded objects are private.
-	return strings.TrimRight(policy.Data.UploadHost, "/") + "/" + objectKey, nil
-}
-
-func orDefault(value, fallback string) string {
-	if strings.TrimSpace(value) == "" || value == "." || value == "/" {
-		return fallback
-	}
-	return value
+	// DashScope temporary upload policies write objects with x-oss-object-acl=private.
+	// Passing an unsigned https://dashscope-file-mgr... URL causes async generation
+	// workers (HappyWan / Wan) to fail with "Foundation FileDownload failed" (403).
+	// Returning oss://<objectKey> paired with X-DashScope-OssResourceResolve: enable
+	// lets DashScope resolve a signed internal URL before dispatching to the worker.
+	return "oss://" + strings.TrimLeft(objectKey, "/"), nil
 }
 
 func wanMediaType(role string) (string, bool) {
@@ -374,6 +707,8 @@ func wanMediaType(role string) (string, bool) {
 		return "reference_image", true
 	case "reference_video":
 		return "reference_video", true
+	case "reference_audio":
+		return "reference_audio", true
 	default:
 		return "", false
 	}
@@ -385,8 +720,54 @@ func mapResolution(value string) string {
 		return "480P"
 	case "1080p":
 		return "1080P"
+	case "2k":
+		return "2K"
+	case "4k":
+		return "4K"
 	default:
 		return "720P"
+	}
+}
+
+func mapWan2Size(resolution, aspectRatio string) string {
+	res := strings.ToLower(strings.TrimSpace(resolution))
+	ratio := strings.ToLower(strings.TrimSpace(aspectRatio))
+	switch res {
+	case "480p":
+		switch ratio {
+		case "9:16":
+			return "480*832"
+		case "1:1":
+			return "624*624"
+		default:
+			return "832*480"
+		}
+	case "1080p":
+		switch ratio {
+		case "9:16":
+			return "1080*1920"
+		case "1:1":
+			return "1440*1440"
+		case "4:3":
+			return "1632*1248"
+		case "3:4":
+			return "1248*1632"
+		default:
+			return "1920*1080"
+		}
+	default:
+		switch ratio {
+		case "9:16":
+			return "720*1280"
+		case "1:1":
+			return "960*960"
+		case "4:3":
+			return "1088*832"
+		case "3:4":
+			return "832*1088"
+		default:
+			return "1280*720"
+		}
 	}
 }
 
@@ -408,7 +789,7 @@ func mapState(value string) (videoprovider.State, error) {
 }
 
 func validateRequest(req videoprovider.Request) error {
-	if strings.TrimSpace(req.IdempotencyKey) == "" || strings.TrimSpace(req.Prompt) == "" || req.DurationSeconds <= 0 || req.Resolution == "" || req.AspectRatio == "" {
+	if strings.TrimSpace(req.IdempotencyKey) == "" || strings.TrimSpace(req.Prompt) == "" || (req.DurationSeconds <= 0 && req.DurationSeconds != -1) || req.Resolution == "" || req.AspectRatio == "" {
 		return invalidRequest("idempotency key, prompt, duration, resolution and aspect ratio are required")
 	}
 	for _, input := range req.Inputs {
@@ -416,9 +797,22 @@ func validateRequest(req videoprovider.Request) error {
 			return invalidRequest("unsupported input role " + input.Role)
 		}
 	}
+	allowedOptions := map[string]bool{
+		"prompt_extend":       true,
+		"watermark":           true,
+		"seed":                true,
+		"shot_type":           true,
+		"reference_task_type": true,
+		"return_last_frame":   true,
+		"negative_prompt":     true,
+		"output_format":       true,
+		"dynamic_range":       true,
+	}
 	if len(req.ProviderOptions) > 0 {
 		for key := range req.ProviderOptions {
-			return invalidRequest("unknown provider option " + key)
+			if !allowedOptions[key] {
+				return invalidRequest("unknown provider option " + key)
+			}
 		}
 	}
 	return nil

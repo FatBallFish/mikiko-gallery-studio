@@ -4,7 +4,10 @@ import { cn } from '../../../shared/classnames'
 import { adminApi } from '../../../shared/admin-api'
 import { ActionMenu, Badge, Drawer, EmptyBlock, ErrorBlock, Field, InlineFeedback, LoadingBlock, MetricStrip, Modal, PageHeader, RefreshIconButton } from '../components'
 import { ColumnDef, DataTable, FilterToolbar, ListPage, Pager } from '../ui/dataTable'
+import { AdminSearchInput } from '../ui/adminPrimitives'
+import { useBootstrapped } from '../ui/reactbits'
 import {
+  isRedeemCodeExhausted,
   redeemBatchCreatePayload,
   redeemCodeRows,
   redeemCodesCSV,
@@ -199,11 +202,12 @@ export function RedeemPage({ onFeedback }: { onFeedback: (title: string, detail?
     setDialog(next)
   }
 
-  if (loading && !rows.length) return <LoadingBlock label="载入兑换码" />
-  if (error && !rows.length) return <ErrorBlock message={error} onRetry={load} />
+  const bootstrapped = useBootstrapped(loading)
+  if (!bootstrapped && loading) return <LoadingBlock label="载入兑换码" />
+  if (error && !bootstrapped && !rows.length) return <ErrorBlock message={error} onRetry={load} />
 
-  const available = rows.filter((row) => row.status === 'available').length
-  const redeemed = rows.filter((row) => row.status === 'redeemed').length
+  const available = rows.filter((row) => row.status === 'available' && !isRedeemCodeExhausted(row)).length
+  const redeemed = rows.filter((row) => row.status === 'redeemed' || isRedeemCodeExhausted(row)).length
   const disabled = rows.filter((row) => row.status === 'disabled' || row.status === 'expired').length
   const metrics = [
     { label: '兑换码总数', value: String(total), trend: `当前页 ${rows.length} 个`, tone: 'neutral' as const },
@@ -232,16 +236,13 @@ export function RedeemPage({ onFeedback }: { onFeedback: (title: string, detail?
         )}
       />
       {error ? <InlineFeedback tone="danger" message={`兑换码刷新失败：${error}`} /> : null}
-      {loading && rows.length ? <InlineFeedback tone="neutral" message="正在刷新兑换码，当前数据会保留到新结果返回。" /> : null}
       <MetricStrip metrics={metrics} />
       <ListPage
-        resultSummary={<><h2>兑换码列表</h2><p>点击「查看核销」查看领取用户与核销记录。</p></>}
-        actions={<span className="a-hint">按创建时间倒序</span>}
         filters={(
           <form onSubmit={(event) => { event.preventDefault(); setPage(1); setAppliedCode(codeFilter); setReloadKey((value) => value + 1) }}>
             <FilterToolbar
               fields={[
-                { key: 'code', label: '兑换码 / 批次', primary: true, control: <input className="a-input" value={codeFilter} onChange={(event) => setCodeFilter(event.target.value)} placeholder="REDEEM-XXXX / batch_..." /> },
+                { key: 'code', label: '兑换码 / 批次', primary: true, control: <AdminSearchInput value={codeFilter} onValueChange={setCodeFilter} placeholder="REDEEM-XXXX / batch_..." /> },
                 { key: 'status', label: '状态', primary: true, control: <select className="a-select" value={statusFilter} onChange={(event) => { setPage(1); setStatusFilter(event.target.value) }}>{[{ value: '', label: '全部状态' }, ...redeemStatusOptions].map((option) => <option key={option.value || 'all'} value={option.value}>{option.label}</option>)}</select> },
               ]}
               actions={<button type="submit" className="a-btn a-btn--sm a-btn--primary">查询</button>}

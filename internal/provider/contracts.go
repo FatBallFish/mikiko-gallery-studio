@@ -13,8 +13,9 @@ import (
 type ProviderType string
 
 const (
-	ProviderTypeOpenAI     ProviderType = "openai"
-	ProviderTypeOpenRouter ProviderType = "openrouter"
+	ProviderTypeOpenAI       ProviderType = "openai"
+	ProviderTypeOpenRouter   ProviderType = "openrouter"
+	ProviderTypeGeminiBanana ProviderType = "gemini_banana"
 )
 
 type TaskType string
@@ -60,6 +61,7 @@ type ImageRequest struct {
 	TaskType          TaskType
 	Prompt            string
 	Size              string
+	AspectRatio       string
 	Background        string
 	Quality           string
 	OutputFormat      string

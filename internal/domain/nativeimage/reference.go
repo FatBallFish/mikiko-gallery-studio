@@ -23,6 +23,7 @@ import (
 const (
 	QwenReferenceMaxBytes     int64 = 10 << 20
 	SeedreamReferenceMaxBytes int64 = 30 << 20
+	BananaReferenceMaxBytes   int64 = 20 << 20
 )
 
 // ReferenceMaxBytes reports the upstream byte cap for an adapter. Unknown
@@ -30,6 +31,9 @@ const (
 func ReferenceMaxBytes(adapter string) int64 {
 	if adapter == AdapterSeedream {
 		return SeedreamReferenceMaxBytes
+	}
+	if adapter == AdapterBanana {
+		return BananaReferenceMaxBytes
 	}
 	return QwenReferenceMaxBytes
 }
@@ -60,6 +64,10 @@ func ValidateReference(ctx context.Context, adapter string, op Operation, mime s
 	if adapter == AdapterQwen {
 		if w > 8000 || h > 8000 || w > 10*h || h > 10*w {
 			return fmt.Errorf("Qwen reference dimensions outside model limits")
+		}
+	} else if adapter == AdapterBanana {
+		if w > 16384 || h > 16384 || w*h > 36000000 || w > 16*h || h > 16*w {
+			return fmt.Errorf("Banana reference dimensions outside model limits")
 		}
 	} else {
 		if w > 36000000 || h > 36000000 || w*h > 36000000 || w > 16*h || h > 16*w {

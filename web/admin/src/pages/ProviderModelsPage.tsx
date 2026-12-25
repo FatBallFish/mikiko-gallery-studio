@@ -15,12 +15,16 @@ import {
   ErrorBlock,
   InlineFeedback,
   LoadingBlock,
+  MetricStrip,
   Modal,
   PageHeader,
   RefreshIconButton,
 } from '../components'
-import { DataTable, FilterToolbar, type ColumnDef } from '../ui/dataTable'
+import { DataTable, FilterToolbar, ListPage, type ColumnDef } from '../ui/dataTable'
+import { AdminCheckboxChip, AdminCollapsibleSection, AdminNumberInput, AdminSearchInput, AdminSelect, sanitizeNumericInput } from '../ui/adminPrimitives'
+import { useBootstrapped } from '../ui/reactbits'
 import { adminTaskTypeLabel, adminTaskTypeOptions } from './adminTaskTypes'
+import { getImageAdapterProfile, resolveImageModelCapabilityRules } from './providerCapabilityProfiles'
 import { modelLifecycleErrorMessage } from './adminModelLifecycle'
 import {
   credentialsStatusLabel,
@@ -53,6 +57,7 @@ const sizeModeOptions = [
 ]
 const defaultRatios = ['1:1', '16:9', '9:16', '4:3', '3:4']
 const defaultPixelSizes = ['1024x1024', '1536x1024', '1024x1536', '1280x720', '720x1280', '1024x768', '768x1024']
+const nativeAdapterTypes = ['qwen_image', 'seedream_image', 'gemini_banana']
 const blankAccount: AccountDraft = { name: '', adapterType: 'openai_compatible', authType: 'api_key', baseUrl: '', apiKey: '', priority: '1', weight: '100', concurrencyLimit: '5', timeoutMS: '120000', status: 'enabled', sourceMode: 'images' }
 const defaultTestPrompt = 'A small product photo of a ceramic coffee cup on a clean desk'
 const accountPrimaryActionLabel = '模型配置'
@@ -178,6 +183,12 @@ function ImageProviderModelsPanel({ accessToken, onFeedback, counts, onAccountsC
   const accountDirty = accountDialog ? accountDraftDirtyCount(accountDialog, existingAccount) : 0
   const modelValidation = modelDialog ? validateModelDraft(modelDialog) : {}
   const modelDirty = modelDialog ? modelDraftDirtyCount(modelDialog) : 0
+  const activeImageRules = modelDialog
+    ? resolveImageModelCapabilityRules(modelDialog.account.adapter_type, modelDialog.modelCode, modelDialog.taskTypes)
+    : null
+  const testImageRules = testDialog && selectedTestModel
+    ? resolveImageModelCapabilityRules(testDialog.account.adapter_type, selectedTestModel.model_code, selectedTestModel.task_types ?? [])
+    : null
 
   async function saveAccount() {
     if (!accountDialog) return
@@ -295,57 +306,61 @@ function ImageProviderModelsPanel({ accessToken, onFeedback, counts, onAccountsC
     }
   }
 
-  if (loading && !accounts.length) return <LoadingBlock label="载入模型接入" />
-  if (error && !accounts.length) return <ErrorBlock message={error} onRetry={load} />
+  const bootstrapped = useBootstrapped(loading)
+  if (!bootstrapped && loading) return <LoadingBlock label="载入模型接入" />
+  if (error && !bootstrapped && !accounts.length) return <ErrorBlock message={error} onRetry={load} />
+
+  const summaryMetrics = [
+    { label: '图片账号', value: String(accounts.length), trend: `${enabledAccounts} 启用 · ${errorAccounts} 异常`, tone: errorAccounts ? 'warn' as const : 'good' as const },
+    { label: '图片真实模型', value: String(allModels.length), trend: `覆盖 ${adapterCount} 种接入协议`, tone: 'neutral' as const },
+    { label: '已启用模型', value: String(allModels.filter((model) => model.enabled).length), trend: '可直接绑定至路由候选', tone: 'good' as const },
+    { label: '待完善', value: String(pendingModels.length), trend: pendingModels.length ? '缺基础分辨率或尺寸规格' : '模型规格全部就绪', tone: pendingModels.length ? 'bad' as const : 'good' as const },
+  ]
 
   return (
     <section className="a-page-stack">
       <PageHeader
         eyebrow="Provider Accounts"
         title="接入账号"
-        description="图片与视频账号分开维护。账号只负责连接、调度与密钥；真实模型的任务类型和能力参数在模型配置抽屉中维护。"
-        primaryAction={<Button variant="primary" size="sm" onClick={() => openAccountDialog({ ...blankAccount })}>添加图片账号</Button>}
+        description="极简两步接入：① 填写网关与密钥创建账号 → ② 选择官方型号预设一键保存模型与成本，冗余底层字段已自动收敛。"
+        primaryAction={<Button variant="primary" size="sm" onClick={() => openAccountDialog({ ...blankAccount, baseUrl: getImageAdapterProfile(blankAccount.adapterType).defaultBaseUrl })}>添加图片账号</Button>}
         secondaryActions={<RefreshIconButton label="刷新接入账号" refreshing={loading} onClick={() => void load()} />}
       />
       <AdminMediaTabs route="access-accounts" value="image" counts={counts} />
       {error ? <InlineFeedback tone="danger" message={`接入账号刷新失败：${error}`} /> : null}
 
-      <section className="a-metrics" aria-label="图片接入概况">
-        <div className="a-metric"><div className="a-metric__label">图片账号</div><div className="a-metric__value">{accounts.length}</div><div className="a-metric__foot">{enabledAccounts} 启用 · {errorAccounts} 异常</div></div>
-        <div className="a-metric"><div className="a-metric__label">图片真实模型</div><div className="a-metric__value">{allModels.length}</div><div className="a-metric__foot">覆盖 {adapterCount} 种接入方式</div></div>
-        <div className="a-metric"><div className="a-metric__label">已启用模型</div><div className="a-metric__value">{allModels.filter((model) => model.enabled).length}</div><div className="a-metric__foot">只统计图片真实模型</div></div>
-        <div className="a-metric"><div className="a-metric__label">待完善</div><div className="a-metric__value" style={{ color: pendingModels.length ? 'var(--a-danger)' : undefined }}>{pendingModels.length}</div><div className="a-metric__foot">缺基础分辨率 / 尺寸能力</div></div>
-      </section>
+      <MetricStrip metrics={summaryMetrics} />
 
-      {accounts.length ? (
-        <FilterToolbar
-          fields={[{
-            key: 'query',
-            label: '搜索账号',
-            primary: true,
-            minWidth: '220px',
-            maxWidth: '420px',
-            control: <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="账号名称 / 适配器 / Base URL" className="a-input" aria-label="搜索图片接入账号" />,
-          }]}
-          resultSummary={`共 ${accounts.length} 个图片账号 · 当前显示 ${filteredAccounts.length} 个`}
-        />
-      ) : null}
-
-      <section className="a-panel a-panel--flush">
-        <div className="a-panel__head">
-          <div>
-            <h2>图片接入账号</h2>
-            <p>图片模型只使用文生图与图片编辑任务类型。</p>
-          </div>
-        </div>
-        {!accounts.length ? (
-          <div className="a-panel__body">
-            <EmptyBlock title="暂无模型接入账号" detail="创建账号后再添加真实上游模型。" action={<Button variant="primary" size="sm" onClick={() => openAccountDialog({ ...blankAccount })}>添加图片账号</Button>} />
-          </div>
-        ) : (
+      {!accounts.length ? (
+        <section className="a-panel a-panel--pad">
+          <EmptyBlock title="暂无模型接入账号" detail="创建账号后再添加真实上游模型。" action={<Button variant="primary" size="sm" onClick={() => openAccountDialog({ ...blankAccount, baseUrl: getImageAdapterProfile(blankAccount.adapterType).defaultBaseUrl })}>添加图片账号</Button>} />
+        </section>
+      ) : (
+        <ListPage
+          filters={(
+            <FilterToolbar
+              fields={[{
+                key: 'query',
+                label: '搜索账号',
+                primary: true,
+                minWidth: '240px',
+                maxWidth: '420px',
+                control: (
+                  <AdminSearchInput
+                    value={query}
+                    onValueChange={setQuery}
+                    placeholder="输入账号名称 / 适配器 / Base URL..."
+                    ariaLabel="搜索图片接入账号"
+                  />
+                ),
+              }]}
+              resultSummary={`共 ${accounts.length} 个图片账号 · 当前显示 ${filteredAccounts.length} 个`}
+            />
+          )}
+        >
           <DataTable
             className="cfg-account-table"
-            minWidth={1180}
+            minWidth={980}
             columns={accountColumns({
               modelsByAccount,
               onEdit: (account) => openAccountDialog(editAccountDraft(account)),
@@ -355,10 +370,10 @@ function ImageProviderModelsPanel({ accessToken, onFeedback, counts, onAccountsC
             })}
             rows={filteredAccounts}
             rowKey={(account) => account.id}
-            empty={<EmptyBlock title="未找到接入账号" detail="换一个账号名称、适配器或 Base URL 关键词再试。" />}
+            empty={<EmptyBlock variant="inline" title="未找到接入账号" detail="换一个账号名称、适配器或 Base URL 关键词再试。" />}
           />
-        )}
-      </section>
+        </ListPage>
+      )}
 
       {accountDialog ? (
         <Drawer
@@ -377,28 +392,86 @@ function ImageProviderModelsPanel({ accessToken, onFeedback, counts, onAccountsC
         >
           {mutationError ? <InlineFeedback tone="danger" message={mutationError} /> : null}
           <form className="a-form" onSubmit={(event) => event.preventDefault()}>
-            <FormSection index={1} title="连接" description="图片账号只接入图片生成与图片编辑模型。">
-              <LedgerField label="账号名称" required error={accountValidation.name}><input className="a-input" value={accountDialog.name} onChange={(event) => setAccountDialog({ ...accountDialog, name: event.target.value })} /></LedgerField>
-              <LedgerField label="接入方式"><select className="a-select" value={accountDialog.adapterType} onChange={(event) => setAccountDialog({ ...accountDialog, adapterType: event.target.value })}><option value="openai_compatible">OpenAI 兼容</option><option value="openrouter">OpenRouter</option><option value="qwen_image">Qwen 原生图片</option><option value="seedream_image">Seedream 原生图片</option></select></LedgerField>
-              <LedgerField label="Base URL" required error={accountValidation.baseUrl} hint={accountDialog.adapterType === 'seedream_image' ? '填写 Ark 根地址 https://ark.cn-beijing.volces.com；适配器自动添加 API 路径，不要重复填写版本。' : accountDialog.adapterType === 'qwen_image' ? '填写 DashScope workspace 服务根地址；适配器自动添加原生图片 API 路径。' : '代理或中转服务请填写到 /v1。'}><input className="a-input" value={accountDialog.baseUrl} onChange={(event) => setAccountDialog({ ...accountDialog, baseUrl: event.target.value })} placeholder={accountDialog.adapterType === 'seedream_image' ? 'https://ark.cn-beijing.volces.com' : accountDialog.adapterType === 'qwen_image' ? 'https://dashscope.aliyuncs.com' : 'https://api.openai.com/v1'} style={{ fontFamily: 'var(--font-admin-mono)', fontSize: 12.5 }} /></LedgerField>
-              <LedgerField label="账号状态"><select className="a-select" value={accountDialog.status} onChange={(event) => setAccountDialog({ ...accountDialog, status: event.target.value })}><option value="enabled">启用</option><option value="disabled">停用</option><option value="error">异常</option></select></LedgerField>
-            </FormSection>
-            <FormSection index={2} title="鉴权" description="密钥只写不读，保存后显示掩码。">
-              <LedgerField label="鉴权方式"><select className="a-select" value={accountDialog.authType} onChange={(event) => setAccountDialog({ ...accountDialog, authType: event.target.value })}><option value="api_key">API Key</option></select></LedgerField>
-              <LedgerField label="API Key" hint={accountDialog.id ? '留空表示保持现有密钥。' : '首次创建账号时必须填写 API Key。'}><input className="a-input" type="password" value={accountDialog.apiKey} onChange={(event) => setAccountDialog({ ...accountDialog, apiKey: event.target.value })} placeholder={accountDialog.id ? '已配置 · 留空表示保持不变' : 'sk-...'} /></LedgerField>
-            </FormSection>
-            <FormSection index={3} title="调度">
+            <FormSection index={1} title="核心连接与密钥" description="必填项已精简为名称、接入平台、网关地址与密钥；其余调度参数默认最优。">
               <div className="a-form__pair">
-                <LedgerField label="优先级" hint="数值越小越优先作为候选账号。" error={accountValidation.priority}><input className="a-input" inputMode="numeric" value={accountDialog.priority} onChange={(event) => setAccountDialog({ ...accountDialog, priority: event.target.value })} /></LedgerField>
-                <LedgerField label="权重" hint="同优先级内按权重分配。" error={accountValidation.weight}><input className="a-input" inputMode="numeric" value={accountDialog.weight} onChange={(event) => setAccountDialog({ ...accountDialog, weight: event.target.value })} /></LedgerField>
+                <LedgerField label="账号名称" required error={accountValidation.name}>
+                  <input className="a-input" value={accountDialog.name} placeholder="例如：OpenAI 主力生图账号" onChange={(event) => setAccountDialog({ ...accountDialog, name: event.target.value })} />
+                </LedgerField>
+                <LedgerField label="接入方式">
+                  <AdminSelect
+                    ariaLabel="接入方式"
+                    value={accountDialog.adapterType}
+                    options={[
+                      { value: 'openai_compatible', label: 'OpenAI 兼容接口' },
+                      { value: 'gemini_banana', label: 'Gemini Banana 原生图片' },
+                      { value: 'qwen_image', label: '阿里百炼 Qwen 原生图片' },
+                      { value: 'seedream_image', label: '火山方舟 Seedream 原生图片' },
+                      { value: 'openrouter', label: 'OpenRouter 聚合网关' },
+                    ]}
+                    onValueChange={(nextAdapter) => {
+                      const prevDefault = getImageAdapterProfile(accountDialog.adapterType).defaultBaseUrl
+                      const nextDefault = getImageAdapterProfile(nextAdapter).defaultBaseUrl
+                      const shouldReplaceUrl = !accountDialog.id && (!accountDialog.baseUrl.trim() || accountDialog.baseUrl.trim() === prevDefault)
+                      setAccountDialog({
+                        ...accountDialog,
+                        adapterType: nextAdapter,
+                        baseUrl: shouldReplaceUrl ? nextDefault : accountDialog.baseUrl,
+                      })
+                    }}
+                  />
+                </LedgerField>
               </div>
-              <div className="a-form__pair">
-                <LedgerField label="并发上限" error={accountValidation.concurrencyLimit}><input className="a-input" inputMode="numeric" value={accountDialog.concurrencyLimit} onChange={(event) => setAccountDialog({ ...accountDialog, concurrencyLimit: event.target.value })} /></LedgerField>
-                <LedgerField label="超时（毫秒）" error={accountValidation.timeoutMS}><input className="a-input" inputMode="numeric" value={accountDialog.timeoutMS} onChange={(event) => setAccountDialog({ ...accountDialog, timeoutMS: event.target.value })} /></LedgerField>
-              </div>
-              <SwitchField label="启用该账号" checked={accountDialog.status === 'enabled'} onChange={(checked) => setAccountDialog({ ...accountDialog, status: checked ? 'enabled' : 'disabled' })} hint="停用后不再参与候选调度；异常状态用于保留错误上下文。" />
+              <LedgerField label="Base URL" required error={accountValidation.baseUrl} hint={getImageAdapterProfile(accountDialog.adapterType).baseUrlHint}>
+                <input
+                  className="a-input"
+                  value={accountDialog.baseUrl}
+                  onChange={(event) => setAccountDialog({ ...accountDialog, baseUrl: event.target.value })}
+                  placeholder={getImageAdapterProfile(accountDialog.adapterType).defaultBaseUrl}
+                  style={{ fontFamily: 'var(--font-admin-mono)', fontSize: 12.5 }}
+                />
+              </LedgerField>
+              <LedgerField label="API Key" hint={accountDialog.id ? '密钥只写不读，留空表示保持现有密钥不变。' : '首次创建账号时请填写上游 API Key。'}>
+                <input
+                  className="a-input"
+                  type="password"
+                  value={accountDialog.apiKey}
+                  onChange={(event) => setAccountDialog({ ...accountDialog, apiKey: event.target.value })}
+                  placeholder={accountDialog.id ? '已配置 · 留空保持不变' : 'sk-...'}
+                />
+              </LedgerField>
+              <SwitchField
+                label="启用该账号"
+                checked={accountDialog.status === 'enabled'}
+                onChange={(checked) => setAccountDialog({ ...accountDialog, status: checked ? 'enabled' : 'disabled' })}
+                hint="启用后立即可作为路由候选；停用后不再接收新生成请求。"
+              />
             </FormSection>
-            <ImageConfigurationFields extra={accountDialog.extra} adapter={accountDialog.adapterType} onChange={(extra) => setAccountDialog({ ...accountDialog, extra })} />
+
+            <FormSection index={2} title="高级调度与协议微调（可选）" description="常规场景无需展开，系统已自动套用最优调度权重与协议默认项。">
+              <AdminCollapsibleSection
+                title="高级调度并发与协议参数（默认已最优）"
+                summary={`优先级 ${accountDialog.priority || '1'} · 权重 ${accountDialog.weight || '100'} · 并发 ${accountDialog.concurrencyLimit || '5'} · 超时 ${Math.round(Number(accountDialog.timeoutMS || 120000) / 1000)}s`}
+                defaultOpen={Boolean(accountValidation.priority || accountValidation.weight || accountValidation.concurrencyLimit || accountValidation.timeoutMS)}
+              >
+                <div className="a-form__pair">
+                  <LedgerField label="优先级" hint="仅允许非负整数；数值越小越优先作为主力候选。" error={accountValidation.priority}>
+                    <AdminNumberInput mode="integer" value={accountDialog.priority} onValueChange={(priority) => setAccountDialog({ ...accountDialog, priority })} />
+                  </LedgerField>
+                  <LedgerField label="权重" hint="仅允许非负整数；同优先级内按权重比例分配流量。" error={accountValidation.weight}>
+                    <AdminNumberInput mode="integer" value={accountDialog.weight} onValueChange={(weight) => setAccountDialog({ ...accountDialog, weight })} />
+                  </LedgerField>
+                </div>
+                <div className="a-form__pair">
+                  <LedgerField label="并发上限" hint="同一时刻允许向该账号并发投递的最大生图请求数。" error={accountValidation.concurrencyLimit}>
+                    <AdminNumberInput mode="integer" value={accountDialog.concurrencyLimit} onValueChange={(concurrencyLimit) => setAccountDialog({ ...accountDialog, concurrencyLimit })} />
+                  </LedgerField>
+                  <LedgerField label="超时（毫秒）" hint="单次请求上游生图接口的 HTTP 超时阈值，建议 120000ms（2 分钟）。" error={accountValidation.timeoutMS}>
+                    <AdminNumberInput mode="integer" suffix="ms" value={accountDialog.timeoutMS} onValueChange={(timeoutMS) => setAccountDialog({ ...accountDialog, timeoutMS })} />
+                  </LedgerField>
+                </div>
+                <ImageConfigurationFields compact scope="account" extra={accountDialog.extra} adapter={accountDialog.adapterType} onChange={(extra) => setAccountDialog({ ...accountDialog, extra })} />
+              </AdminCollapsibleSection>
+            </FormSection>
           </form>
         </Drawer>
       ) : null}
@@ -441,7 +514,7 @@ function ImageProviderModelsPanel({ accessToken, onFeedback, counts, onAccountsC
                       {model.quality?.length ? <span className="a-badge">质量 {model.quality.join('/')}</span> : null}
                       {model.supported_ratios?.length ? <span className="a-badge">比例 {model.supported_ratios.join('/')}</span> : null}
                       {model.output_format?.length ? <span className="a-badge">输出 {model.output_format.join('/')}</span> : null}
-                      {!['qwen_image', 'seedream_image'].includes(modelAccount.adapter_type) && model.cost_per_image ? <span className="a-badge">{model.cost_per_image} {model.currency}</span> : null}
+                      {!nativeAdapterTypes.includes(modelAccount.adapter_type) && model.cost_per_image ? <span className="a-badge">{model.cost_per_image} {model.currency}</span> : null}
                       {modelNeedsAttention(model) ? <span className="a-badge a-badge--warn"><i />待完善</span> : null}
                     </div>
                   </div>
@@ -477,82 +550,275 @@ function ImageProviderModelsPanel({ accessToken, onFeedback, counts, onAccountsC
           </>}
         >
           {mutationError ? <InlineFeedback tone="danger" message={mutationError} /> : null}
+          <div className="a-banner a-banner--info">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 11v5M12 7.5h.01" /></svg>
+            <div>
+              <strong style={{ fontSize: 13 }}>{getImageAdapterProfile(modelDialog.account.adapter_type).label} · 能力自适应过滤已生效</strong>
+              <div className="a-hint">{getImageAdapterProfile(modelDialog.account.adapter_type).capabilityBanner}</div>
+            </div>
+          </div>
           <form className="a-form" onSubmit={(event) => event.preventDefault()}>
-            <FormSection index={1} title="模型标识" description="图片模型的任务类型只有文生图与图片编辑。">
-              {['qwen_image', 'seedream_image'].includes(modelDialog.account.adapter_type) ? <LedgerField label="精确型号预设"><select className="a-select" value={String((modelDialog.extra?.native_image as Record<string, unknown> | undefined)?.model ?? '')} onChange={(event) => { const profile = nativeImageProfile(event.target.value); if (!profile) return; setModelDialog({ ...modelDialog, modelCode: profile.model, displayName: profile.model, taskTypes: ['text_to_image', 'image_edit'], maxReferenceImageCount: String(profile.max_reference_images), maxImageCount: String(profile.max_output_images), sizeModes: profile.adapter === 'qwen_image' ? ['auto', 'pixel'] : ['pixel'], supportedPixelSizes: profile.adapter === 'qwen_image' ? ['1024x1024', '1536x1024', '1024x1536', '2048x2048'] : ['1024x1024', '1536x1536', '2048x2048'], supportsCustomSize: true, minWidth: '16', minHeight: '16', maxWidth: '3840', maxHeight: '3840', supportedBackgrounds: [], quality: ['auto'], outputFormat: profile.output_formats, currency: 'CNY', enabled: false, extra: { ...modelDialog.extra, native_image: configValue(switchNativePreset(modelDialog.extra, profile), ['native_image']) } }) }}><option value="">选择型号（Endpoint ID 可随后填写）</option>{nativeImagePresets.filter((code) => nativeImageProfile(code)?.adapter === modelDialog.account.adapter_type).map((code) => <option key={code} value={code}>{code}</option>)}</select><small>切换实际型号会清除旧成本及拆层成本确认（旧 sale 扩展保留）；应用后默认禁用，请重新配置计费。Seedream 可将模型代码替换为真实 Endpoint ID，预设能力保留。</small></LedgerField> : null}
-              <LedgerField label="模型代码" required error={modelValidation.modelCode}><input className="a-input" value={modelDialog.modelCode} onChange={(event) => setModelDialog({ ...modelDialog, modelCode: event.target.value })} placeholder="gpt-image-2" style={{ fontFamily: 'var(--font-admin-mono)' }} /></LedgerField>
-              <LedgerField label="展示名称" error={modelValidation.displayName}><input className="a-input" value={modelDialog.displayName} onChange={(event) => setModelDialog({ ...modelDialog, displayName: event.target.value })} /></LedgerField>
-              <LedgerField label="任务类型" required error={modelValidation.taskTypes}>
-                <div className="cfg-checklist">
+            <FormSection index={1} title="模型标识" description="已根据所属账号类型提供官方推荐预设，一键自动填充最佳能力组合。">
+              {nativeAdapterTypes.includes(modelDialog.account.adapter_type) ? <LedgerField label="精确型号预设" hint="切换实际型号会清除旧成本及拆层成本确认（旧 sale 扩展保留）；Gemini Banana 型号已预填 AGY 实测人民币成本档位与全画幅比例（3.1 Flash Image 含 1:4 / 4:1 / 1:8 / 8:1 扩展条幅）。"><AdminSelect ariaLabel="精确型号预设" value={String((modelDialog.extra?.native_image as Record<string, unknown> | undefined)?.model ?? '')} options={[{ value: '', label: '选择型号（Endpoint ID 可随后填写）' }, ...nativeImagePresets.filter((code) => nativeImageProfile(code)?.adapter === modelDialog.account.adapter_type).map((code) => ({ value: code, label: code }))]} onValueChange={(selectedCode) => {
+                const profile = nativeImageProfile(selectedCode)
+                if (!profile) return
+                const switchedExtra = switchNativePreset(modelDialog.extra, profile)
+                const defaultBananaPricing = profile.adapter === 'gemini_banana' ? {
+                  currency: 'CNY',
+                  model: profile.model,
+                  version: profile.version,
+                  input_cny: 0,
+                  free_input_images: 14,
+                  layer_pricing_confirmed: false,
+                  output_tiers: profile.model === 'gemini-nano-banana-3'
+                    ? [{ name: '1K', max_pixels: 1572864, cny: 0.095 }, { name: '2K', max_pixels: 4500000, cny: 0.153 }, { name: '4K', max_pixels: 17203200, cny: 0.267 }]
+                    : [{ name: '1K', max_pixels: 1572864, cny: 0.064 }, { name: '2K', max_pixels: 4500000, cny: 0.095 }, { name: '4K', max_pixels: 17203200, cny: 0.143 }],
+                } : undefined
+                const nextNative = {
+                  ...(configValue(switchedExtra, ['native_image']) as Record<string, unknown> | undefined),
+                  ...(defaultBananaPricing ? { pricing: defaultBananaPricing } : {}),
+                }
+                setModelDialog({
+                  ...modelDialog,
+                  modelCode: profile.model,
+                  displayName: profile.model,
+                  taskTypes: ['text_to_image', 'image_edit'],
+                  base_resolution: profile.adapter === 'gemini_banana' ? ['1K', '2K', '4K'] : ['1K', '2K'],
+                  maxReferenceImageCount: String(profile.max_reference_images),
+                  maxImageCount: String(profile.max_output_images),
+                  sizeModes: profile.adapter === 'gemini_banana' ? ['ratio'] : profile.adapter === 'qwen_image' ? ['auto', 'pixel'] : ['pixel'],
+                  supportedRatios: profile.aspect_ratios ?? (profile.adapter === 'gemini_banana' ? ['1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3', '4:5', '5:4', '21:9'] : modelDialog.supportedRatios),
+                  supportedPixelSizes: profile.adapter === 'qwen_image' ? ['1024x1024', '1536x1024', '1024x1536', '2048x2048'] : ['1024x1024', '1536x1536', '2048x2048'],
+                  supportsCustomSize: profile.adapter !== 'gemini_banana',
+                  minWidth: '16',
+                  minHeight: '16',
+                  maxWidth: '3840',
+                  maxHeight: '3840',
+                  supportedBackgrounds: [],
+                  moderation: [],
+                  quality: ['auto'],
+                  outputFormat: profile.output_formats,
+                  currency: 'CNY',
+                  enabled: profile.adapter === 'gemini_banana',
+                  extra: { ...modelDialog.extra, native_image: nextNative },
+                })
+              }} /></LedgerField> : getImageAdapterProfile(modelDialog.account.adapter_type).presets.length ? (
+                <LedgerField label="官方常用型号一键预设" hint="选择后自动填充该型号所支持的尺寸模式、输出格式、背景、审核与参考成本。">
+                  <AdminSelect
+                    ariaLabel="官方常用型号一键预设"
+                    value={getImageAdapterProfile(modelDialog.account.adapter_type).presets.some((p) => p.code === modelDialog.modelCode) ? modelDialog.modelCode : ''}
+                    placeholder="选择预设型号一键填入（也可在下方手动输入任意模型代码）..."
+                    options={getImageAdapterProfile(modelDialog.account.adapter_type).presets.map((preset) => ({
+                      value: preset.code,
+                      label: `${preset.displayName} (${preset.code})`,
+                      description: preset.description,
+                    }))}
+                    onValueChange={(code) => {
+                      const preset = getImageAdapterProfile(modelDialog.account.adapter_type).presets.find((p) => p.code === code)
+                      if (!preset) return
+                      setModelDialog({
+                        ...modelDialog,
+                        modelCode: preset.code,
+                        displayName: preset.displayName,
+                        taskTypes: preset.taskTypes,
+                        base_resolution: preset.baseResolution,
+                        sizeModes: preset.sizeModes,
+                        supportedRatios: preset.supportedRatios,
+                        supportedPixelSizes: preset.supportedPixelSizes,
+                        supportsCustomRatio: preset.supportsCustomRatio,
+                        supportsCustomSize: preset.supportsCustomSize,
+                        quality: preset.quality,
+                        outputFormat: preset.outputFormat,
+                        supportedBackgrounds: preset.supportedBackgrounds,
+                        supportsOutputCompression: preset.supportsOutputCompression,
+                        moderation: preset.moderation,
+                        maxImageCount: preset.maxImageCount,
+                        maxReferenceImageCount: preset.maxReferenceImageCount,
+                        costPerImage: preset.costPerImage,
+                        currency: preset.currency,
+                        enabled: true,
+                      })
+                    }}
+                  />
+                </LedgerField>
+              ) : null}
+              <div className="a-form__pair">
+                <LedgerField label="模型代码" required hint="请求上游生图接口时发送的精确 model 标识（如 gpt-image-1.5、gemini-3.1-flash-image、qwen-image-3.0）。" error={modelValidation.modelCode}>
+                  <input className="a-input" value={modelDialog.modelCode} onChange={(event) => setModelDialog({ ...modelDialog, modelCode: event.target.value })} placeholder="gpt-image-1.5" style={{ fontFamily: 'var(--font-admin-mono)' }} />
+                </LedgerField>
+                <LedgerField label="展示名称" hint="管理后台与路由候选列表中展示的易读名称，不影响上游 API 请求。" error={modelValidation.displayName}>
+                  <input className="a-input" value={modelDialog.displayName} placeholder="用户或路由候选可见的友好名称" onChange={(event) => setModelDialog({ ...modelDialog, displayName: event.target.value })} />
+                </LedgerField>
+              </div>
+              {activeImageRules?.modelCapabilityNote ? (
+                <div className="rounded-lg border border-[var(--a-line)] bg-[var(--a-surface-2)] px-3 py-2 text-xs text-[var(--a-ink-2)]">
+                  {activeImageRules.modelCapabilityNote}
+                </div>
+              ) : null}
+              <LedgerField label="任务类型" required hint="勾选该模型支持的生图模式；未勾选「图片编辑」时将自动隐藏参考图数量配置。" error={modelValidation.taskTypes}>
+                <div className="flex flex-wrap gap-2 rounded-lg border border-[var(--a-line)] bg-[var(--a-surface)] p-2.5">
                   {adminTaskTypeOptions.map((option) => (
-                    <label key={option.value} className="a-switch">
-                      <input type="checkbox" checked={modelDialog.taskTypes.includes(option.value)} onChange={(event) => setModelDialog({ ...modelDialog, taskTypes: event.target.checked ? [...modelDialog.taskTypes, option.value] : modelDialog.taskTypes.filter((item) => item !== option.value) })} />
-                      <span className="a-switch__track" />
-                      <span>{option.label} <span className="a-hint">{option.value}</span></span>
-                    </label>
+                    <AdminCheckboxChip
+                      key={option.value}
+                      checked={modelDialog.taskTypes.includes(option.value)}
+                      label={option.label}
+                      meta={option.value}
+                      onCheckedChange={(checked) => setModelDialog({ ...modelDialog, taskTypes: checked ? [...modelDialog.taskTypes, option.value] : modelDialog.taskTypes.filter((item) => item !== option.value) })}
+                    />
                   ))}
                 </div>
               </LedgerField>
-              <SwitchField label="启用该模型" checked={modelDialog.enabled} onChange={(enabled) => setModelDialog({ ...modelDialog, enabled })} />
+              <SwitchField label="启用该模型" checked={modelDialog.enabled} onChange={(enabled) => setModelDialog({ ...modelDialog, enabled })} hint="开启后可绑定至图片路由候选参与线上流量调度。" />
             </FormSection>
 
-            <FormSection index={2} title="模型能力 · 尺寸" description="基础分辨率、质量、尺寸模式与像素尺寸共同决定用户可选参数。">
-              <MultiSelectField label="基础分辨率" values={modelDialog.base_resolution} options={baseResolutionOptions} onChange={(base_resolution) => setModelDialog({ ...modelDialog, base_resolution })} customPlaceholder="自定义分辨率，如 8K" hint="用于路由价格档位与尺寸计算。" error={modelValidation.base_resolution} />
-              <MultiSelectField label="质量参数" values={modelDialog.quality} options={qualityOptions} onChange={(quality) => setModelDialog({ ...modelDialog, quality })} customPlaceholder="自定义质量值" normalize={normalizeLowerEnum} />
-              <ChecklistField label="尺寸模式" values={modelDialog.sizeModes} options={sizeModeOptions} onChange={(sizeModes) => setModelDialog(toggleSizeModes(modelDialog, sizeModes))} />
-              {modelDialog.sizeModes.includes('ratio') ? (
-                <>
-                  <MultiSelectField label="支持比例" values={modelDialog.supportedRatios} options={defaultRatios} onChange={(supportedRatios) => setModelDialog({ ...modelDialog, supportedRatios })} customPlaceholder="自定义比例，如 3:2" normalize={normalizeRatio} error={modelValidation.supportedRatios} />
-                  <SwitchField label="允许用户自定义比例" checked={modelDialog.supportsCustomRatio} onChange={(supportsCustomRatio) => setModelDialog({ ...modelDialog, supportsCustomRatio })} />
-                </>
-              ) : null}
-              {modelDialog.sizeModes.includes('pixel') ? (
-                <>
-                  <MultiSelectField label="支持像素尺寸" values={modelDialog.supportedPixelSizes} options={defaultPixelSizes} onChange={(supportedPixelSizes) => setModelDialog({ ...modelDialog, supportedPixelSizes })} customPlaceholder="自定义像素，如 2048x2048" normalize={normalizePixelSize} error={modelValidation.supportedPixelSizes} />
-                  <SwitchField label="允许用户自定义尺寸" checked={modelDialog.supportsCustomSize} onChange={(supportsCustomSize) => setModelDialog({ ...modelDialog, supportsCustomSize })} hint="启用后，用户输入的宽度和高度必须满足下方范围。" />
-                  <div className="a-form__pair">
-                    <LedgerField label="最小宽度" error={modelValidation.minWidth}><input className="a-input" type="number" min="16" max="3840" step="16" value={modelDialog.minWidth} onChange={(event) => setModelDialog({ ...modelDialog, minWidth: event.target.value })} /></LedgerField>
-                    <LedgerField label="最大宽度" error={modelValidation.maxWidth}><input className="a-input" type="number" min="16" max="3840" step="16" value={modelDialog.maxWidth} onChange={(event) => setModelDialog({ ...modelDialog, maxWidth: event.target.value })} /></LedgerField>
-                  </div>
-                  <div className="a-form__pair">
-                    <LedgerField label="最小高度" error={modelValidation.minHeight}><input className="a-input" type="number" min="16" max="3840" step="16" value={modelDialog.minHeight} onChange={(event) => setModelDialog({ ...modelDialog, minHeight: event.target.value })} /></LedgerField>
-                    <LedgerField label="最大高度" error={modelValidation.maxHeight}><input className="a-input" type="number" min="16" max="3840" step="16" value={modelDialog.maxHeight} onChange={(event) => setModelDialog({ ...modelDialog, maxHeight: event.target.value })} /></LedgerField>
-                  </div>
-                </>
-              ) : null}
-            </FormSection>
-
-            <FormSection index={3} title="模型能力 · 输出与审核">
-              <MultiSelectField label="输出格式" values={modelDialog.outputFormat} options={outputFormatOptions} onChange={(outputFormat) => setModelDialog({ ...modelDialog, outputFormat })} customPlaceholder="自定义格式" normalize={normalizeLowerEnum} />
-              <MultiSelectField label="支持背景" values={modelDialog.supportedBackgrounds} options={backgroundOptions} onChange={(supportedBackgrounds) => setModelDialog({ ...modelDialog, supportedBackgrounds })} customPlaceholder="自定义背景值" normalize={normalizeLowerEnum} />
-              <SwitchField label="支持输出压缩质量" checked={modelDialog.supportsOutputCompression} onChange={(supportsOutputCompression) => setModelDialog({ ...modelDialog, supportsOutputCompression })} hint="仅在 JPEG / WebP 输出格式下开放 1–100 压缩质量。" />
-              <MultiSelectField label="审核等级" values={modelDialog.moderation} options={moderationOptions} onChange={(moderation) => setModelDialog({ ...modelDialog, moderation })} customPlaceholder="自定义审核等级" normalize={normalizeLowerEnum} />
-              <div className="a-form__pair">
-                <LedgerField label="最大出图数" error={modelValidation.maxImageCount}><input className="a-input" type="number" min="1" max="10" value={modelDialog.maxImageCount} onChange={(event) => setModelDialog({ ...modelDialog, maxImageCount: event.target.value })} /></LedgerField>
-                <LedgerField label="最大参考图" error={modelValidation.maxReferenceImageCount}><input className="a-input" type="number" min="0" max="64" value={modelDialog.maxReferenceImageCount} onChange={(event) => setModelDialog({ ...modelDialog, maxReferenceImageCount: event.target.value })} /></LedgerField>
-              </div>
-            </FormSection>
-
-            <ImageConfigurationFields extra={modelDialog.extra} inherited={modelDialog.account.extra} adapter={modelDialog.account.adapter_type} profile={effectiveNativeProfile(modelDialog.extra, modelDialog.account.extra, modelDialog.modelCode)} onChange={(extra) => setModelDialog({ ...modelDialog, extra })} />
-            {['qwen_image', 'seedream_image'].includes(modelDialog.account.adapter_type) ? <FormSection index={4} title="厂商原生成本" description="此处仅维护厂商人民币成本；启用需要完整成本。统一销售价格在路由模型配置，成本不能代替售价。">
+            {nativeAdapterTypes.includes(modelDialog.account.adapter_type) ? <FormSection index={2} title="厂商原生成本（用于路由毛利率实时核算）" description="选择上方精确型号预设后自动填齐参考人民币成本；销售积分价统一在路由模型页配置。">
               {(['pricing'] as const).map((field) => {
                 const local = configValue(modelDialog.extra, ['native_image', field])
                 const inherited = configValue(modelDialog.account.extra, ['native_image', field])
                 const profile = effectiveNativeProfile(modelDialog.extra, modelDialog.account.extra, modelDialog.modelCode)
                 return <div key={field}>
-                  <p className="a-hint">{local === undefined ? '继承账号价格；编辑任一价格字段将创建本模型覆盖。' : local === null ? '当前为显式 null；编辑后建立价格覆盖。' : '本模型价格覆盖。'}</p>
                   <NativeImagePricingFields label="厂商原生成本" value={(local === undefined ? inherited : local) as NativeImagePricing | undefined} model={profile?.model ?? ''} profile={profile} enabled={modelDialog.enabled} onChange={(value) => setModelDialog({ ...modelDialog, extra: patchConfig(modelDialog.extra, ['native_image', field], value) })} />
                   {local !== undefined ? <button type="button" className="a-btn a-btn--sm" onClick={() => { if (window.confirm('移除本模型价格覆盖并继承账号价格？')) setModelDialog({ ...modelDialog, extra: patchConfig(modelDialog.extra, ['native_image', field], undefined) }) }}>恢复价格继承</button> : null}
                 </div>
               })}
-              <a className="a-btn a-btn--sm" href="#/routing?media=image">前往路由配置统一图片售价</a>
               {modelValidation.native ? <p className="a-field__error" role="alert">{modelValidation.native}</p> : null}
-            </FormSection> : <FormSection index={4} title="成本">
+            </FormSection> : <FormSection index={2} title="上游单图成本（用于路由毛利率实时核算）" description="选择官方型号预设后自动填入参考成本，也可按实际采购折扣微调。">
               <div className="a-form__pair">
-                <LedgerField label="单图成本" error={modelValidation.costPerImage}><input className="a-input" inputMode="decimal" value={modelDialog.costPerImage} onChange={(event) => setModelDialog({ ...modelDialog, costPerImage: event.target.value })} /></LedgerField>
-                <LedgerField label="币种" error={modelValidation.currency}><input className="a-input" value={modelDialog.currency} onChange={(event) => setModelDialog({ ...modelDialog, currency: event.target.value })} placeholder="CNY" /></LedgerField>
+                <LedgerField label="单图成本" hint="上游接口每生成 1 张图片的采购成本单价；若为美元计价，路由成本计算器将自动按系统设置的美元汇率折算为人民币。" error={modelValidation.costPerImage}><AdminNumberInput mode="decimal" value={modelDialog.costPerImage} onValueChange={(costPerImage) => setModelDialog({ ...modelDialog, costPerImage })} /></LedgerField>
+                <LedgerField label="币种" hint="与上游账单一致的结算币种（CNY 人民币或 USD 美元）。" error={modelValidation.currency}>
+                  <AdminSelect
+                    ariaLabel="成本币种"
+                    value={modelDialog.currency}
+                    options={[
+                      { value: 'CNY', label: 'CNY（人民币 ¥）' },
+                      { value: 'USD', label: 'USD（美元 $）' },
+                    ]}
+                    onValueChange={(currency) => setModelDialog({ ...modelDialog, currency })}
+                  />
+                </LedgerField>
               </div>
             </FormSection>}
+
+            <FormSection index={3} title="模型能力规格与协议微调（可选）" description="已按所属平台与具体型号自动过滤不支持的参数，常规接入保持预设即可。">
+              <AdminCollapsibleSection
+                title="展开微调分辨率、画幅比例、输出格式与配额上限"
+                summary={`分辨率 ${modelDialog.base_resolution.join('/') || '未设'} · 尺寸 ${(activeImageRules?.lockSingleSizeMode ? activeImageRules.allowedSizeModes : modelDialog.sizeModes).map(sizeModeLabel).join('/')} · 格式 ${modelDialog.outputFormat.join('/')}${activeImageRules?.supportsReferenceImages ? ` · 参考图 ≤ ${modelDialog.maxReferenceImageCount} 张` : ''}`}
+                defaultOpen={Boolean(modelValidation.base_resolution || modelValidation.supportedRatios || modelValidation.supportedPixelSizes || modelValidation.minWidth || modelValidation.maxWidth || modelValidation.minHeight || modelValidation.maxHeight || modelValidation.maxImageCount || modelValidation.maxReferenceImageCount)}
+              >
+                <MultiSelectField label="基础分辨率" values={modelDialog.base_resolution} options={baseResolutionOptions} onChange={(base_resolution) => setModelDialog({ ...modelDialog, base_resolution })} customPlaceholder="自定义分辨率，如 8K" hint="模型支持的清晰度档位（1K / 2K / 4K），用于匹配路由模型的阶梯积分定价与尺寸换算。" error={modelValidation.base_resolution} />
+                {activeImageRules?.supportsQualityParam ? (
+                  <MultiSelectField
+                    label="质量参数"
+                    hint="上游接口原生支持的画质档位（如 GPT Image 的 auto/low/medium/high 或 DALL·E 3 的 standard/hd）。"
+                    values={modelDialog.quality}
+                    options={activeImageRules.qualityOptions}
+                    onChange={(quality) => setModelDialog({ ...modelDialog, quality })}
+                    customPlaceholder="自定义质量值"
+                    normalize={normalizeLowerEnum}
+                  />
+                ) : null}
+                {!activeImageRules?.lockSingleSizeMode ? (
+                  <ChecklistField
+                    label="尺寸模式"
+                    hint="控制用户端通过「自动尺寸」「画幅比例」还是「精确像素宽高」指定画面尺寸。"
+                    values={modelDialog.sizeModes}
+                    options={sizeModeOptions.filter((opt) => (activeImageRules?.allowedSizeModes ?? ['auto', 'ratio', 'pixel']).includes(opt.value as 'auto' | 'ratio' | 'pixel'))}
+                    onChange={(sizeModes) => setModelDialog(toggleSizeModes(modelDialog, sizeModes))}
+                  />
+                ) : null}
+                {(activeImageRules?.lockSingleSizeMode ? activeImageRules.allowedSizeModes : modelDialog.sizeModes).includes('ratio') ? (
+                  <>
+                    <MultiSelectField
+                      label="支持比例"
+                      hint="用户端可选的画面宽高比（如 1:1、16:9、9:16；Banana 3.1 Flash 额外支持 1:4 / 4:1 / 1:8 / 8:1 扩展条幅）。"
+                      values={modelDialog.supportedRatios}
+                      options={activeImageRules?.ratioOptions ?? defaultRatios}
+                      onChange={(supportedRatios) => setModelDialog({ ...modelDialog, supportedRatios })}
+                      customPlaceholder="自定义比例，如 3:2"
+                      normalize={normalizeRatio}
+                      error={modelValidation.supportedRatios}
+                    />
+                    {activeImageRules?.supportsCustomRatioToggle ? (
+                      <SwitchField label="允许用户自定义比例" checked={modelDialog.supportsCustomRatio} onChange={(supportsCustomRatio) => setModelDialog({ ...modelDialog, supportsCustomRatio })} hint="开启后允许用户在预设比例芯片之外输入自定义宽高比。" />
+                    ) : null}
+                  </>
+                ) : null}
+                {(activeImageRules?.lockSingleSizeMode ? activeImageRules.allowedSizeModes : modelDialog.sizeModes).includes('pixel') && activeImageRules?.supportsPixelBounds ? (
+                  <>
+                    <MultiSelectField
+                      label="支持像素尺寸"
+                      hint="按像素模式下用户端可直接选择的标准宽高分辨率（如 1024x1024、1536x1024、2048x2048）。"
+                      values={modelDialog.supportedPixelSizes}
+                      options={defaultPixelSizes}
+                      onChange={(supportedPixelSizes) => setModelDialog({ ...modelDialog, supportedPixelSizes })}
+                      customPlaceholder="自定义像素，如 2048x2048"
+                      normalize={normalizePixelSize}
+                      error={modelValidation.supportedPixelSizes}
+                    />
+                    {activeImageRules.supportsCustomSizeToggle ? (
+                      <>
+                        <SwitchField label="允许用户自定义尺寸" checked={modelDialog.supportsCustomSize} onChange={(supportsCustomSize) => setModelDialog({ ...modelDialog, supportsCustomSize })} hint="启用后，用户可自由输入满足下方像素边界的宽高数值（仅支持任意分辨率的模型如 Qwen / Seedream 建议开启）。" />
+                        {modelDialog.supportsCustomSize ? (
+                          <>
+                            <div className="a-form__pair">
+                              <LedgerField label="最小宽度" hint="自定义像素宽度的最小允许值（px）。" error={modelValidation.minWidth}><AdminNumberInput mode="integer" suffix="px" value={modelDialog.minWidth} onValueChange={(minWidth) => setModelDialog({ ...modelDialog, minWidth })} /></LedgerField>
+                              <LedgerField label="最大宽度" hint="自定义像素宽度的最大允许值（px，不超过 3840）。" error={modelValidation.maxWidth}><AdminNumberInput mode="integer" suffix="px" value={modelDialog.maxWidth} onValueChange={(maxWidth) => setModelDialog({ ...modelDialog, maxWidth })} /></LedgerField>
+                            </div>
+                            <div className="a-form__pair">
+                              <LedgerField label="最小高度" hint="自定义像素高度的最小允许值（px）。" error={modelValidation.minHeight}><AdminNumberInput mode="integer" suffix="px" value={modelDialog.minHeight} onValueChange={(minHeight) => setModelDialog({ ...modelDialog, minHeight })} /></LedgerField>
+                              <LedgerField label="最大高度" hint="自定义像素高度的最大允许值（px，不超过 3840）。" error={modelValidation.maxHeight}><AdminNumberInput mode="integer" suffix="px" value={modelDialog.maxHeight} onValueChange={(maxHeight) => setModelDialog({ ...modelDialog, maxHeight })} /></LedgerField>
+                            </div>
+                          </>
+                        ) : null}
+                      </>
+                    ) : null}
+                  </>
+                ) : null}
+                {activeImageRules && activeImageRules.outputFormatOptions.length > 1 ? (
+                  <MultiSelectField
+                    label="输出格式"
+                    hint="上游模型原生支持返回的图片编码格式（透明背景仅在 PNG / WebP 下生效）。"
+                    values={modelDialog.outputFormat}
+                    options={activeImageRules.outputFormatOptions}
+                    onChange={(outputFormat) => setModelDialog({ ...modelDialog, outputFormat })}
+                    customPlaceholder="自定义格式"
+                    normalize={normalizeLowerEnum}
+                  />
+                ) : null}
+                {activeImageRules?.supportsBackgroundParam ? (
+                  <MultiSelectField label="支持背景" values={modelDialog.supportedBackgrounds} options={backgroundOptions} onChange={(supportedBackgrounds) => setModelDialog({ ...modelDialog, supportedBackgrounds })} customPlaceholder="自定义背景值" normalize={normalizeLowerEnum} hint="仅 OpenAI GPT Image 原生支持 transparent 透明图层背景。" />
+                ) : null}
+                {activeImageRules?.supportsCompressionToggle ? (
+                  <SwitchField label="支持输出压缩质量" checked={modelDialog.supportsOutputCompression} onChange={(supportsOutputCompression) => setModelDialog({ ...modelDialog, supportsOutputCompression })} hint="开启后在 JPEG / WebP 输出格式下开放 1–100 图像有损压缩比调节。" />
+                ) : null}
+                {activeImageRules?.supportsModerationParam ? (
+                  <MultiSelectField label="审核等级" values={modelDialog.moderation} options={moderationOptions} onChange={(moderation) => setModelDialog({ ...modelDialog, moderation })} customPlaceholder="自定义审核等级" normalize={normalizeLowerEnum} hint="OpenAI 官方审核策略（auto / low）；若所接入的第三方兼容中转网关不支持 moderation 字段，请清空此项即可避免报错。" />
+                ) : null}
+                {activeImageRules?.supportsBatchOutput || activeImageRules?.supportsReferenceImages ? (
+                  <div className="a-form__pair">
+                    {activeImageRules.supportsBatchOutput ? (
+                      <LedgerField
+                        label="单次请求最大出图数（n）"
+                        hint={`上游单次 API 请求原生允许并发生成的图片张数（当前型号上限 ${activeImageRules.maxNativeOutputCount} 张）；用户请求超出时由平台自动拆批执行。`}
+                        error={modelValidation.maxImageCount}
+                      >
+                        <input className="a-input a-num" type="text" inputMode="numeric" min="1" max="10" value={modelDialog.maxImageCount} onChange={(event) => setModelDialog({ ...modelDialog, maxImageCount: sanitizeNumericInput(event.target.value, 'integer') })} />
+                      </LedgerField>
+                    ) : null}
+                    {activeImageRules.supportsReferenceImages ? (
+                      <LedgerField
+                        label="最大参考图张数"
+                        hint={`图像编辑或垫图生图时单次最多可上传的参考图数量（当前型号建议上限 ${activeImageRules.maxReferenceImagesCap} 张）。`}
+                        error={modelValidation.maxReferenceImageCount}
+                      >
+                        <AdminNumberInput mode="integer" value={modelDialog.maxReferenceImageCount} onValueChange={(maxReferenceImageCount) => setModelDialog({ ...modelDialog, maxReferenceImageCount })} />
+                      </LedgerField>
+                    ) : null}
+                  </div>
+                ) : null}
+                <ImageConfigurationFields compact scope="model" extra={modelDialog.extra} inherited={modelDialog.account.extra} adapter={modelDialog.account.adapter_type} profile={effectiveNativeProfile(modelDialog.extra, modelDialog.account.extra, modelDialog.modelCode)} onChange={(extra) => setModelDialog({ ...modelDialog, extra })} />
+              </AdminCollapsibleSection>
+            </FormSection>
           </form>
         </Drawer>
       ) : null}
@@ -567,18 +833,22 @@ function ImageProviderModelsPanel({ accessToken, onFeedback, counts, onAccountsC
           <form className="a-form" onSubmit={(event) => event.preventDefault()}>
             <FormSection title="测试参数" description="测试不会创建用户任务，也不会扣减积分。">
               <LedgerField label="测试模型"><select className="a-select" value={testDialog.modelId} onChange={(event) => { const selected = (modelsByAccount[String(testDialog.account.id)] ?? []).find((model) => String(model.id) === event.target.value); if (selected) setTestDialog(rebuildTestImageDialog(testDialog, selected)) }}>{(modelsByAccount[String(testDialog.account.id)] ?? []).filter((model) => model.enabled).map((model) => <option key={String(model.id)} value={String(model.id)}>{model.display_name || model.model_code}</option>)}</select></LedgerField>
-              <LedgerField label="来源模式"><select className="a-select" value={testDialog.sourceMode} onChange={(event) => setTestDialog({ ...testDialog, sourceMode: event.target.value, result: undefined, error: undefined })}><option value="images">Images API</option><option value="codex_responses">Codex Responses</option></select></LedgerField>
+              {!nativeAdapterTypes.includes(testDialog.account.adapter_type) ? <LedgerField label="来源模式"><select className="a-select" value={testDialog.sourceMode} onChange={(event) => setTestDialog({ ...testDialog, sourceMode: event.target.value, result: undefined, error: undefined })}><option value="images">Images API</option><option value="codex_responses">Codex Responses</option></select></LedgerField> : null}
               <LedgerField label="尺寸模式"><select className="a-select" value={testDialog.sizeMode} onChange={(event) => setTestDialog({ ...testDialog, sizeMode: event.target.value, result: undefined, error: undefined })}>{selectedTestSizeModes.map((option) => <option key={option} value={option}>{sizeModeLabel(option)}</option>)}</select></LedgerField>
-              {testDialog.sizeMode === 'ratio' ? <div className="a-form__pair"><LedgerField label="比例">{selectedTestModel?.supports_custom_ratio ? <input className="a-input" list="test-model-ratios" value={testDialog.aspectRatio} onChange={(event) => setTestDialog({ ...testDialog, aspectRatio: event.target.value, result: undefined, error: undefined })} /> : <select className="a-select" value={testDialog.aspectRatio} onChange={(event) => setTestDialog({ ...testDialog, aspectRatio: event.target.value, result: undefined, error: undefined })}>{(selectedTestModel?.supported_ratios ?? []).map((option) => <option key={option} value={option}>{option}</option>)}</select>}<datalist id="test-model-ratios">{(selectedTestModel?.supported_ratios ?? []).map((option) => <option key={option} value={option} />)}</datalist></LedgerField><LedgerField label="基础分辨率"><select className="a-select" value={testDialog.baseResolution} onChange={(event) => setTestDialog({ ...testDialog, baseResolution: event.target.value, result: undefined, error: undefined })}>{normalizeBaseResolution(selectedTestModel?.base_resolution ?? []).map((option) => <option key={option} value={option}>{option}</option>)}</select></LedgerField></div> : testDialog.sizeMode === 'pixel' ? <LedgerField label="像素尺寸">{selectedTestModel?.supports_custom_size ? <><input className="a-input" list="test-model-pixel-sizes" value={testDialog.requestedSize} onChange={(event) => setTestDialog({ ...testDialog, requestedSize: event.target.value, result: undefined, error: undefined })} /><datalist id="test-model-pixel-sizes">{(selectedTestModel?.supported_pixel_sizes ?? []).map((option) => <option key={option} value={option} />)}</datalist></> : <select className="a-select" value={testDialog.requestedSize} onChange={(event) => setTestDialog({ ...testDialog, requestedSize: event.target.value, result: undefined, error: undefined })}>{(selectedTestModel?.supported_pixel_sizes ?? []).map((option) => <option key={option} value={option}>{option}</option>)}</select>}</LedgerField> : null}
+              {testDialog.sizeMode === 'ratio' ? <div className="a-form__pair"><LedgerField label="比例">{selectedTestModel?.supports_custom_ratio ? <><input className="a-input" list="test-model-ratios" value={testDialog.aspectRatio} onChange={(event) => setTestDialog({ ...testDialog, aspectRatio: event.target.value, result: undefined, error: undefined })} /><datalist id="test-model-ratios">{(effectiveNativeProfile(selectedTestModel?.extra, testDialog.account.extra, selectedTestModel?.model_code ?? '')?.aspect_ratios ?? selectedTestModel?.supported_ratios ?? []).map((option) => <option key={option} value={option} />)}</datalist></> : <AdminSelect ariaLabel="测试比例" value={testDialog.aspectRatio} options={(effectiveNativeProfile(selectedTestModel?.extra, testDialog.account.extra, selectedTestModel?.model_code ?? '')?.aspect_ratios ?? selectedTestModel?.supported_ratios ?? []).map((option) => ({ value: option, label: option }))} onValueChange={(next) => setTestDialog({ ...testDialog, aspectRatio: next, result: undefined, error: undefined })} />}</LedgerField><LedgerField label="基础分辨率"><select className="a-select" value={testDialog.baseResolution} onChange={(event) => setTestDialog({ ...testDialog, baseResolution: event.target.value, result: undefined, error: undefined })}>{normalizeBaseResolution(effectiveNativeProfile(selectedTestModel?.extra, testDialog.account.extra, selectedTestModel?.model_code ?? '')?.aspect_ratios?.length ? effectiveNativeProfile(selectedTestModel?.extra, testDialog.account.extra, selectedTestModel?.model_code ?? '')?.size_modes : selectedTestModel?.base_resolution ?? []).map((option) => <option key={option} value={option}>{option}</option>)}</select></LedgerField></div> : testDialog.sizeMode === 'pixel' ? <LedgerField label="像素尺寸">{selectedTestModel?.supports_custom_size ? <><input className="a-input" list="test-model-pixel-sizes" value={testDialog.requestedSize} onChange={(event) => setTestDialog({ ...testDialog, requestedSize: event.target.value, result: undefined, error: undefined })} /><datalist id="test-model-pixel-sizes">{(selectedTestModel?.supported_pixel_sizes ?? []).map((option) => <option key={option} value={option} />)}</datalist></> : <AdminSelect ariaLabel="测试像素尺寸" value={testDialog.requestedSize} options={(selectedTestModel?.supported_pixel_sizes ?? []).map((option) => ({ value: option, label: option }))} onValueChange={(next) => setTestDialog({ ...testDialog, requestedSize: next, result: undefined, error: undefined })} />}</LedgerField> : null}
               <div className="a-form__pair">
-                <LedgerField label="质量参数"><select className="a-select" value={testDialog.quality} onChange={(event) => setTestDialog({ ...testDialog, quality: event.target.value, result: undefined, error: undefined })}>{selectedTestQualities.map((option) => <option key={option} value={option}>{option}</option>)}</select></LedgerField>
+                {testImageRules?.supportsQualityParam ? <LedgerField label="质量参数"><select className="a-select" value={testDialog.quality} onChange={(event) => setTestDialog({ ...testDialog, quality: event.target.value, result: undefined, error: undefined })}>{selectedTestQualities.map((option) => <option key={option} value={option}>{option}</option>)}</select></LedgerField> : null}
                 <LedgerField label="输出格式"><select className="a-select" value={testDialog.outputFormat} onChange={(event) => setTestDialog({ ...testDialog, outputFormat: event.target.value, result: undefined, error: undefined })}>{selectedTestFormats.map((option) => <option key={option} value={option}>{option}</option>)}</select></LedgerField>
               </div>
-              <div className="a-form__pair">
-                <LedgerField label="背景"><select className="a-select" value={testDialog.background} onChange={(event) => setTestDialog(changeTestImageBackground(testDialog, event.target.value, selectedTestFormats))}><option value="">不传</option>{selectedTestBackgrounds.map((option) => <option key={option} value={option}>{option}</option>)}</select></LedgerField>
-                {selectedTestModel?.supports_output_compression && (testDialog.outputFormat === 'jpeg' || testDialog.outputFormat === 'webp') ? <LedgerField label="压缩质量"><input className="a-input" type="number" min="1" max="100" value={testDialog.outputCompression} onChange={(event) => setTestDialog({ ...testDialog, outputCompression: event.target.value, result: undefined, error: undefined })} /></LedgerField> : null}
-              </div>
-              <LedgerField label="审核等级"><select className="a-select" value={testDialog.moderation} onChange={(event) => setTestDialog({ ...testDialog, moderation: event.target.value, result: undefined, error: undefined })}>{selectedTestModeration.map((option) => <option key={option} value={option}>{option}</option>)}</select></LedgerField>
+              {testImageRules?.supportsBackgroundParam || (selectedTestModel?.supports_output_compression && (testDialog.outputFormat === 'jpeg' || testDialog.outputFormat === 'webp')) ? (
+                <div className="a-form__pair">
+                  {testImageRules?.supportsBackgroundParam ? <LedgerField label="背景"><select className="a-select" value={testDialog.background} onChange={(event) => setTestDialog(changeTestImageBackground(testDialog, event.target.value, selectedTestFormats))}><option value="">不传</option>{selectedTestBackgrounds.map((option) => <option key={option} value={option}>{option}</option>)}</select></LedgerField> : null}
+                  {selectedTestModel?.supports_output_compression && (testDialog.outputFormat === 'jpeg' || testDialog.outputFormat === 'webp') ? <LedgerField label="压缩质量"><input className="a-input" type="number" min="1" max="100" value={testDialog.outputCompression} onChange={(event) => setTestDialog({ ...testDialog, outputCompression: event.target.value, result: undefined, error: undefined })} /></LedgerField> : null}
+                </div>
+              ) : null}
+              {testImageRules?.supportsModerationParam && selectedTestModel?.moderation?.length ? (
+                <LedgerField label="审核等级"><select className="a-select" value={testDialog.moderation} onChange={(event) => setTestDialog({ ...testDialog, moderation: event.target.value, result: undefined, error: undefined })}>{selectedTestModeration.map((option) => <option key={option} value={option}>{option}</option>)}</select></LedgerField>
+              ) : null}
               <LedgerField label="提示词"><textarea className="a-textarea" value={testDialog.prompt} onChange={(event) => setTestDialog({ ...testDialog, prompt: event.target.value, result: undefined, error: undefined })} rows={4} /></LedgerField>
             </FormSection>
             {testing ? (
@@ -644,15 +914,18 @@ function accountColumns({ modelsByAccount, onEdit, onConfigureModels, onTest, on
   onTest: (account: ModelAccount) => void
   onDelete: (account: ModelAccount) => void
 }): ColumnDef<ModelAccount>[] {
+  void providerAuthLabel
   return [
     {
       key: 'account',
-      title: '账号',
-      width: 'minmax(220px,2fr)',
+      title: '账号名称',
+      width: 'minmax(200px,1.8fr)',
       render: (account) => (
         <span className="cfg-account-cell">
           <span className="cfg-account-cell__logo">{account.name.slice(0, 1).toUpperCase()}</span>
-          <span className="a-cell-stack"><strong>{account.name}</strong><span>{providerAdapterLabel(account.adapter_type)} · {accountsSecondaryLabel(account)}</span></span>
+          <span className="a-cell-stack">
+            <strong>{account.name}</strong>
+          </span>
         </span>
       ),
     },
@@ -660,12 +933,12 @@ function accountColumns({ modelsByAccount, onEdit, onConfigureModels, onTest, on
       key: 'adapter',
       title: '接入方式',
       width: 'minmax(140px,1fr)',
-      render: (account) => <span className="a-cell-stack"><strong>{providerAdapterLabel(account.adapter_type)}</strong><span>{providerAuthLabel(account.auth_type)}</span></span>,
+      render: (account) => <Badge tone="primary">{providerAdapterLabel(account.adapter_type)}</Badge>,
     },
     {
       key: 'baseUrl',
       title: 'Base URL',
-      width: 'minmax(220px,2fr)',
+      width: 'minmax(210px,1.9fr)',
       kind: 'code',
       render: (account) => <code className="a-mono text-[11.5px]" title={account.base_url}>{account.base_url}</code>,
     },
@@ -677,24 +950,16 @@ function accountColumns({ modelsByAccount, onEdit, onConfigureModels, onTest, on
     },
     {
       key: 'models',
-      title: '真实模型',
+      title: '已配模型',
       width: 'minmax(90px,.7fr)',
       align: 'right',
       kind: 'number',
-      render: (account) => <span className="a-num">{modelsByAccount[String(account.id)]?.length ?? 0}</span>,
-    },
-    {
-      key: 'concurrency',
-      title: '并发 / 超时',
-      width: 'minmax(110px,.8fr)',
-      align: 'right',
-      kind: 'number',
-      render: (account) => <span className="a-num">{account.concurrency_limit} / {Math.round(account.timeout_ms / 1000)}s</span>,
+      render: (account) => <span className="a-num font-semibold">{modelsByAccount[String(account.id)]?.length ?? 0} 个</span>,
     },
     {
       key: 'status',
       title: '状态',
-      width: 'minmax(90px,.7fr)',
+      width: 'minmax(86px,.6fr)',
       render: (account) => <Badge tone={modelAccountStatusTone(account.status)}>{modelAccountStatusLabel(account.status)}</Badge>,
     },
     {
@@ -731,14 +996,68 @@ function editAccountDraft(row: ModelAccount): AccountDraft {
 }
 
 function newModelDraft(account: ModelAccount): ModelDraft {
-  return { account, modelCode: '', displayName: '', taskTypes: ['text_to_image'], base_resolution: ['1K', '2K'], quality: ['auto'], maxReferenceImageCount: '5', maxImageCount: '1', sizeModes: ['ratio'], supportedRatios: defaultRatios, supportsCustomRatio: false, supportedPixelSizes: defaultPixelSizes, supportsCustomSize: false, minWidth: '512', maxWidth: '3840', minHeight: '512', maxHeight: '3840', supportedBackgrounds: ['auto'], outputFormat: ['png'], supportsOutputCompression: false, moderation: ['auto'], costPerImage: '0.00000', currency: 'USD', enabled: false }
+  const profile = getImageAdapterProfile(account.adapter_type)
+  const initialSizeModes = profile.allowedSizeModes.includes('ratio') ? ['ratio'] : [profile.allowedSizeModes[0] ?? 'pixel']
+  return {
+    account,
+    modelCode: '',
+    displayName: '',
+    taskTypes: ['text_to_image'],
+    base_resolution: ['1K', '2K'],
+    quality: ['auto'],
+    maxReferenceImageCount: '5',
+    maxImageCount: '1',
+    sizeModes: initialSizeModes,
+    supportedRatios: defaultRatios,
+    supportsCustomRatio: false,
+    supportedPixelSizes: defaultPixelSizes,
+    supportsCustomSize: false,
+    minWidth: '512',
+    maxWidth: '3840',
+    minHeight: '512',
+    maxHeight: '3840',
+    supportedBackgrounds: profile.supportsBackgroundParam ? ['auto'] : [],
+    outputFormat: ['png'],
+    supportsOutputCompression: false,
+    moderation: profile.supportsModerationParam ? ['auto'] : [],
+    costPerImage: '0.00000',
+    currency: nativeAdapterTypes.includes(account.adapter_type) ? 'CNY' : 'USD',
+    enabled: false,
+  }
 }
 
 function editModelDraft(account: ModelAccount, row: ModelAccountModel): ModelDraft {
   return { account, row, extra: row.extra, modelCode: row.model_code, displayName: row.display_name, taskTypes: row.task_types, base_resolution: normalizeBaseResolution(row.base_resolution), quality: normalizeLowerEnums(row.quality ?? ['auto']), maxReferenceImageCount: String(row.max_reference_image_count ?? 5), maxImageCount: String(row.max_image_count ?? 1), sizeModes: row.size_modes?.length ? row.size_modes : ['ratio'], supportedRatios: row.supported_ratios?.length ? row.supported_ratios : defaultRatios, supportsCustomRatio: Boolean(row.supports_custom_ratio), supportedPixelSizes: row.supported_pixel_sizes?.length ? row.supported_pixel_sizes : defaultPixelSizes, supportsCustomSize: Boolean(row.supports_custom_size), minWidth: String(row.min_width ?? 512), maxWidth: String(row.max_width ?? 3840), minHeight: String(row.min_height ?? 512), maxHeight: String(row.max_height ?? 3840), supportedBackgrounds: normalizeLowerEnums(row.supported_backgrounds ?? []), outputFormat: normalizeLowerEnums(row.output_format ?? ['png']), supportsOutputCompression: Boolean(row.supports_output_compression), moderation: normalizeLowerEnums(row.moderation ?? ['auto']), costPerImage: row.cost_per_image, currency: row.currency, enabled: row.enabled }
 }
 
-function modelPayload(draft: ModelDraft) {
+function modelPayload(rawDraft: ModelDraft) {
+  const rules = resolveImageModelCapabilityRules(rawDraft.account.adapter_type, rawDraft.modelCode, rawDraft.taskTypes)
+  const effectiveSizeModes = rules.lockSingleSizeMode
+    ? [...rules.allowedSizeModes]
+    : rawDraft.sizeModes.filter((m) => rules.allowedSizeModes.includes(m as 'auto' | 'ratio' | 'pixel'))
+  const normalizedSizeModes = effectiveSizeModes.length ? effectiveSizeModes : [rules.allowedSizeModes[0] ?? 'auto']
+  const effectiveOutputFormats = rules.outputFormatOptions.length === 1
+    ? [...rules.outputFormatOptions]
+    : rawDraft.outputFormat.length
+      ? rawDraft.outputFormat
+      : [rules.outputFormatOptions[0] ?? 'png']
+  const draft: ModelDraft = {
+    ...rawDraft,
+    sizeModes: normalizedSizeModes,
+    outputFormat: effectiveOutputFormats,
+    quality: rules.supportsQualityParam ? rawDraft.quality : ['auto'],
+    supportsCustomRatio: rules.supportsCustomRatioToggle && normalizedSizeModes.includes('ratio') ? rawDraft.supportsCustomRatio : false,
+    supportedBackgrounds: rules.supportsBackgroundParam ? rawDraft.supportedBackgrounds : [],
+    supportsCustomSize: rules.supportsCustomSizeToggle && normalizedSizeModes.includes('pixel') ? rawDraft.supportsCustomSize : false,
+    supportsOutputCompression: rules.supportsCompressionToggle ? rawDraft.supportsOutputCompression : false,
+    moderation: rules.supportsModerationParam ? rawDraft.moderation : [],
+    maxImageCount: rules.supportsBatchOutput
+      ? String(Math.min(rules.maxNativeOutputCount, Math.max(1, Number(rawDraft.maxImageCount) || 1)))
+      : '1',
+    maxReferenceImageCount: rules.supportsReferenceImages
+      ? String(Math.min(rules.maxReferenceImagesCap, Math.max(0, Number(rawDraft.maxReferenceImageCount) || 0)))
+      : '0',
+  }
   const extra: Record<string, unknown> = { ...draft.extra, media_type: 'image' }
   return {
     extra,
@@ -848,23 +1167,25 @@ function accountDraftDirtyCount(draft: AccountDraft, existing?: ModelAccount): n
 }
 
 function validateModelDraft(draft: ModelDraft): Record<string, string> {
+  const rules = resolveImageModelCapabilityRules(draft.account.adapter_type, draft.modelCode, draft.taskTypes)
+  const effectiveModes = rules.lockSingleSizeMode ? rules.allowedSizeModes : draft.sizeModes
   const errors: Record<string, string> = {}
   if (!draft.modelCode.trim()) errors.modelCode = '请填写模型代码。'
   if (!draft.taskTypes.length) errors.taskTypes = '至少选择一种图片任务类型。'
   if (!draft.base_resolution.length) errors.base_resolution = '至少配置一个基础分辨率。'
-  if (draft.sizeModes.includes('ratio') && !draft.supportedRatios.length) errors.supportedRatios = '按比例模式至少需要一种比例。'
-  if (draft.sizeModes.includes('pixel') && !draft.supportedPixelSizes.length) errors.supportedPixelSizes = '按像素模式至少需要一个像素尺寸。'
-  if (draft.sizeModes.includes('pixel')) {
+  if (effectiveModes.includes('ratio') && !draft.supportedRatios.length) errors.supportedRatios = '按比例模式至少需要一种比例。'
+  if (effectiveModes.includes('pixel') && rules.supportsPixelBounds && !draft.supportedPixelSizes.length) errors.supportedPixelSizes = '按像素模式至少需要一个像素尺寸。'
+  if (effectiveModes.includes('pixel') && rules.supportsCustomSizeToggle && draft.supportsCustomSize) {
     if (Number(draft.minWidth) < 16 || Number(draft.minWidth) > Number(draft.maxWidth)) errors.minWidth = '最小宽度需大于等于 16 且不超过最大宽度。'
     if (Number(draft.maxWidth) > 3840) errors.maxWidth = '最大宽度不能超过 3840。'
     if (Number(draft.minHeight) < 16 || Number(draft.minHeight) > Number(draft.maxHeight)) errors.minHeight = '最小高度需大于等于 16 且不超过最大高度。'
     if (Number(draft.maxHeight) > 3840) errors.maxHeight = '最大高度不能超过 3840。'
   }
-  if (!Number.isInteger(Number(draft.maxImageCount)) || Number(draft.maxImageCount) < 1) errors.maxImageCount = '最大出图数至少为 1。'
-  if (!Number.isInteger(Number(draft.maxReferenceImageCount)) || Number(draft.maxReferenceImageCount) < 0) errors.maxReferenceImageCount = '最大参考图不能为负数。'
-  if (!['qwen_image', 'seedream_image'].includes(draft.account.adapter_type) && (!Number.isFinite(Number(draft.costPerImage)) || Number(draft.costPerImage) < 0)) errors.costPerImage = '单图成本必须是非负数字。'
+  if (rules.supportsBatchOutput && (!Number.isInteger(Number(draft.maxImageCount)) || Number(draft.maxImageCount) < 1)) errors.maxImageCount = '最大出图数至少为 1。'
+  if (rules.supportsReferenceImages && (!Number.isInteger(Number(draft.maxReferenceImageCount)) || Number(draft.maxReferenceImageCount) < 0)) errors.maxReferenceImageCount = '最大参考图不能为负数。'
+  if (!nativeAdapterTypes.includes(draft.account.adapter_type) && (!Number.isFinite(Number(draft.costPerImage)) || Number(draft.costPerImage) < 0)) errors.costPerImage = '单图成本必须是非负数字。'
   if (!draft.currency.trim()) errors.currency = '请填写币种。'
-  if (['qwen_image', 'seedream_image'].includes(draft.account.adapter_type)) {
+  if (nativeAdapterTypes.includes(draft.account.adapter_type)) {
     const nativeErrors = nativeConfigurationErrors(draft.extra, draft.account.extra, draft.modelCode, draft.enabled)
     if (nativeErrors.length) errors.native = nativeErrors.join(' ')
   }

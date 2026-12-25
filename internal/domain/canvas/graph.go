@@ -92,7 +92,11 @@ func ValidateDocument(document DocumentV1, limits Limits) *ValidationError {
 			return graphError("illegal_connection", "", edge.ID, "integrated inputs require filled sources")
 		}
 		if IsIntegrated(target.Type) {
-			key := edge.Target + "/" + string(edge.InputRole) + "/" + strings.TrimSpace(source.AssetID)
+			sourceIdentity := strings.TrimSpace(source.AssetID)
+			if sourceIdentity == "" {
+				sourceIdentity = source.ID + ":" + strings.TrimSpace(edge.SourceHandle)
+			}
+			key := edge.Target + "/" + string(edge.InputRole) + "/" + sourceIdentity
 			if edge.Ordinal < 0 || integratedInputs[key] {
 				return graphError("input_role_conflict", target.ID, edge.ID, "duplicate media input or invalid ordinal")
 			}
@@ -227,8 +231,10 @@ func validLayerGeometry(node Node) (bool, error) {
 
 func minimumNodeSize(nodeType NodeType) Size {
 	switch nodeType {
-	case NodeTypeImageV2, NodeTypeVideoV2:
+	case NodeTypeImageV2, NodeTypeVideoV2, NodeTypeAudioV2:
 		return Size{Width: 1, Height: 1}
+	case NodeTypeScriptV2, NodeTypeClipEditorV2:
+		return Size{Width: 220, Height: 140}
 	case NodeTypeImage, NodeTypeVideo:
 		return Size{Width: 220, Height: 160}
 	case NodeTypeAudio:
@@ -309,7 +315,7 @@ func StableResultNodeID(runID, assetID string) string {
 
 func isNodeType(nodeType NodeType) bool {
 	switch nodeType {
-	case NodeTypeImageV2, NodeTypeVideoV2, NodeTypePrompt, NodeTypeImage, NodeTypeVideo, NodeTypeAudio, NodeTypeImageGeneration, NodeTypeVideoGeneration, NodeTypeNote:
+	case NodeTypeImageV2, NodeTypeVideoV2, NodeTypeAudioV2, NodeTypeScriptV2, NodeTypeClipEditorV2, NodeTypePrompt, NodeTypeImage, NodeTypeVideo, NodeTypeAudio, NodeTypeImageGeneration, NodeTypeVideoGeneration, NodeTypeNote:
 		return true
 	default:
 		return false
@@ -328,8 +334,20 @@ func isLegalConnection(source, target NodeType, role InputRole) bool {
 		return role == InputRoleFirstFrame || role == InputRoleLastFrame || role == InputRoleReferenceImage
 	case (source == NodeTypeVideoV2 || source == NodeTypeVideo) && target == NodeTypeVideoV2:
 		return role == InputRoleReferenceVideo
-	case source == NodeTypeAudio && target == NodeTypeVideoV2:
+	case (source == NodeTypeAudio || source == NodeTypeAudioV2) && target == NodeTypeVideoV2:
 		return role == InputRoleReferenceAudio
+	case source == NodeTypeNote && target == NodeTypeScriptV2:
+		return role == InputRolePrompt || role == InputRoleScriptContext
+	case (source == NodeTypeImageV2 || source == NodeTypeImage || source == NodeTypeVideoV2 || source == NodeTypeAudioV2 || source == NodeTypeAudio) && target == NodeTypeScriptV2:
+		return role == InputRoleReference
+	case source == NodeTypeScriptV2 && target == NodeTypeScriptV2:
+		return role == InputRoleScriptContext || role == InputRoleReference
+	case source == NodeTypeScriptV2 && (target == NodeTypeImageV2 || target == NodeTypeVideoV2):
+		return role == InputRoleScriptContext
+	case (source == NodeTypeVideoV2 || source == NodeTypeVideo || source == NodeTypeImageV2 || source == NodeTypeImage || source == NodeTypeAudioV2 || source == NodeTypeAudio) && target == NodeTypeClipEditorV2:
+		return role == InputRoleClipTrack
+	case source == NodeTypeClipEditorV2 && target == NodeTypeVideoV2:
+		return role == InputRoleResult || role == InputRoleReferenceVideo
 	case source == NodeTypePrompt && (target == NodeTypeImageGeneration || target == NodeTypeVideoGeneration):
 		return role == InputRolePrompt
 	case source == NodeTypeImage && target == NodeTypeImageGeneration:
@@ -352,7 +370,9 @@ func graphError(code, nodeID, edgeID, detail string) *ValidationError {
 }
 
 // IsIntegrated identifies schema-1 media nodes that can also hold an inline generation draft.
-func IsIntegrated(t NodeType) bool { return t == NodeTypeImageV2 || t == NodeTypeVideoV2 }
+func IsIntegrated(t NodeType) bool {
+	return t == NodeTypeImageV2 || t == NodeTypeVideoV2 || t == NodeTypeAudioV2
+}
 
 func IsDeprecated(t NodeType) bool {
 	return t == NodeTypePrompt || t == NodeTypeImage || t == NodeTypeVideo || t == NodeTypeImageGeneration || t == NodeTypeVideoGeneration

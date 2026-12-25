@@ -1,8 +1,11 @@
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react'
+import { Copy } from 'lucide-react'
 import type { PaymentOrder } from '../../../shared/api-types'
 import { adminApi } from '../../../shared/admin-api'
 import { Badge, Drawer, EmptyBlock, ErrorBlock, Field, InlineFeedback, LoadingBlock, MetricStrip, Modal, PageHeader, RefreshIconButton } from '../components'
 import { ColumnDef, DataTable, FilterToolbar, ListPage, Pager } from '../ui/dataTable'
+import { AdminSearchInput } from '../ui/adminPrimitives'
+import { useBootstrapped } from '../ui/reactbits'
 import { cashierAdminDateTime, cashierOrderPaymentLabel, cashierOrderPurchaseTypeLabel } from './cashierPaymentDisplay'
 import { cashierOrderStatusBadge } from './cashierStatusRows'
 import { createLatestListRequestGuard } from './listRefresh'
@@ -148,8 +151,9 @@ export function OrdersPage({ onFeedback }: { onFeedback: (title: string, detail?
     }
   }
 
-  if (loading && !rows.length) return <LoadingBlock label="载入订单列表" />
-  if (error && !rows.length) return <ErrorBlock message={error} onRetry={() => void load(page)} />
+  const bootstrapped = useBootstrapped(loading)
+  if (!bootstrapped && loading) return <LoadingBlock label="载入订单列表" />
+  if (error && !bootstrapped && !rows.length) return <ErrorBlock message={error} onRetry={() => void load(page)} />
 
   const columns: ColumnDef<PaymentOrder>[] = [
     {
@@ -193,7 +197,7 @@ export function OrdersPage({ onFeedback }: { onFeedback: (title: string, detail?
       width: 'minmax(110px,.9fr)',
       align: 'right',
       kind: 'number',
-      render: (order) => <span className="lr-num">¥ {order.amount_cny}</span>,
+      render: (order) => <span className="lr-num">¥ {formatOrderCurrency(order.amount_cny)}</span>,
     },
     {
       key: 'points',
@@ -202,9 +206,9 @@ export function OrdersPage({ onFeedback }: { onFeedback: (title: string, detail?
       align: 'right',
       render: (order) => (
         <span className="lr-cell" style={{ justifyItems: 'end' }}>
-          <strong className="lr-num">{order.points} 积分</strong>
-          <span>基础 {order.points} + 赠送 {order.bonus_points}</span>
-          <span>合计 {order.total_points ?? order.points}</span>
+          <strong className="lr-num">{formatOrderPoints(order.points)} 积分</strong>
+          <span>基础 {formatOrderPoints(order.points)} + 赠送 {formatOrderPoints(order.bonus_points)}</span>
+          <span>合计 {formatOrderPoints(order.total_points ?? order.points)}</span>
         </span>
       ),
     },
@@ -228,7 +232,7 @@ export function OrdersPage({ onFeedback }: { onFeedback: (title: string, detail?
       render: (order) => (
         <div className="a-row-actions">
           <button className="a-row-btn a-row-btn--primary" type="button" onClick={() => void openDetail(order)}>详情</button>
-          <button className="a-icon-btn" type="button" style={{ width: 32, height: 32 }} aria-label="复制订单号" title="复制订单号" onClick={() => void copyOrder(order.order_no)}>⧉</button>
+          <button className="a-icon-btn" type="button" style={{ width: 32, height: 32 }} aria-label="复制订单号" title="复制订单号" onClick={() => void copyOrder(order.order_no)}><Copy size={14} aria-hidden="true" /></button>
         </div>
       ),
     },
@@ -254,16 +258,13 @@ export function OrdersPage({ onFeedback }: { onFeedback: (title: string, detail?
         secondaryActions={<RefreshIconButton label="刷新订单列表" refreshing={loading} onClick={() => void load(page)} />}
       />
       {error ? <InlineFeedback tone="danger" message={`订单列表刷新失败：${error}`} /> : null}
-      {loading && rows.length ? <InlineFeedback tone="neutral" message="正在刷新订单，当前数据会保留到新结果返回。" /> : null}
       <MetricStrip metrics={metrics} />
       <ListPage
-        resultSummary={<><h2>订单列表</h2><p>点击任意行查看支付时间线、积分明细与操作。</p></>}
-        actions={<span className="a-hint">按创建时间倒序</span>}
         filters={(
           <form onSubmit={(event: FormEvent) => { event.preventDefault(); void load(1) }}>
             <FilterToolbar
               fields={[
-                { key: 'query', label: '关键词', primary: true, control: <input className="a-input" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="订单号 / 用户 / 渠道流水号" /> },
+                { key: 'query', label: '关键词', primary: true, control: <AdminSearchInput value={query} onValueChange={setQuery} placeholder="订单号 / 用户 / 渠道流水号" /> },
                 { key: 'status', label: '订单状态', primary: true, control: <select className="a-select" value={status} onChange={(event) => setStatus(event.target.value)}>{quickFilters.map((filter) => <option key={filter.value || 'all'} value={filter.value}>{filter.label}</option>)}</select> },
               ]}
               actions={<button type="submit" className="a-btn a-btn--sm a-btn--primary">查询</button>}
@@ -398,6 +399,23 @@ function PaymentTimeline({ order }: { order: PaymentOrder }) {
 function numeric(value?: string | null) {
   const parsed = Number(value)
   return Number.isFinite(parsed) ? parsed : 0
+}
+
+function formatOrderCurrency(value?: string | null) {
+  const raw = (value ?? '').trim()
+  if (!raw) return '0.00'
+  const parsed = Number(raw)
+  if (!Number.isFinite(parsed)) return raw
+  const trimmed = raw.replace(/(\.\d*?[1-9])0+$/, '$1').replace(/\.0+$/, '')
+  const decimals = trimmed.includes('.') ? trimmed.split('.')[1].length : 0
+  return decimals > 2 ? trimmed : parsed.toFixed(2)
+}
+
+function formatOrderPoints(value?: string | null) {
+  const raw = (value ?? '').trim()
+  if (!raw) return '0'
+  if (!Number.isFinite(Number(raw))) return raw
+  return raw.replace(/(\.\d*?[1-9])0+$/, '$1').replace(/\.0+$/, '')
 }
 
 function avatarText(order: PaymentOrder) {

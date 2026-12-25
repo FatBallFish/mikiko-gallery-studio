@@ -1,6 +1,8 @@
-import React, { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
-import { ChevronDown } from "lucide-react";
+import React, { useEffect, useId, useMemo, useState, type ReactNode } from "react";
+import * as PopoverPrimitive from "@radix-ui/react-popover";
+import { Check, ChevronDown } from "lucide-react";
 import { AdminTabs } from "../components";
+import { AdminCheckboxChip, AdminInfoPopover, AdminSwitch, upgradeNativeSelectElement } from "../ui/adminPrimitives";
 import { cn } from "../../../shared/classnames";
 import {
   adminModelMediaHref,
@@ -87,15 +89,34 @@ export function LedgerField({
 }) {
   const id = useId();
   const describedBy = [hint ? `${id}-hint` : '', error ? `${id}-error` : ''].filter(Boolean).join(' ') || undefined;
-  const control = React.isValidElement<{ id?: string; 'aria-label'?: string; 'aria-describedby'?: string; 'aria-invalid'?: boolean }>(children) && typeof children.type === 'string' && ['input', 'select', 'textarea'].includes(children.type)
-    ? React.cloneElement(children, { id: children.props.id ?? id, 'aria-label': children.props['aria-label'] ?? label, 'aria-describedby': describedBy, 'aria-invalid': Boolean(error) }) : children;
+  const controlId = React.isValidElement<{ id?: string }>(children) && children.props.id ? children.props.id : id;
+  const upgraded = upgradeNativeSelectElement(children, {
+    id: controlId,
+    ariaLabel: label,
+    ariaDescribedBy: describedBy,
+    ariaInvalid: Boolean(error),
+  });
+  const control = upgraded.isSelect
+    ? upgraded.control
+    : React.isValidElement<{ id?: string; 'aria-label'?: string; 'aria-describedby'?: string; 'aria-invalid'?: boolean }>(children) && typeof children.type === 'string' && ['input', 'select', 'textarea'].includes(children.type)
+      ? React.cloneElement(children, { id: controlId, 'aria-label': children.props['aria-label'] ?? label, 'aria-describedby': describedBy, 'aria-invalid': Boolean(error) })
+      : children;
+  const isDirectFormInput = upgraded.isSelect || (React.isValidElement(children) && typeof children.type === 'string' && ['input', 'select', 'textarea'].includes(children.type));
   return (
     <div className="a-field">
-      <span>
-        <span id={`${id}-label`}>
-          {label}
-          {required ? <span className="a-required"> *</span> : null}
-        </span>
+      <span className="a-label">
+        {isDirectFormInput ? (
+          <label htmlFor={controlId} id={`${id}-label`} className="cursor-pointer text-[12.5px] font-semibold text-[var(--a-ink-2)]">
+            {label}
+            {required ? <span className="a-required"> *</span> : null}
+          </label>
+        ) : (
+          <span id={`${id}-label`} className="text-[12.5px] font-semibold text-[var(--a-ink-2)]">
+            {label}
+            {required ? <span className="a-required"> *</span> : null}
+          </span>
+        )}
+        {hint ? <AdminInfoPopover text={hint} /> : null}
       </span>
       {control}
       {hint ? <small id={`${id}-hint`} className="a-hint">{hint}</small> : null}
@@ -157,7 +178,6 @@ export function MultiSelect({
 }) {
   const [open, setOpen] = useState(false);
   const [custom, setCustom] = useState("");
-  const rootRef = useRef<HTMLDivElement | null>(null);
   const entries = useMemo(() => {
     const declared = options.map((option) => ({
       value: optionValue(option),
@@ -181,16 +201,6 @@ export function MultiSelect({
       ),
     [entries],
   );
-
-  useEffect(() => {
-    if (!open) return undefined;
-    const onPointerDown = (event: PointerEvent) => {
-      if (rootRef.current?.contains(event.target as Node)) return;
-      setOpen(false);
-    };
-    document.addEventListener("pointerdown", onPointerDown);
-    return () => document.removeEventListener("pointerdown", onPointerDown);
-  }, [open]);
 
   const addValue = () => {
     const value = normalize(custom);
@@ -217,61 +227,106 @@ export function MultiSelect({
     ? values.map((value) => labels.get(value.toLowerCase()) ?? value).join("、")
     : placeholder;
 
-  return (
-    <div ref={rootRef} className={cn("a-multiselect", open && "is-open")}>
-      <button
-        className="a-multiselect__control"
-        type="button"
-        aria-label={ariaLabel}
-        aria-expanded={open}
-        disabled={disabled}
-        onClick={() => setOpen((current) => !current)}
-      >
-        <span className="a-multiselect__value">{summary}</span>
-        <ChevronDown aria-hidden="true" />
-      </button>
-      <div className="a-multiselect__panel" role="group">
-        <div className="a-multiselect__options">
-          {entries.map((option, index) => (
-            <label key={`${option.value}-${index}`}>
-              <input
-                type="checkbox"
-                checked={values.some(
-                  (value) => value.toLowerCase() === option.value.toLowerCase(),
-                )}
-                disabled={disabled}
-                onChange={(event) => toggle(option.value, event.target.checked)}
-              />
-              <span>{option.label}</span>
-            </label>
-          ))}
-        </div>
-        {allowCustom ? (
-          <div className="a-multiselect__custom">
-            <input
-              className="a-input"
-              value={custom}
-              disabled={disabled}
-              placeholder={customPlaceholder}
-              onChange={(event) => setCustom(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key !== "Enter") return;
-                event.preventDefault();
-                addValue();
-              }}
-            />
+  const panelContent = (
+    <>
+      <div className="a-multiselect__options">
+        {entries.map((option, index) => {
+          const checked = values.some(
+            (value) => value.toLowerCase() === option.value.toLowerCase(),
+          );
+          return (
             <button
-              className="a-btn a-btn--sm"
+              key={`${option.value}-${index}`}
               type="button"
-              disabled={disabled || !custom.trim()}
-              onClick={addValue}
+              role="checkbox"
+              aria-checked={checked}
+              disabled={disabled}
+              onClick={() => toggle(option.value, !checked)}
+              className={cn(
+                "flex min-h-[32px] items-center gap-2 rounded-md border-0 px-2 py-1 text-left text-[12.5px] font-medium transition-colors",
+                checked
+                  ? "bg-[var(--a-accent-soft)] text-[var(--a-accent)]"
+                  : "bg-transparent text-[var(--a-ink-2)] hover:bg-[var(--a-surface-2)] hover:text-[var(--a-ink)]",
+              )}
             >
-              添加
+              <span
+                aria-hidden="true"
+                className={cn(
+                  "grid size-3.5 shrink-0 place-items-center rounded-[4px] border transition-colors",
+                  checked
+                    ? "border-[var(--a-accent)] bg-[var(--a-accent)] text-white"
+                    : "border-[var(--a-line-2)] bg-[var(--a-surface)] text-transparent",
+                )}
+              >
+                <Check className="size-2.5" strokeWidth={2.8} />
+              </span>
+              <span className="min-w-0 flex-1 truncate"><span>{option.label}</span></span>
             </button>
-          </div>
-        ) : null}
+          );
+        })}
       </div>
-    </div>
+      {allowCustom ? (
+        <div className="a-multiselect__custom">
+          <input
+            className="a-input"
+            value={custom}
+            disabled={disabled}
+            placeholder={customPlaceholder}
+            onChange={(event) => setCustom(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key !== "Enter") return;
+              event.preventDefault();
+              addValue();
+            }}
+          />
+          <button
+            className="a-btn a-btn--sm"
+            type="button"
+            disabled={disabled || !custom.trim()}
+            onClick={addValue}
+          >
+            添加
+          </button>
+        </div>
+      ) : null}
+    </>
+  );
+
+  return (
+    <PopoverPrimitive.Root open={open} onOpenChange={setOpen}>
+      <div className={cn("a-multiselect", open && "is-open")}>
+        <PopoverPrimitive.Trigger asChild>
+          <button
+            className="a-multiselect__control"
+            type="button"
+            aria-label={ariaLabel}
+            aria-expanded={open}
+            disabled={disabled}
+          >
+            <span className={cn("a-multiselect__value", !values.length && "text-[var(--a-ink-3)]")}>
+              {summary}
+            </span>
+            <ChevronDown aria-hidden="true" />
+          </button>
+        </PopoverPrimitive.Trigger>
+        {typeof document === "undefined" ? (
+          <div className="a-multiselect__panel" role="group">
+            {panelContent}
+          </div>
+        ) : (
+          <PopoverPrimitive.Portal>
+            <PopoverPrimitive.Content
+              side="bottom"
+              align="start"
+              sideOffset={6}
+              className="a-radix-popover z-[235] grid w-[var(--radix-popover-trigger-width)] min-w-[260px] gap-2 rounded-xl border border-[var(--a-line-2)] bg-[var(--a-surface)] p-2.5 text-[var(--a-ink)] shadow-[var(--a-shadow-lg)] outline-none"
+            >
+              {panelContent}
+            </PopoverPrimitive.Content>
+          </PopoverPrimitive.Portal>
+        )}
+      </div>
+    </PopoverPrimitive.Root>
   );
 }
 
@@ -340,26 +395,23 @@ export function ChecklistField({
 }) {
   return (
     <LedgerField label={label} hint={hint} error={error}>
-      <div className="cfg-checklist">
+      <div className="flex flex-wrap gap-2 rounded-lg border border-[var(--a-line)] bg-[var(--a-surface)] p-2.5">
         {options.map((option) => {
           const value = optionValue(option);
           return (
-            <label key={value} className="a-switch">
-              <input
-                type="checkbox"
-                checked={values.includes(value)}
-                disabled={disabled}
-                onChange={(event) =>
-                  onChange(
-                    event.target.checked
-                      ? [...values, value]
-                      : values.filter((item) => item !== value),
-                  )
-                }
-              />
-              <span className="a-switch__track" />
-              <span>{optionLabel(option)}</span>
-            </label>
+            <AdminCheckboxChip
+              key={value}
+              checked={values.includes(value)}
+              disabled={disabled}
+              label={optionLabel(option)}
+              onCheckedChange={(checked) =>
+                onChange(
+                  checked
+                    ? [...values, value]
+                    : values.filter((item) => item !== value),
+                )
+              }
+            />
           );
         })}
       </div>
@@ -382,17 +434,13 @@ export function SwitchField({
 }) {
   return (
     <div className="a-field">
-      <label className="a-switch">
-        <input
-          type="checkbox"
-          checked={checked}
-          disabled={disabled}
-          onChange={(event) => onChange(event.target.checked)}
-        />
-        <span className="a-switch__track" />
-        <span>{label}</span>
-      </label>
-      {hint ? <small className="a-hint">{hint}</small> : null}
+      <AdminSwitch
+        checked={checked}
+        disabled={disabled}
+        label={label}
+        description={hint}
+        onCheckedChange={onChange}
+      />
     </div>
   );
 }

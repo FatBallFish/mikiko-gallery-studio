@@ -4,7 +4,7 @@ import { useBootstrapGuard } from './bootstrapGuard'
 import { adminApi } from '../../shared/admin-api'
 import { EmptyBlock, ToastRail, useHashRoute, useToasts } from './components'
 import { AdminLayout, normalizeRoute, protectedRoutes, routeHref } from './layout/AdminLayout'
-import { AuditPage, CallRecordsPage, CashierPage, ClusterPage, LoginPage, MediaPolicyPage, MonitoringPage, OrdersPage, OverviewPage, PackagesPage, PricingPage, ProviderModelsPage, RedeemPage, ReviewPage, RoutingPage, SystemSettingsPage, SystemUsersPage, UserGroupsPage, UsersPage, VideoTasksPage } from './pages/index'
+import { AuditPage, CallRecordsPage, CashierPage, ClusterPage, DirectorPresetsPage, LoginPage, MediaPolicyPage, MonitoringPage, OrdersPage, OverviewPage, PackagesPage, PricingPage, ProviderModelsPage, RedeemPage, ReviewPage, RoutingPage, SystemSettingsPage, SystemUsersPage, UserGroupsPage, UsersPage, VideoTasksPage } from './pages/index'
 import { canAccessAdminRoute, firstAccessibleAdminRoute } from './types'
 import type { AdminRouteId, ProtectedAdminRouteId } from './types'
 import { useAdminPageMotion } from './ui/adminMotion'
@@ -225,6 +225,8 @@ function AdminApplication() {
         return <PricingPage onFeedback={feedback} />
       case 'video-tasks':
         return <VideoTasksPage />
+      case 'director-presets':
+        return <DirectorPresetsPage onFeedback={feedback} />
       case 'media-policy':
         // Compatibility route: the editor now lives under System Settings.
         return session ? <SystemSettingsPage session={session} onFeedback={feedback} /> : null
@@ -241,7 +243,7 @@ function AdminApplication() {
       case 'packages':
         return <PackagesPage onFeedback={feedback} />
       case 'cashier-config':
-        return <CashierPage onFeedback={feedback} initialTab="overview" allowedTabs={['overview', 'methods', 'instances']} pageTitle="收银台配置" />
+        return <CashierPage onFeedback={feedback} initialTab="overview" allowedTabs={['overview']} pageTitle="收银台配置" />
       case 'call-records':
         return <CallRecordsPage accessToken={session?.token} />
       case 'access-accounts':

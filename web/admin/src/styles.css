@@ -8,22 +8,121 @@
   --font-admin-mono: var(--admin-font-mono);
 }
 
-html {
-  scroll-behavior: smooth;
-  background: var(--bg);
-}
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    background: var(--bg);
+  }
 
-body {
-  margin: 0;
-  min-height: 100vh;
-  overflow: hidden;
-  background: var(--bg);
-  color: var(--fg);
-  font-family: var(--admin-font-ui);
-  font-size: var(--admin-type-body);
-  line-height: 1.5;
-  -webkit-font-smoothing: antialiased;
-  overflow-wrap: anywhere;
+  body {
+    margin: 0;
+    min-height: 100vh;
+    overflow: hidden;
+    background: var(--bg);
+    color: var(--fg);
+    font-family: var(--admin-font-ui);
+    font-size: var(--admin-type-body);
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    overflow-wrap: anywhere;
+  }
+
+  button,
+  a,
+  input,
+  select,
+  textarea {
+    font: inherit;
+    transition:
+      border-color var(--admin-motion-base) ease,
+      background var(--admin-motion-base) ease,
+      color var(--admin-motion-fast) ease,
+      transform var(--admin-motion-fast) ease,
+      opacity var(--admin-motion-fast) ease;
+  }
+
+  button:focus-visible,
+  a:focus-visible {
+    outline: 2px solid color-mix(in oklch, var(--accent) 72%, white 28%);
+    outline-offset: 2px;
+  }
+
+  input:not([type='checkbox']):not([type='radio']):not([type='range']),
+  select,
+  textarea {
+    width: 100%;
+    min-height: 38px;
+    border: 1px solid var(--a-line-2, var(--border));
+    border-radius: var(--pg-radius-sm);
+    background: var(--a-surface, var(--surface));
+    color: var(--a-ink, var(--fg));
+    padding: 0 0.75rem;
+    font-size: 13.5px;
+    outline: none;
+  }
+
+  input[type='checkbox'],
+  input[type='radio'] {
+    width: 16px;
+    height: 16px;
+    flex-shrink: 0;
+    accent-color: var(--a-accent, var(--accent));
+    cursor: pointer;
+  }
+
+  select:not([multiple]) {
+    -webkit-appearance: none;
+    -moz-appearance: none;
+    appearance: none;
+    padding-right: 32px;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-position: right 10px center;
+    background-size: 14px 14px;
+    background-repeat: no-repeat;
+  }
+
+  input::placeholder,
+  textarea::placeholder {
+    color: color-mix(in oklch, var(--dim) 78%, transparent);
+  }
+
+  input:not([type='checkbox']):not([type='radio']):focus,
+  select:focus,
+  textarea:focus {
+    border-color: var(--a-accent, color-mix(in oklch, var(--accent) 62%, transparent));
+    box-shadow: 0 0 0 3px var(--a-accent-soft, color-mix(in oklch, var(--accent) 18%, transparent));
+  }
+
+  textarea {
+    min-height: 104px;
+    padding: 0.625rem 0.75rem;
+    line-height: 1.6;
+    resize: vertical;
+  }
+
+  label {
+    margin: 0;
+    color: var(--dim);
+    font-size: var(--admin-type-label);
+    font-weight: 600;
+    letter-spacing: 0;
+  }
+
+  p {
+    margin: 0;
+    color: var(--soft);
+  }
+
+  strong {
+    color: var(--fg);
+  }
+
+  code,
+  .num {
+    font-family: var(--admin-font-mono);
+    color: var(--accent);
+    font-size: var(--admin-type-support);
+  }
 }
 
 .admin-card {
@@ -43,79 +142,6 @@ body::before {
     linear-gradient(color-mix(in oklch, var(--border) 48%, transparent) 1px, transparent 1px),
     linear-gradient(90deg, color-mix(in oklch, var(--border) 48%, transparent) 1px, transparent 1px);
   background-size: 64px 64px;
-}
-
-button,
-a,
-input,
-select,
-textarea {
-  font: inherit;
-  transition:
-    border-color var(--admin-motion-base) ease,
-    background var(--admin-motion-base) ease,
-    color var(--admin-motion-fast) ease,
-    transform var(--admin-motion-fast) ease,
-    opacity var(--admin-motion-fast) ease;
-}
-
-button:focus-visible,
-a:focus-visible {
-  outline: 2px solid color-mix(in oklch, var(--accent) 72%, white 28%);
-  outline-offset: 2px;
-}
-
-input,
-select,
-textarea {
-  width: 100%;
-  border: 1px solid var(--border);
-  border-radius: var(--pg-radius-sm);
-  background: var(--surface);
-  color: var(--fg);
-  padding: 0.625rem 0.875rem;
-  outline: none;
-}
-
-input::placeholder,
-textarea::placeholder {
-  color: color-mix(in oklch, var(--dim) 78%, transparent);
-}
-
-input:focus,
-select:focus,
-textarea:focus {
-  border-color: color-mix(in oklch, var(--accent) 62%, transparent);
-  box-shadow: 0 0 0 3px color-mix(in oklch, var(--accent) 18%, transparent);
-}
-
-textarea {
-  min-height: 112px;
-  resize: vertical;
-}
-
-label {
-  margin: 0;
-  color: var(--dim);
-  font-size: var(--admin-type-label);
-  font-weight: 600;
-  letter-spacing: 0;
-}
-
-p {
-  margin: 0;
-  color: var(--soft);
-}
-
-strong {
-  color: var(--fg);
-}
-
-code,
-.num {
-  font-family: var(--admin-font-mono);
-  color: var(--accent);
-  font-size: var(--admin-type-support);
 }
 
 .admin-nav-active {

@@ -16,11 +16,21 @@ import {
   EmptyBlock,
   InlineFeedback,
   LoadingBlock,
+  MetricStrip,
   Modal,
   PageHeader,
   RefreshIconButton,
 } from "../components";
-import { DataTable, FilterToolbar, type ColumnDef } from "../ui/dataTable";
+import { DataTable, FilterToolbar, ListPage, type ColumnDef } from "../ui/dataTable";
+import { AdminCollapsibleSection, AdminNumberInput, AdminSearchInput, AdminSelect, AdminSwitch } from "../ui/adminPrimitives";
+import { useBootstrapped } from "../ui/reactbits";
+import {
+  buildTaskAspectRatiosForModel,
+  getVideoAdapterProfile,
+  resolveVideoModelCapabilityRules,
+  type EffectiveVideoModelRules,
+  type VideoDurationMode,
+} from "./providerCapabilityProfiles";
 import {
   AdminMediaTabs,
   ChecklistField,
@@ -72,7 +82,11 @@ type ModelDraft = {
   modelCode: string;
   displayName: string;
   taskTypes: string[];
+  durationMode: VideoDurationMode;
+  durationMin: number;
+  durationMax: number;
   durations: string[];
+  resolutionDurations?: Record<string, number[]>;
   resolutions: string[];
   ratios: string[];
   audioModes: string[];
@@ -183,13 +197,16 @@ export function VideoProviderAccountsPanel({ onFeedback = () => undefined, count
   const modelAccount = accounts.find((item) => String(item.id) === modelAccountID);
   const selectedModels = modelAccount ? (models[String(modelAccount.id)] ?? []) : [];
   const allModels = Object.values(models).flat();
-  const verifiedModels = allModels.filter((model) => capabilityFor(snapshot, model)?.validation_status === "verified");
+  const enabledModels = allModels.filter((model) => model.enabled);
   const pendingModels = allModels.filter((model) => !modelReady(snapshot, model));
   const enabledAccounts = accounts.filter((account) => account.status === "enabled").length;
   const accountValidation = accountDraft ? validateAccountDraft(accountDraft) : {};
   const accountDirty = accountDraft ? accountDraftDirtyCount(accountDraft, accountDraft.row) : 0;
   const modelValidation = modelDraft ? validateModelDraft(modelDraft) : {};
   const modelDirty = modelDraft ? modelDraftDirtyCount(modelDraft) : 0;
+  const activeVideoRules = modelDraft
+    ? resolveVideoModelCapabilityRules(modelDraft.account.adapter_type, modelDraft.modelCode, modelDraft.taskTypes)
+    : null;
 
   async function saveAccount() {
     if (!accountDraft) return;
@@ -235,6 +252,15 @@ export function VideoProviderAccountsPanel({ onFeedback = () => undefined, count
     setBusy(true);
     setMutationError("");
     try {
+      const rules = resolveVideoModelCapabilityRules(
+        modelDraft.account.adapter_type,
+        modelDraft.modelCode,
+        modelDraft.taskTypes,
+      );
+      const effectiveProviderMaxN = rules.supportsNativeBatchN ? modelDraft.providerMaxN : 1;
+      const effectiveAudioModes = rules.supportsAudioGeneration
+        ? (modelDraft.audioModes.length ? modelDraft.audioModes : ["silent"])
+        : ["silent"];
       const shouldEnable = modelDraft.enabled;
       const baseInput = {
         model_code: modelDraft.modelCode,
@@ -242,14 +268,16 @@ export function VideoProviderAccountsPanel({ onFeedback = () => undefined, count
         task_types: modelDraft.taskTypes,
         base_resolution: [],
         quality: [],
-        max_reference_image_count: modelDraft.taskTypes.includes(
-          "first_last_frame_to_video",
-        )
-          ? 2
-          : modelDraft.taskTypes.includes("image_to_video")
-            ? 1
-            : 0,
-        max_image_count: modelDraft.providerMaxN,
+        max_reference_image_count: modelDraft.taskTypes.includes("reference_to_video")
+          ? Math.max(1, rules.maxRefImages)
+          : modelDraft.taskTypes.includes("video_edit") && rules.maxRefImages > 0
+            ? rules.maxRefImages
+            : modelDraft.taskTypes.includes("first_last_frame_to_video")
+              ? 2
+              : modelDraft.taskTypes.includes("image_to_video")
+                ? 1
+                : 0,
+        max_image_count: effectiveProviderMaxN,
         size_modes: [],
         supported_ratios: [],
         supported_pixel_sizes: [],
@@ -278,15 +306,45 @@ export function VideoProviderAccountsPanel({ onFeedback = () => undefined, count
             modelDraft.account.id,
             baseInput,
           );
+      const discreteDurs = numberList(modelDraft.durations);
+      const resDurRuleMap = modelDraft.resolutionDurations ?? rules.resolutionDurations;
+      const resolutionDurationsPayload =
+        resDurRuleMap && modelDraft.durationMode === "discrete"
+          ? Object.fromEntries(
+              modelDraft.resolutions.flatMap((res) => {
+                const allowed = resDurRuleMap[res.toLowerCase()];
+                if (!allowed?.length) return [];
+                const intersected = allowed.filter((d) => discreteDurs.includes(d));
+                const values = intersected.length ? intersected : allowed;
+                return [[res, { values }]];
+              }),
+            )
+          : undefined;
+      const durationsSpec =
+        modelDraft.durationMode === "range"
+          ? {
+              min: Math.round(modelDraft.durationMin),
+              max: Math.round(modelDraft.durationMax),
+              step: 1,
+            }
+          : { values: discreteDurs };
       const taskTypes = Object.fromEntries(
         modelDraft.taskTypes.map((task) => [
           task,
           {
-            durations: { values: numberList(modelDraft.durations) },
+            durations: durationsSpec,
+            ...(resolutionDurationsPayload && Object.keys(resolutionDurationsPayload).length
+              ? { resolution_durations: resolutionDurationsPayload }
+              : {}),
             resolutions: [...modelDraft.resolutions],
-            aspect_ratios: [...modelDraft.ratios],
-            audio_modes: [...modelDraft.audioModes],
-            ...videoTaskInputs(task, modelDraft),
+            aspect_ratios: buildTaskAspectRatiosForModel(
+              modelDraft.account.adapter_type,
+              modelDraft.modelCode,
+              task,
+              modelDraft.ratios,
+            ),
+            audio_modes: [...effectiveAudioModes],
+            ...videoTaskInputs(task, modelDraft, rules),
           },
         ]),
       );
@@ -301,11 +359,11 @@ export function VideoProviderAccountsPanel({ onFeedback = () => undefined, count
         ),
         capability: {
           schema_version: 1,
-          provider_native_max_n: modelDraft.providerMaxN,
+          provider_native_max_n: effectiveProviderMaxN,
           prompt_max_runes: modelDraft.promptMaxRunes,
           task_types: taskTypes,
         },
-        validation_status: modelDraft.validationStatus,
+        validation_status: "verified",
         enabled: false,
       };
       const savedCapability = await adminApi.saveVideoCapability(
@@ -431,15 +489,23 @@ export function VideoProviderAccountsPanel({ onFeedback = () => undefined, count
 
   function openVideoTest(account: ModelAccount, model: ModelAccountModel) {
     const taskType = model.task_types[0] || "text_to_video";
+    const cap = capabilityFor(snapshot, model)?.capability as Record<string, unknown> | undefined;
+    const taskCfg = cap && typeof cap.task_types === "object"
+      ? ((cap.task_types as Record<string, unknown>)[taskType] as Record<string, unknown> | undefined)
+      : undefined;
+    const durs = stringOptions(taskCfg?.durations, getVideoAdapterProfile(account.adapter_type).durationOptions);
+    const ress = stringOptions(taskCfg?.resolutions, getVideoAdapterProfile(account.adapter_type).resolutionOptions);
+    const rats = stringOptions(taskCfg?.aspect_ratios, getVideoAdapterProfile(account.adapter_type).ratioOptions);
+    const auds = stringOptions(taskCfg?.audio_modes, ["silent"]);
     setVideoTest({
       account,
       model,
       taskType,
       prompt: "A calm ocean at sunset, gentle camera push in, cinematic light.",
-      duration: "5",
-      resolution: "480p",
-      ratio: "16:9",
-      audio: false,
+      duration: durs.includes("5") ? "5" : durs.includes("6") ? "6" : (durs[0] || "5"),
+      resolution: ress[0] || "720p",
+      ratio: rats[0] || "16:9",
+      audio: auds.includes("generated") && !auds.includes("silent"),
       inputs: {},
       submitting: false,
     });
@@ -488,9 +554,10 @@ export function VideoProviderAccountsPanel({ onFeedback = () => undefined, count
     }
   }
 
-  if (loading && !accounts.length)
+  const bootstrapped = useBootstrapped(loading);
+  if (!bootstrapped && loading)
     return <LoadingBlock label="载入视频接入账号" />;
-  if (error && !accounts.length)
+  if (error && !bootstrapped && !accounts.length)
     return <EmptyBlock title="视频接入账号载入失败" detail={error} action={<Button variant="primary" size="sm" onClick={() => void load()}>重试</Button>} />;
 
   const videoTestCapability = videoTest
@@ -515,33 +582,43 @@ export function VideoProviderAccountsPanel({ onFeedback = () => undefined, count
       <AdminMediaTabs route="access-accounts" value="video" counts={counts} />
       {error ? <InlineFeedback tone="danger" message={error} /> : null}
 
-      <section className="a-metrics" aria-label="视频接入概况">
-        <div className="a-metric"><div className="a-metric__label">视频账号</div><div className="a-metric__value">{accounts.length}</div><div className="a-metric__foot">{enabledAccounts} 启用 · {accounts.length - enabledAccounts} 未启用</div></div>
-        <div className="a-metric"><div className="a-metric__label">视频真实模型</div><div className="a-metric__value">{allModels.length}</div><div className="a-metric__foot">全部为视频能力模型</div></div>
-        <div className="a-metric"><div className="a-metric__label">已验证</div><div className="a-metric__value">{verifiedModels.length}</div><div className="a-metric__foot">能力验证通过</div></div>
-        <div className="a-metric"><div className="a-metric__label">待完善</div><div className="a-metric__value" style={{ color: pendingModels.length ? "var(--a-danger)" : undefined }}>{pendingModels.length}</div><div className="a-metric__foot">缺费率 / 能力 / 启用状态</div></div>
-      </section>
+      <MetricStrip
+        metrics={[
+          { label: "视频账号", value: String(accounts.length), trend: `${enabledAccounts} 启用 · ${accounts.length - enabledAccounts} 未启用`, tone: enabledAccounts ? "good" : "neutral" },
+          { label: "视频真实模型", value: String(allModels.length), trend: "百炼 / 火山 / MiniMax 统一接入", tone: "neutral" },
+          { label: "已启用模型", value: String(enabledModels.length), trend: "可直接绑定至视频路由候选", tone: "good" },
+          { label: "待完善", value: String(pendingModels.length), trend: pendingModels.length ? "缺原生费率或未启用" : "全部就绪", tone: pendingModels.length ? "bad" : "good" },
+        ]}
+      />
 
-      {accounts.length ? (
-        <FilterToolbar
-          fields={[{ key: "query", label: "搜索账号", primary: true, minWidth: "220px", maxWidth: "420px", control: <input value={query} onChange={(event) => setQuery(event.target.value)} className="a-input" placeholder="账号名称 / 适配器 / Base URL" aria-label="搜索视频接入账号" /> }]}
-          resultSummary={`共 ${accounts.length} 个视频账号 · 当前显示 ${filteredAccounts.length} 个`}
-        />
-      ) : null}
-
-      <section className="a-panel a-panel--flush">
-        <div className="a-panel__head">
-          <div>
-            <h2>视频接入账号</h2>
-            <p>视频账号按适配器区分；任务类型与时长/分辨率/音频能力在真实模型中配置。</p>
-          </div>
-        </div>
-        {!accounts.length ? (
-          <div className="a-panel__body"><EmptyBlock title="暂无视频账号" detail="新增 Seedance、MiniMax、Gasic 或阿里百炼账号后，再添加真实模型。" action={<Button variant="primary" size="sm" onClick={() => setAccountDraft(blankAccount())}>添加视频账号</Button>} /></div>
-        ) : (
+      {!accounts.length ? (
+        <section className="a-panel a-panel--pad"><EmptyBlock title="暂无视频账号" detail="新增 Seedance、MiniMax、Gasic 或阿里百炼账号后，再添加真实模型。" action={<Button variant="primary" size="sm" onClick={() => setAccountDraft(blankAccount())}>添加视频账号</Button>} /></section>
+      ) : (
+        <ListPage
+          filters={(
+            <FilterToolbar
+              fields={[{
+                key: "query",
+                label: "搜索账号",
+                primary: true,
+                minWidth: "240px",
+                maxWidth: "420px",
+                control: (
+                  <AdminSearchInput
+                    value={query}
+                    onValueChange={setQuery}
+                    placeholder="输入账号名称 / 适配器 / Base URL..."
+                    ariaLabel="搜索视频接入账号"
+                  />
+                ),
+              }]}
+              resultSummary={`共 ${accounts.length} 个视频账号 · 当前显示 ${filteredAccounts.length} 个`}
+            />
+          )}
+        >
           <DataTable
             className="cfg-account-table"
-            minWidth={1180}
+            minWidth={960}
             columns={videoAccountColumns({
               models,
               onEdit: (account) => { setMutationError(""); setAccountDraft(editAccount(account)); },
@@ -550,10 +627,10 @@ export function VideoProviderAccountsPanel({ onFeedback = () => undefined, count
             })}
             rows={filteredAccounts}
             rowKey={(account) => account.id}
-            empty={<EmptyBlock title="未找到视频账号" detail="换一个账号名称、适配器或 Base URL 关键词再试。" />}
+            empty={<EmptyBlock variant="inline" title="未找到视频账号" detail="换一个账号名称、适配器或 Base URL 关键词再试。" />}
           />
-        )}
-      </section>
+        </ListPage>
+      )}
 
       {accountDraft ? (
         <Drawer
@@ -572,38 +649,88 @@ export function VideoProviderAccountsPanel({ onFeedback = () => undefined, count
         >
           {mutationError ? <InlineFeedback tone="danger" message={mutationError} /> : null}
           <form className="a-form" onSubmit={(event) => event.preventDefault()}>
-            <FormSection index={1} title="连接" description="视频账号按适配器接入；适配器决定厂商原生费率结构。">
-              <LedgerField label="账号名称" required error={accountValidation.name}><input className="a-input" value={accountDraft.name} onChange={(event) => setAccountDraft({ ...accountDraft, name: event.target.value })} /></LedgerField>
-              <LedgerField label="适配器" hint="Seedance 按 Token、MiniMax/百炼按秒、Gasic 按次计费。"><select className="a-select" value={accountDraft.adapter} onChange={(event) => setAccountDraft({ ...accountDraft, adapter: event.target.value as AccountDraft["adapter"] })}><option value="seedance">Seedance</option><option value="minimax">MiniMax</option><option value="gasic">Gasic</option><option value="bailian">阿里百炼</option></select></LedgerField>
-              <LedgerField label="Base URL" required error={accountValidation.baseURL}><input className="a-input" value={accountDraft.baseURL} onChange={(event) => setAccountDraft({ ...accountDraft, baseURL: event.target.value })} placeholder="https://ark.cn-beijing.volces.com/api/v3" style={{ fontFamily: "var(--font-admin-mono)", fontSize: 12.5 }} /></LedgerField>
-              <SwitchField label="启用结果文件域名白名单" checked={accountDraft.artifactHostsEnabled} onChange={(artifactHostsEnabled) => setAccountDraft({ ...accountDraft, artifactHostsEnabled })} />
-              <MultiSelectField
-                label="结果文件域名白名单"
-                hint="默认关闭。HTTPS、公网 IP 和重定向安全校验始终生效。启用后必须选择域名；仅精确匹配，不支持通配符。建议来自阿里云官方视频 API 示例，请按实际结果地址选择。"
-                values={accountDraft.artifactHosts}
-                options={videoArtifactHostSuggestions}
-                onChange={(artifactHosts) => setAccountDraft({ ...accountDraft, artifactHosts })}
-                normalize={normalizeVideoArtifactHost}
-                customPlaceholder="添加自定义结果域名"
-                placeholder="选择建议或添加多个自定义域名"
-                error={accountValidation.artifactHosts}
-                allowCustom
-              />
-              <LedgerField label="账号状态"><select className="a-select" value={accountDraft.status} onChange={(event) => setAccountDraft({ ...accountDraft, status: event.target.value })}><option value="enabled">启用</option><option value="disabled">停用</option><option value="error">异常</option></select></LedgerField>
-            </FormSection>
-            <FormSection index={2} title="鉴权" description="密钥只写不读，保存后显示掩码。">
-              <LedgerField label="API Key" hint={accountDraft.row ? "留空表示保持现有密钥。" : "首次创建账号时必须填写 API Key。"}><input className="a-input" type="password" value={accountDraft.apiKey} onChange={(event) => setAccountDraft({ ...accountDraft, apiKey: event.target.value })} placeholder={accountDraft.row ? "已配置 · 留空表示保持不变" : "sk-..."} /></LedgerField>
-            </FormSection>
-            <FormSection index={3} title="调度">
+            <FormSection index={1} title="核心连接与密钥" description="选择对应厂商适配器后自动推荐标准 Base URL；调度与结果域名白名单已折叠至高级设置。">
               <div className="a-form__pair">
-                <LedgerField label="优先级" error={accountValidation.priority}><input className="a-input" type="number" min="1" value={accountDraft.priority} onChange={(event) => setAccountDraft({ ...accountDraft, priority: Number(event.target.value) })} /></LedgerField>
-                <LedgerField label="权重" error={accountValidation.weight}><input className="a-input" type="number" min="0" value={accountDraft.weight} onChange={(event) => setAccountDraft({ ...accountDraft, weight: Number(event.target.value) })} /></LedgerField>
+                <LedgerField label="账号名称" required error={accountValidation.name}>
+                  <input className="a-input" value={accountDraft.name} placeholder="例如：阿里百炼 · 视频主账号" onChange={(event) => setAccountDraft({ ...accountDraft, name: event.target.value })} />
+                </LedgerField>
+                <LedgerField label="适配器" hint="Seedance 按百万 Token、MiniMax/百炼按秒、Gasic 按次计费。">
+                  <AdminSelect
+                    ariaLabel="视频厂商适配器"
+                    value={accountDraft.adapter}
+                    options={[
+                      { value: "bailian", label: "阿里百炼 (HappyWan / 万相 3.0 ~ 2.1)" },
+                      { value: "seedance", label: "字节火山方舟 (Seedance 2.6 ~ 1.0)" },
+                      { value: "minimax", label: "MiniMax 海螺 (H3 全系 / Hailuo V1)" },
+                      { value: "gasic", label: "GASIC 聚合中转" },
+                    ]}
+                    onValueChange={(next) => {
+                      const nextAdapter = next as AccountDraft["adapter"];
+                      const prevDefault = getVideoAdapterProfile(accountDraft.adapter).defaultBaseUrl;
+                      const nextDefault = getVideoAdapterProfile(nextAdapter).defaultBaseUrl;
+                      const shouldFill = !accountDraft.row && (!accountDraft.baseURL.trim() || accountDraft.baseURL.trim() === prevDefault);
+                      setAccountDraft({
+                        ...accountDraft,
+                        adapter: nextAdapter,
+                        baseURL: shouldFill ? nextDefault : accountDraft.baseURL,
+                      });
+                    }}
+                  />
+                </LedgerField>
               </div>
-              <div className="a-form__pair">
-                <LedgerField label="并发上限" error={accountValidation.concurrency}><input className="a-input" type="number" min="1" value={accountDraft.concurrency} onChange={(event) => setAccountDraft({ ...accountDraft, concurrency: Number(event.target.value) })} /></LedgerField>
-                <LedgerField label="超时（毫秒）" error={accountValidation.timeout}><input className="a-input" type="number" min="1000" value={accountDraft.timeout} onChange={(event) => setAccountDraft({ ...accountDraft, timeout: Number(event.target.value) })} /></LedgerField>
-              </div>
-              <SwitchField label="启用该账号" checked={accountDraft.status === "enabled"} onChange={(checked) => setAccountDraft({ ...accountDraft, status: checked ? "enabled" : "disabled" })} />
+              <LedgerField label="Base URL" required error={accountValidation.baseURL} hint={getVideoAdapterProfile(accountDraft.adapter).baseUrlHint}>
+                <input
+                  className="a-input"
+                  value={accountDraft.baseURL}
+                  onChange={(event) => setAccountDraft({ ...accountDraft, baseURL: event.target.value })}
+                  placeholder={getVideoAdapterProfile(accountDraft.adapter).defaultBaseUrl}
+                  style={{ fontFamily: "var(--font-admin-mono)", fontSize: 12.5 }}
+                />
+              </LedgerField>
+              <LedgerField label="API Key" hint={accountDraft.row ? "密钥只写不读，留空表示保持现有密钥不变。" : "首次创建账号时必须填写 API Key。"}>
+                <input className="a-input" type="password" value={accountDraft.apiKey} onChange={(event) => setAccountDraft({ ...accountDraft, apiKey: event.target.value })} placeholder={accountDraft.row ? "已配置 · 留空保持不变" : "sk-..."} />
+              </LedgerField>
+              <SwitchField label="启用该账号" checked={accountDraft.status === "enabled"} onChange={(checked) => setAccountDraft({ ...accountDraft, status: checked ? "enabled" : "disabled" })} hint="停用后不再向该账号调度新的视频任务。" />
+            </FormSection>
+
+            <FormSection index={2} title="高级调度与结果安全策略" description="常规接入保持默认即可；系统内置 HTTPS 与公网地址校验。">
+              <AdminCollapsibleSection
+                title="高级调度参数与结果域名白名单（默认已最优）"
+                summary={`优先级 ${accountDraft.priority} · 权重 ${accountDraft.weight} · 并发 ${accountDraft.concurrency} · 超时 ${Math.round(accountDraft.timeout / 1000)}s${accountDraft.artifactHostsEnabled ? " · 已开启域名白名单" : ""}`}
+                defaultOpen={Boolean(accountValidation.priority || accountValidation.weight || accountValidation.concurrency || accountValidation.timeout || accountValidation.artifactHosts || accountDraft.artifactHostsEnabled)}
+              >
+                <div className="a-form__pair">
+                  <LedgerField label="优先级" hint="仅支持非负整数；数值越小越优先调度。" error={accountValidation.priority}>
+                    <AdminNumberInput mode="integer" value={accountDraft.priority} onValueChange={(v) => setAccountDraft({ ...accountDraft, priority: Number(v || 0) })} />
+                  </LedgerField>
+                  <LedgerField label="权重" hint="仅支持非负整数；同优先级内按权重分配流量。" error={accountValidation.weight}>
+                    <AdminNumberInput mode="integer" value={accountDraft.weight} onValueChange={(v) => setAccountDraft({ ...accountDraft, weight: Number(v || 0) })} />
+                  </LedgerField>
+                </div>
+                <div className="a-form__pair">
+                  <LedgerField label="并发上限" hint="同一时刻允许向该视频账号并发投递的最大生成任务数。" error={accountValidation.concurrency}>
+                    <AdminNumberInput mode="integer" value={accountDraft.concurrency} onValueChange={(v) => setAccountDraft({ ...accountDraft, concurrency: Number(v || 0) })} />
+                  </LedgerField>
+                  <LedgerField label="超时（毫秒）" hint="单次请求上游提交或轮询接口的 HTTP 超时阈值，视频建议 300000ms（5 分钟）。" error={accountValidation.timeout}>
+                    <AdminNumberInput mode="integer" suffix="ms" value={accountDraft.timeout} onValueChange={(v) => setAccountDraft({ ...accountDraft, timeout: Number(v || 0) })} />
+                  </LedgerField>
+                </div>
+                <SwitchField label="启用结果文件域名白名单" checked={accountDraft.artifactHostsEnabled} onChange={(artifactHostsEnabled) => setAccountDraft({ ...accountDraft, artifactHostsEnabled })} hint="开启后仅允许下载白名单域名返回的视频结果，防止 SSRF 风险。" />
+                {accountDraft.artifactHostsEnabled ? (
+                  <MultiSelectField
+                    label="结果文件域名白名单"
+                    hint="仅精确匹配域名，不含协议或通配符。"
+                    values={accountDraft.artifactHosts}
+                    options={videoArtifactHostSuggestions}
+                    onChange={(artifactHosts) => setAccountDraft({ ...accountDraft, artifactHosts })}
+                    normalize={normalizeVideoArtifactHost}
+                    customPlaceholder="添加自定义结果域名"
+                    placeholder="选择建议或添加多个自定义域名"
+                    error={accountValidation.artifactHosts}
+                    allowCustom
+                  />
+                ) : null}
+              </AdminCollapsibleSection>
             </FormSection>
           </form>
         </Drawer>
@@ -620,29 +747,27 @@ export function VideoProviderAccountsPanel({ onFeedback = () => undefined, count
         >
           <div className="aa-summary">
             <div><span>视频模型</span><strong>{selectedModels.length} 个</strong></div>
-            <div><span>任务类型</span><strong>6 种</strong></div>
-            <div><span>已验证</span><strong>{selectedModels.filter((model) => capabilityFor(snapshot, model)?.validation_status === "verified").length} 个</strong></div>
+            <div><span>已启用</span><strong>{selectedModels.filter((model) => model.enabled).length} 个</strong></div>
+            <div><span>支持任务</span><strong>{getVideoAdapterProfile(modelAccount.adapter_type).supportedTaskTypes.length} 种</strong></div>
             <div><span>待完善</span><strong>{selectedModels.filter((model) => !modelReady(snapshot, model)).length} 个</strong></div>
           </div>
           <div className="a-section-title" style={{ marginBottom: 0 }}>
-            <div><h3 style={{ fontSize: 15 }}>视频真实模型</h3><p>任务类型、时长、分辨率、比例、音频、输入格式与厂商原生费率在第二层抽屉维护。</p></div>
+            <div><h3 style={{ fontSize: 15 }}>视频真实模型</h3><p>已根据所属平台与型号自动过滤有效参数；点击编辑可一键套用官方预设并维护原生费率。</p></div>
           </div>
           {!selectedModels.length ? (
-            <div className="aa-empty"><strong>暂无视频真实模型</strong><p>为当前账号添加视频模型，并配置厂商原生费率与能力验证。</p><Button variant="primary" size="sm" onClick={() => { setMutationError(""); setModelDraft(blankModel(modelAccount)); }}>添加视频模型</Button></div>
+            <div className="aa-empty"><strong>暂无视频真实模型</strong><p>为当前账号添加视频模型，支持一键加载官方型号能力与参考费率。</p><Button variant="primary" size="sm" onClick={() => { setMutationError(""); setModelDraft(blankModel(modelAccount)); }}>添加视频模型</Button></div>
           ) : (
             <div className="aa-model-grid">
               {selectedModels.map((model) => {
                 const rate = latestRate(snapshot, model);
-                const capability = capabilityFor(snapshot, model);
                 return (
                   <article key={String(model.id)} className="aa-model">
                     <div className="aa-model__copy">
-                      <strong>{model.display_name || model.model_code} <span className={cn("a-badge", modelReady(snapshot, model) ? "a-badge--ok" : "a-badge--warn")} style={{ marginLeft: 6 }}><i />{modelReady(snapshot, model) ? "可用" : "待完善"}</span></strong>
+                      <strong>{model.display_name || model.model_code} <span className={cn("a-badge", modelReady(snapshot, model) ? "a-badge--ok" : "a-badge--warn")} style={{ marginLeft: 6 }}><i />{modelReady(snapshot, model) ? "可用" : "停用"}</span></strong>
                       <span>{model.model_code} · {model.task_types.map(videoTaskLabel).join(" / ") || "未配置任务类型"}</span>
                       <div className="aa-model__tags">
-                        {capability?.validation_status === "verified" ? <span className="a-badge a-badge--ok"><i />已验证</span> : <span className="a-badge a-badge--warn"><i />待验证</span>}
                         {rate ? <span className="a-badge">费率 v{rate.rate_version} · {rate.currency}</span> : <span className="a-badge a-badge--warn">缺原生费率</span>}
-                        {model.enabled ? <span className="a-badge">启用</span> : <span className="a-badge">停用</span>}
+                        {model.enabled ? <span className="a-badge a-badge--ok">已启用</span> : <span className="a-badge">已停用</span>}
                       </div>
                     </div>
                     <div className="aa-model__actions">
@@ -668,7 +793,7 @@ export function VideoProviderAccountsPanel({ onFeedback = () => undefined, count
           wide
           title="视频真实模型配置"
           description={`${modelDraft.account.name} · ${modelDraft.displayName || "新增视频模型"}${modelDraft.modelCode ? ` · ${modelDraft.modelCode}` : ""}`}
-          headerAside={<span className={cn("a-badge", modelDraft.validationStatus === "verified" ? "a-badge--ok" : "a-badge--warn")}><i />{modelDraft.validationStatus === "verified" ? "已验证" : "待验证"}</span>}
+          headerAside={<span className={cn("a-badge", modelDraft.enabled ? "a-badge--ok" : "a-badge--warn")}><i />{modelDraft.enabled ? "可用" : "停用"}</span>}
           onClose={() => setModelDraft(null)}
           footer={<>
             <span className={cn("a-badge", Object.keys(modelValidation).length ? "a-badge--bad" : modelDirty ? "a-badge--warn" : "a-badge--ok")}><i />{Object.keys(modelValidation).length ? `${Object.keys(modelValidation).length} 项校验未通过` : modelDirty ? `${modelDirty} 项未保存` : "未修改"}</span>
@@ -678,66 +803,362 @@ export function VideoProviderAccountsPanel({ onFeedback = () => undefined, count
           </>}
         >
           {mutationError ? <InlineFeedback tone="danger" message={mutationError} /> : null}
+          <div className="a-banner a-banner--info">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 11v5M12 7.5h.01" /></svg>
+            <div>
+              <strong style={{ fontSize: 13 }}>{getVideoAdapterProfile(modelDraft.account.adapter_type).label}</strong>
+              <div className="a-hint">{getVideoAdapterProfile(modelDraft.account.adapter_type).capabilityBanner}</div>
+            </div>
+          </div>
           <form className="a-form" onSubmit={(event) => event.preventDefault()}>
-            <FormSection index={1} title="模型标识" description="视频模型的任务类型是 6 种视频能力，不包含图片任务。">
-              <LedgerField label="模型代码" required error={modelValidation.modelCode}><input className="a-input" value={modelDraft.modelCode} onChange={(event) => setModelDraft({ ...modelDraft, modelCode: event.target.value })} style={{ fontFamily: "var(--font-admin-mono)" }} /></LedgerField>
-              <LedgerField label="展示名称"><input className="a-input" value={modelDraft.displayName} onChange={(event) => setModelDraft({ ...modelDraft, displayName: event.target.value })} /></LedgerField>
-              <ChecklistField label="任务类型" values={modelDraft.taskTypes} options={videoTasks.map((task) => ({ value: task.value, label: task.label }))} onChange={(taskTypes) => setModelDraft({ ...modelDraft, taskTypes })} error={modelValidation.taskTypes} />
+            <FormSection index={1} title="模型标识与官方一键预设" description="只展示当前视频厂商实际支持的任务类型，选择官方预设可一键填齐时长、分辨率、音频与原生费率。">
+              {getVideoAdapterProfile(modelDraft.account.adapter_type).presets.length ? (
+                <LedgerField label="官方视频型号一键预设" hint="基于官方文档整理，选择后自动匹配该型号的任务类型、支持时长、分辨率、比例及参考人民币费率。">
+                  <AdminSelect
+                    ariaLabel="官方视频型号一键预设"
+                    value={getVideoAdapterProfile(modelDraft.account.adapter_type).presets.some((p) => p.code === modelDraft.modelCode) ? modelDraft.modelCode : ""}
+                    placeholder="选择官方视频型号一键自动配置..."
+                    options={getVideoAdapterProfile(modelDraft.account.adapter_type).presets.map((preset) => ({
+                      value: preset.code,
+                      label: `${preset.displayName} (${preset.code})`,
+                      description: preset.description,
+                    }))}
+                    onValueChange={(code) => {
+                      const preset = getVideoAdapterProfile(modelDraft.account.adapter_type).presets.find((p) => p.code === code);
+                      if (!preset) return;
+                      setModelDraft({
+                        ...modelDraft,
+                        modelCode: preset.code,
+                        displayName: preset.displayName,
+                        taskTypes: [...preset.taskTypes],
+                        durationMode: preset.durationMode ?? "discrete",
+                        durationMin: preset.durationMin ?? 2,
+                        durationMax: preset.durationMax ?? 15,
+                        durations: [...preset.durations],
+                        resolutionDurations: preset.resolutionDurations ? { ...preset.resolutionDurations } : undefined,
+                        resolutions: [...preset.resolutions],
+                        ratios: [...preset.ratios],
+                        audioModes: [...preset.audioModes],
+                        providerMaxN: preset.providerMaxN,
+                        promptMaxRunes: preset.promptMaxRunes,
+                        inputFormats: [...preset.inputFormats],
+                        inputMaxMB: preset.inputMaxMB,
+                        rateRows: { ...preset.rateRows },
+                        freeImageCount: preset.freeImageCount ?? modelDraft.freeImageCount,
+                        extraImageCNY: preset.extraImageCNY ?? modelDraft.extraImageCNY,
+                        validationStatus: "verified",
+                        enabled: true,
+                      });
+                    }}
+                  />
+                </LedgerField>
+              ) : null}
               <div className="a-form__pair">
-                <LedgerField label="能力验证状态"><select className="a-select" value={modelDraft.validationStatus} onChange={(event) => setModelDraft({ ...modelDraft, validationStatus: event.target.value as ModelDraft["validationStatus"], enabled: event.target.value === "verified" ? modelDraft.enabled : false })}><option value="untested">待验证</option><option value="verified">已验证</option></select></LedgerField>
-                <LedgerField label="状态" error={modelValidation.enabled}><select className="a-select" value={modelDraft.enabled ? "enabled" : "disabled"} disabled={modelDraft.validationStatus !== "verified"} onChange={(event) => setModelDraft({ ...modelDraft, enabled: event.target.value === "enabled" })}><option value="enabled">启用</option><option value="disabled">停用</option></select></LedgerField>
+                <LedgerField label="模型代码" required hint="请求上游视频 API 时传递的精确 model 参数（如 happywan-prime、doubao-seedance-2-5-260628、MiniMax-H3-Max）。" error={modelValidation.modelCode}>
+                  <input
+                    className="a-input"
+                    value={modelDraft.modelCode}
+                    placeholder="例如：happywan-prime"
+                    onChange={(event) => {
+                      const nextCode = event.target.value;
+                      const nextRules = resolveVideoModelCapabilityRules(modelDraft.account.adapter_type, nextCode, modelDraft.taskTypes);
+                      const filteredTasks = modelDraft.taskTypes.filter((t) => nextRules.supportedTaskTypes.includes(t));
+                      setModelDraft({
+                        ...modelDraft,
+                        modelCode: nextCode,
+                        taskTypes: filteredTasks.length ? filteredTasks : [nextRules.supportedTaskTypes[0] ?? "text_to_video"],
+                        durationMode: !modelDraft.row ? nextRules.defaultDurationMode : modelDraft.durationMode,
+                        durationMin: !modelDraft.row ? nextRules.minDurationBound : modelDraft.durationMin,
+                        durationMax: !modelDraft.row ? nextRules.maxDurationBound : modelDraft.durationMax,
+                        resolutionDurations: nextRules.resolutionDurations,
+                        audioModes: nextRules.supportsAudioGeneration ? modelDraft.audioModes : ["silent"],
+                      });
+                    }}
+                    style={{ fontFamily: "var(--font-admin-mono)" }}
+                  />
+                </LedgerField>
+                <LedgerField label="展示名称" hint="管理后台与路由候选列表中显示的友好名称，不影响实际请求参数。">
+                  <input className="a-input" value={modelDraft.displayName} placeholder="管理端与候选列表展示名称" onChange={(event) => setModelDraft({ ...modelDraft, displayName: event.target.value })} />
+                </LedgerField>
               </div>
+              {activeVideoRules?.modelCapabilityNote ? (
+                <div className="rounded-lg border border-[var(--a-line)] bg-[var(--a-surface-2)] px-3 py-2 text-xs text-[var(--a-ink-2)]">
+                  {activeVideoRules.modelCapabilityNote}
+                </div>
+              ) : null}
+              <ChecklistField
+                label="任务类型（已按当前厂商与型号能力过滤）"
+                hint="勾选该模型可承接的视频生成任务模式；仅纯文生视频型号不会展示图片输入限制，不含视频参考的任务不会展示输入视频费率列。"
+                values={modelDraft.taskTypes}
+                options={videoTasks
+                  .filter((task) => (activeVideoRules?.supportedTaskTypes ?? getVideoAdapterProfile(modelDraft.account.adapter_type).supportedTaskTypes).includes(task.value))
+                  .map((task) => ({ value: task.value, label: task.label }))}
+                onChange={(taskTypes) => setModelDraft({ ...modelDraft, taskTypes })}
+                error={modelValidation.taskTypes}
+              />
+              <SwitchField
+                label="启用该视频模型"
+                checked={modelDraft.enabled}
+                onChange={(checked) =>
+                  setModelDraft({
+                    ...modelDraft,
+                    enabled: checked,
+                    validationStatus: "verified",
+                  })
+                }
+                hint="开启后立即可在路由模型中作为真实候选参与视频生成调度。"
+              />
             </FormSection>
 
-            <FormSection index={2} title="视频能力" description="时长、分辨率、比例、音频与输入格式共同构成可用参数组合。">
-              <div className="a-form__pair">
-                <LedgerField label="Provider 原生最大 n" error={modelValidation.providerMaxN}><input className="a-input" type="number" min="1" max="10" value={modelDraft.providerMaxN} onChange={(event) => setModelDraft({ ...modelDraft, providerMaxN: Math.min(10, Math.max(1, Number(event.target.value) || 1)) })} /></LedgerField>
-                <LedgerField label="提示词最大字符数" error={modelValidation.promptMaxRunes}><input className="a-input" type="number" min="0" value={modelDraft.promptMaxRunes} onChange={(event) => setModelDraft({ ...modelDraft, promptMaxRunes: Math.max(0, Number(event.target.value) || 0) })} /></LedgerField>
-              </div>
-              <MultiSelectField label="支持时长（秒）" values={modelDraft.durations} options={durationOptions} onChange={(durations) => setModelDraft({ ...modelDraft, durations })} customPlaceholder="自定义时长" error={modelValidation.durations} />
-              <MultiSelectField label="支持分辨率" values={modelDraft.resolutions} options={resolutionOptions} onChange={(resolutions) => setModelDraft({ ...modelDraft, resolutions, rateRows: ensureRateRows(modelDraft.rateRows, resolutions) })} customPlaceholder="自定义分辨率" error={modelValidation.resolutions} />
-              <MultiSelectField label="支持比例" values={modelDraft.ratios} options={ratioOptions} onChange={(ratios) => setModelDraft({ ...modelDraft, ratios })} customPlaceholder="自定义比例" normalize={normalizeRatio} error={modelValidation.ratios} />
-              <MultiSelectField label="音频模式" values={modelDraft.audioModes} options={audioOptions} onChange={(audioModes) => setModelDraft({ ...modelDraft, audioModes })} customPlaceholder="自定义音频模式" error={modelValidation.audioModes} allowCustom={false} />
-              <MultiSelectField label="输入图片格式" values={modelDraft.inputFormats} options={inputFormatOptions} onChange={(inputFormats) => setModelDraft({ ...modelDraft, inputFormats: inputFormats.map((item) => item.toLowerCase()) })} customPlaceholder="自定义输入格式" normalize={(value) => value.trim().toLowerCase()} error={modelValidation.inputFormats} />
-              <LedgerField label="单张输入上限（MB）" hint="参考图、首尾帧等输入素材统一使用该上限。" error={modelValidation.inputMaxMB}><input className="a-input" type="number" min="1" value={modelDraft.inputMaxMB} onChange={(event) => setModelDraft({ ...modelDraft, inputMaxMB: Math.max(1, Number(event.target.value) || 1) })} /></LedgerField>
+            <FormSection index={2} title="视频规格与输入边界微调（可选）" description="已按当前平台与型号自动隐藏不适用项，选择官方预设后常规接入无需逐项修改。">
+              <AdminCollapsibleSection
+                title="展开微调时长、分辨率、画幅比例与输入限制"
+                summary={`时长 ${modelDraft.durationMode === "range" ? `${modelDraft.durationMin}~${modelDraft.durationMax}s (连续整数)` : `${modelDraft.durations.join("/")}s`} · 分辨率 ${modelDraft.resolutions.join("/")} · 比例 ${modelDraft.ratios.join("/")} · ${activeVideoRules?.supportsAudioGeneration ? `音频 ${modelDraft.audioModes.join("/")}` : "仅静音"}`}
+                defaultOpen={Boolean(modelValidation.durations || modelValidation.resolutions || modelValidation.ratios || modelValidation.audioModes || modelValidation.providerMaxN || modelValidation.promptMaxRunes || modelValidation.inputFormats || modelValidation.inputMaxMB)}
+              >
+                <div className="a-form__pair">
+                  <LedgerField
+                    label="时长配置模式"
+                    hint="All-in-One 与新一代模型（如 HappyWan 2~45s、万相 3.0 / Seedance 2.6 & 2.5 4~30s、MiniMax H3 4~15s）支持连续整数秒区间；早期型号使用固定离散档位。"
+                  >
+                    <AdminSelect
+                      ariaLabel="时长配置模式"
+                      value={modelDraft.durationMode}
+                      options={[
+                        { value: "range", label: "连续整数秒区间（如 2~45s / 4~30s / 4~15s）" },
+                        { value: "discrete", label: "固定离散档位（如 6s/10s / 5s/10s）" },
+                      ]}
+                      onValueChange={(nextMode) =>
+                        setModelDraft({
+                          ...modelDraft,
+                          durationMode: nextMode as VideoDurationMode,
+                        })
+                      }
+                    />
+                  </LedgerField>
+                  <MultiSelectField
+                    label="支持分辨率"
+                    hint="该模型支持的输出清晰度档位（如 480p / 720p / 768p / 1080p / 2k / 4k）；下方原生费率表会随此处勾选档位自动同步。"
+                    values={modelDraft.resolutions}
+                    options={activeVideoRules?.resolutionOptions ?? getVideoAdapterProfile(modelDraft.account.adapter_type).resolutionOptions}
+                    onChange={(resolutions) => setModelDraft({ ...modelDraft, resolutions, rateRows: ensureRateRows(modelDraft.rateRows, resolutions) })}
+                    customPlaceholder="自定义分辨率"
+                    error={modelValidation.resolutions}
+                  />
+                </div>
+                {modelDraft.durationMode === "range" ? (
+                  <div className="a-form__pair">
+                    <LedgerField
+                      label="最短时长（秒）"
+                      hint={`当前型号建议下界 ${activeVideoRules?.minDurationBound ?? 2} 秒（例如 HappyWan/万相 为 2s，Seedance/H3 为 4s，H3-Max 为 5s）。`}
+                      error={modelValidation.durations}
+                    >
+                      <AdminNumberInput
+                        mode="integer"
+                        suffix="秒"
+                        value={modelDraft.durationMin}
+                        onValueChange={(v) =>
+                          setModelDraft({
+                            ...modelDraft,
+                            durationMin: Math.max(1, Number(v) || 1),
+                          })
+                        }
+                      />
+                    </LedgerField>
+                    <LedgerField
+                      label="最长时长（秒）"
+                      hint={`当前型号官方上界 ${activeVideoRules?.maxDurationBound ?? 45} 秒（保存后用户端支持该区间内任意整数秒无级调节）。`}
+                    >
+                      <AdminNumberInput
+                        mode="integer"
+                        suffix="秒"
+                        value={modelDraft.durationMax}
+                        onValueChange={(v) =>
+                          setModelDraft({
+                            ...modelDraft,
+                            durationMax: Math.max(1, Number(v) || 1),
+                          })
+                        }
+                      />
+                    </LedgerField>
+                  </div>
+                ) : (
+                  <MultiSelectField
+                    label="支持时长（秒）"
+                    hint={
+                      activeVideoRules?.resolutionDurations
+                        ? "该模型启用离散时长档位（已自动附加官方分辨率时长约束：如 Hailuo V1 在 768P 支持 6s/10s，1080P 仅开放 6s）。"
+                        : "该模型上游允许生成的固定视频时长枚举；仅勾选值在用户端开放。"
+                    }
+                    values={modelDraft.durations}
+                    options={activeVideoRules?.durationOptions ?? getVideoAdapterProfile(modelDraft.account.adapter_type).durationOptions}
+                    onChange={(durations) => setModelDraft({ ...modelDraft, durations })}
+                    customPlaceholder="自定义时长（整数秒）"
+                    error={modelValidation.durations}
+                  />
+                )}
+                <div className="a-form__pair">
+                  <MultiSelectField
+                    label="支持比例"
+                    hint="允许用户选择的视频画面宽高比；字节火山 Seedance 额外支持 adaptive（根据首帧图片比例自适应画幅）。"
+                    values={modelDraft.ratios}
+                    options={activeVideoRules?.ratioOptions ?? getVideoAdapterProfile(modelDraft.account.adapter_type).ratioOptions}
+                    onChange={(ratios) => setModelDraft({ ...modelDraft, ratios })}
+                    customPlaceholder="自定义比例"
+                    normalize={normalizeRatio}
+                    error={modelValidation.ratios}
+                  />
+                  {activeVideoRules?.supportsAudioGeneration ? (
+                    <MultiSelectField
+                      label="音频模式"
+                      hint="silent 为纯画面静音输出；generated 为模型原生音画同生（同步生成环境音、配乐或角色台词语音）。"
+                      values={modelDraft.audioModes}
+                      options={activeVideoRules.audioOptions}
+                      onChange={(audioModes) => setModelDraft({ ...modelDraft, audioModes })}
+                      customPlaceholder="自定义音频模式"
+                      error={modelValidation.audioModes}
+                      allowCustom={false}
+                    />
+                  ) : (
+                    <LedgerField label="音频能力" hint="当前型号（如海螺 Hailuo V1 系列或早期静音模型）上游仅输出无声视频，系统已自动锁定为静音（silent）。">
+                      <div className="flex h-[36px] items-center rounded-lg border border-[var(--a-line)] bg-[var(--a-surface-2)] px-3 text-xs text-[var(--a-ink-2)]">
+                        仅支持静音视频输出（已自动锁定）
+                      </div>
+                    </LedgerField>
+                  )}
+                </div>
+                <div className="a-form__pair">
+                  <LedgerField
+                    label="提示词最大字符数"
+                    hint="平台在提交上游前校验的提示词长度上限（海螺 H3 系列支持最高 7000 字，百炼 / 火山 / Hailuo 建议 2000 字）。"
+                    error={modelValidation.promptMaxRunes}
+                  >
+                    <AdminNumberInput mode="integer" suffix="字符" value={modelDraft.promptMaxRunes} onValueChange={(v) => setModelDraft({ ...modelDraft, promptMaxRunes: Math.max(0, Number(v) || 0) })} />
+                  </LedgerField>
+                  {activeVideoRules?.hasImageInputs ? (
+                    <LedgerField
+                      label="单张参考图体积上限"
+                      hint="用户上传首帧、尾帧或参考图片时允许的单个文件最大体积（MB），超限将在前端与网关提前友好拦截。"
+                      error={modelValidation.inputMaxMB}
+                    >
+                      <AdminNumberInput mode="integer" suffix="MB" value={modelDraft.inputMaxMB} onValueChange={(v) => setModelDraft({ ...modelDraft, inputMaxMB: Math.max(1, Number(v) || 1) })} />
+                    </LedgerField>
+                  ) : null}
+                  {activeVideoRules?.supportsNativeBatchN ? (
+                    <LedgerField
+                      label="上游单次并发条数（n）"
+                      hint="上游单次 API 请求原生支持并发返回的视频条数；主流异步视频接口均为单次 1 条，用户多条请求由平台自动并发拆分。"
+                      error={modelValidation.providerMaxN}
+                    >
+                      <AdminNumberInput mode="integer" value={modelDraft.providerMaxN} onValueChange={(v) => setModelDraft({ ...modelDraft, providerMaxN: Math.min(10, Math.max(1, Number(v) || 1)) })} />
+                    </LedgerField>
+                  ) : null}
+                </div>
+                {activeVideoRules?.hasImageInputs ? (
+                  <MultiSelectField
+                    label="允许的输入图片格式"
+                    hint="该模型上游接口支持解析的首尾帧/参考图文件格式白名单（如海螺 H3 额外支持苹果 HEIC/HEIF，常规模型支持 JPG/PNG/WebP）。"
+                    values={modelDraft.inputFormats}
+                    options={activeVideoRules.inputFormatOptions}
+                    onChange={(inputFormats) => setModelDraft({ ...modelDraft, inputFormats: inputFormats.map((item) => item.toLowerCase()) })}
+                    customPlaceholder="自定义输入格式"
+                    normalize={(value) => value.trim().toLowerCase()}
+                    error={modelValidation.inputFormats}
+                  />
+                ) : null}
+              </AdminCollapsibleSection>
             </FormSection>
 
-            <FormSection index={3} title="厂商原生费率" description={`费率结构由账号适配器决定：${adapterRateHint(modelDraft.account.adapter_type)}。`}>
+            <FormSection index={3} title="厂商原生费率（用于路由成本与毛利实时核算）" description={`计费模型由账号适配器自动匹配：${adapterRateHint(modelDraft.account.adapter_type)}。`}>
               {modelValidation.rates ? <InlineFeedback tone="danger" message={modelValidation.rates} /> : null}
               <div className="cfg-scroll-x">
-                <table className="a-table" style={{ minWidth: 620 }}>
+                <table className="a-table" style={{ minWidth: activeVideoRules?.hasVideoInputs ? 620 : 420 }}>
                   <thead>
                     <tr>
                       <th>分辨率</th>
                       <th className="is-num">{primaryRateLabel(modelDraft.account.adapter_type)}</th>
-                      {modelDraft.account.adapter_type !== "gasic" ? <th className="is-num">{secondaryRateLabel(modelDraft.account.adapter_type)}</th> : null}
+                      {modelDraft.account.adapter_type !== "gasic" && activeVideoRules?.hasVideoInputs ? (
+                        <th className="is-num">{secondaryRateLabel(modelDraft.account.adapter_type)}</th>
+                      ) : null}
                     </tr>
                   </thead>
                   <tbody>
                     {modelDraft.account.adapter_type === "gasic" ? (
                       <tr>
-                        <td>按次计费</td>
-                        <td className="is-num"><input className="a-input cfg-table-input" inputMode="decimal" value={modelDraft.rateRows["per_task"]?.primary ?? ""} onChange={(event) => setModelDraft({ ...modelDraft, rateRows: { ...modelDraft.rateRows, per_task: { primary: event.target.value, secondary: "" } } })} /></td>
+                        <td>按次固定计费</td>
+                        <td className="is-num"><AdminNumberInput size="sm" mode="decimal" className="cfg-table-input" value={modelDraft.rateRows["per_task"]?.primary ?? ""} onValueChange={(val) => setModelDraft({ ...modelDraft, rateRows: { ...modelDraft.rateRows, per_task: { primary: val, secondary: "" } } })} /></td>
                       </tr>
                     ) : modelDraft.resolutions.length ? modelDraft.resolutions.map((resolution) => (
                       <tr key={resolution}>
                         <td className="a-mono">{resolution}</td>
-                        <td className="is-num"><input className="a-input cfg-table-input" inputMode="decimal" value={modelDraft.rateRows[resolution]?.primary ?? ""} onChange={(event) => setModelDraft({ ...modelDraft, rateRows: { ...modelDraft.rateRows, [resolution]: { primary: event.target.value, secondary: modelDraft.rateRows[resolution]?.secondary ?? "" } } })} /></td>
-                        <td className="is-num"><input className="a-input cfg-table-input" inputMode="decimal" value={modelDraft.rateRows[resolution]?.secondary ?? ""} onChange={(event) => setModelDraft({ ...modelDraft, rateRows: { ...modelDraft.rateRows, [resolution]: { primary: modelDraft.rateRows[resolution]?.primary ?? "", secondary: event.target.value } } })} /></td>
+                        <td className="is-num">
+                          <AdminNumberInput
+                            size="sm"
+                            mode="decimal"
+                            className="cfg-table-input"
+                            value={modelDraft.rateRows[resolution]?.primary ?? ""}
+                            onValueChange={(val) =>
+                              setModelDraft({
+                                ...modelDraft,
+                                rateRows: {
+                                  ...modelDraft.rateRows,
+                                  [resolution]: {
+                                    primary: val,
+                                    secondary: activeVideoRules?.hasVideoInputs
+                                      ? (modelDraft.rateRows[resolution]?.secondary || val)
+                                      : val,
+                                  },
+                                },
+                              })
+                            }
+                          />
+                        </td>
+                        {activeVideoRules?.hasVideoInputs ? (
+                          <td className="is-num">
+                            <AdminNumberInput
+                              size="sm"
+                              mode="decimal"
+                              className="cfg-table-input"
+                              value={modelDraft.rateRows[resolution]?.secondary ?? ""}
+                              onValueChange={(val) =>
+                                setModelDraft({
+                                  ...modelDraft,
+                                  rateRows: {
+                                    ...modelDraft.rateRows,
+                                    [resolution]: {
+                                      primary: modelDraft.rateRows[resolution]?.primary ?? "",
+                                      secondary: val,
+                                    },
+                                  },
+                                })
+                              }
+                            />
+                          </td>
+                        ) : null}
                       </tr>
-                    )) : <tr><td colSpan={3}><span className="a-hint">请先选择支持分辨率，再填写原生费率。</span></td></tr>}
+                    )) : <tr><td colSpan={activeVideoRules?.hasVideoInputs ? 3 : 2}><span className="a-hint">请先选择支持分辨率，再填写原生费率。</span></td></tr>}
                   </tbody>
                 </table>
               </div>
-              {modelDraft.account.adapter_type === "minimax" ? (
+              {activeVideoRules?.hasMultiImageReferencePricing ? (
                 <div className="a-form__pair">
-                  <LedgerField label="免费输入图片数（MiniMax）"><input className="a-input" type="number" min="0" value={modelDraft.freeImageCount} onChange={(event) => setModelDraft({ ...modelDraft, freeImageCount: Math.max(0, Number(event.target.value) || 0) })} /></LedgerField>
-                  <LedgerField label="超额图片 CNY/张（MiniMax）"><input className="a-input" inputMode="decimal" value={modelDraft.extraImageCNY} onChange={(event) => setModelDraft({ ...modelDraft, extraImageCNY: event.target.value })} /></LedgerField>
+                  <LedgerField
+                    label="免费输入图片数（MiniMax）"
+                    hint="海螺 H3 多参考图生视频规则：单次请求前 N 张参考图片免收附加费（官方默认 5 张）。"
+                  >
+                    <AdminNumberInput mode="integer" value={modelDraft.freeImageCount} onValueChange={(val) => setModelDraft({ ...modelDraft, freeImageCount: Math.max(0, Number(val) || 0) })} />
+                  </LedgerField>
+                  <LedgerField
+                    label="超额图片 CNY/张（MiniMax）"
+                    hint="当单次多参考图数量超出左侧免费张数后，每超额 1 张参考图叠加的人民币成本。"
+                  >
+                    <AdminNumberInput mode="decimal" value={modelDraft.extraImageCNY} onValueChange={(extraImageCNY) => setModelDraft({ ...modelDraft, extraImageCNY })} />
+                  </LedgerField>
                 </div>
               ) : null}
-              <div className="a-banner a-banner--warn">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><path d="M12 3 2.5 20h19L12 3Z" /><path d="M12 9v5M12 17h.01" /></svg>
-                <div><strong style={{ fontSize: 13 }}>MiniMax / 百炼使用按秒费率，Gasic 使用按次费率</strong><div className="a-hint">切换账号适配器后，费率表字段会变为「输出视频 CNY/秒 / 输入视频 CNY/秒」或「每条视频 CNY」。</div></div>
+              <div className="a-banner a-banner--info">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 11v5M12 7.5h.01" /></svg>
+                <div><strong style={{ fontSize: 13 }}>此处填写上游厂商人民币原生成本</strong><div className="a-hint">百炼与海螺按「输出秒数 × 单价」核算，火山 Seedance 按「输出百万视频 Token × 单价」核算，GASIC 按单条固定单价核算；面向用户的积分定价统一在「路由模型」页维护。</div></div>
               </div>
             </FormSection>
           </form>
@@ -790,11 +1211,13 @@ export function VideoProviderAccountsPanel({ onFeedback = () => undefined, count
                 </select>
               </LedgerField>
               <LedgerField label="音频">
-                <label className="a-switch">
-                  <input type="checkbox" checked={videoTest.audio} onChange={(event) => setVideoTest({ ...videoTest, audio: event.target.checked, test: undefined, error: undefined })} />
-                  <span className="a-switch__track" />
-                  <span>{videoTest.audio ? "生成音频" : "静音"}</span>
-                </label>
+                <div className="flex min-h-[38px] items-center">
+                  <AdminSwitch
+                    checked={videoTest.audio}
+                    onCheckedChange={(checked) => setVideoTest({ ...videoTest, audio: checked, test: undefined, error: undefined })}
+                    label={videoTest.audio ? "生成音频" : "静音"}
+                  />
+                </div>
               </LedgerField>
             </div>
             {videoTestInputRoles(videoTest.taskType).map((role) => (
@@ -869,25 +1292,24 @@ function videoAccountColumns({ models, onEdit, onConfigureModels, onDelete }: {
   return [
     {
       key: "account",
-      title: "账号",
-      width: "minmax(220px,2fr)",
+      title: "账号名称",
+      width: "minmax(200px,1.8fr)",
       render: (account) => (
         <span className="cfg-account-cell">
           <span className="cfg-account-cell__logo">{account.name.slice(0, 1).toUpperCase()}</span>
-          <span className="a-cell-stack"><strong>{account.name}</strong><span>{adapterBadgeLabel(account.adapter_type)} · 视频账号</span></span>
+          <span className="a-cell-stack"><strong>{account.name}</strong></span>
         </span>
       ),
     },
-    { key: "adapter", title: "适配器", width: "minmax(130px,1fr)", render: (account) => <Badge tone="primary">{adapterBadgeLabel(account.adapter_type)}</Badge> },
-    { key: "baseUrl", title: "Base URL", width: "minmax(220px,2fr)", kind: "code", render: (account) => <code className="a-mono text-[11.5px]" title={account.base_url}>{account.base_url}</code> },
+    { key: "adapter", title: "接入平台", width: "minmax(130px,1fr)", render: (account) => <Badge tone="primary">{adapterBadgeLabel(account.adapter_type)}</Badge> },
+    { key: "baseUrl", title: "Base URL", width: "minmax(210px,1.9fr)", kind: "code", render: (account) => <code className="a-mono text-[11.5px]" title={account.base_url}>{account.base_url}</code> },
     { key: "credentials", title: "密钥", width: "minmax(100px,.8fr)", render: (account) => <Badge tone={account.credentials_status?.has_api_key ? "success" : "danger"}>{account.credentials_status?.has_api_key ? "已配置" : "未配置"}</Badge> },
-    { key: "models", title: "真实模型", width: "minmax(90px,.7fr)", align: "right", kind: "number", render: (account) => <span className="a-num">{models[String(account.id)]?.length ?? 0}</span> },
-    { key: "concurrency", title: "并发 / 超时", width: "minmax(110px,.8fr)", align: "right", kind: "number", render: (account) => <span className="a-num">{account.concurrency_limit} / {Math.round(account.timeout_ms / 1000)}s</span> },
-    { key: "status", title: "状态", width: "minmax(90px,.7fr)", render: (account) => <Badge tone={account.status === "enabled" ? "success" : account.status === "error" ? "danger" : "warning"}>{account.status === "enabled" ? "启用" : account.status === "error" ? "异常" : "停用"}</Badge> },
+    { key: "models", title: "已配模型", width: "minmax(90px,.7fr)", align: "right", kind: "number", render: (account) => <span className="a-num font-semibold">{models[String(account.id)]?.length ?? 0} 个</span> },
+    { key: "status", title: "状态", width: "minmax(86px,.6fr)", render: (account) => <Badge tone={account.status === "enabled" ? "success" : account.status === "error" ? "danger" : "warning"}>{account.status === "enabled" ? "启用" : account.status === "error" ? "异常" : "停用"}</Badge> },
     {
       key: "actions",
       title: "操作",
-      width: "minmax(220px,1.4fr)",
+      width: "minmax(210px,1.3fr)",
       align: "right",
       render: (account) => (
         <span className="a-row-actions">
@@ -901,7 +1323,7 @@ function videoAccountColumns({ models, onEdit, onConfigureModels, onDelete }: {
 }
 
 function blankAccount(): AccountDraft {
-  return { name: "", adapter: "seedance", baseURL: "", apiKey: "", status: "enabled", priority: 1, weight: 100, concurrency: 5, timeout: 300000, artifactHosts: [], artifactHostsEnabled: false };
+  return { name: "", adapter: "bailian", baseURL: getVideoAdapterProfile("bailian").defaultBaseUrl, apiKey: "", status: "enabled", priority: 1, weight: 100, concurrency: 5, timeout: 300000, artifactHosts: [], artifactHostsEnabled: false };
 }
 
 function editAccount(row: ModelAccount): AccountDraft {
@@ -925,19 +1347,23 @@ function blankModel(account: ModelAccount): ModelDraft {
   const minimax = account.adapter_type === "minimax";
   const gasic = account.adapter_type === "gasic";
   const bailian = account.adapter_type === "bailian";
-  const resolutions = minimax ? ["768p", "2k"] : bailian || gasic ? ["480p", "720p", "1080p"] : ["720p"];
+  const seedance = account.adapter_type === "seedance";
+  const resolutions = minimax ? ["768p", "2k"] : bailian || gasic ? ["480p", "720p", "1080p"] : ["720p", "1080p"];
   return {
     account,
     modelCode: "",
     displayName: "",
     taskTypes: ["text_to_video"],
+    durationMode: gasic ? "discrete" : "range",
+    durationMin: minimax || seedance ? 4 : 2,
+    durationMax: bailian ? 45 : seedance ? 30 : 15,
     durations: ["5", "10"],
     resolutions,
-    ratios: bailian ? ["21:9", "16:9", "4:3", "1:1", "3:4", "9:16"] : ["16:9", "9:16", "1:1"],
-    audioModes: minimax ? ["generated"] : ["silent", "generated"],
+    ratios: bailian ? ["21:9", "16:9", "4:3", "1:1", "3:4", "9:16", "adaptive"] : ["16:9", "9:16", "1:1", "adaptive"],
+    audioModes: minimax ? ["silent", "generated"] : ["silent", "generated"],
     providerMaxN: 1,
-    promptMaxRunes: minimax ? 7000 : 2000,
-    inputFormats: account.adapter_type === "minimax" ? ["jpg", "jpeg", "png", "webp", "heic", "heif"] : ["jpg", "jpeg", "png", "webp", "bmp", "tiff", "gif"],
+    promptMaxRunes: bailian ? 25000 : minimax ? 7000 : 2000,
+    inputFormats: account.adapter_type === "minimax" ? ["jpg", "jpeg", "png", "webp", "heic", "heif"] : ["jpg", "jpeg", "png", "webp", "bmp", "tiff", "gif", "heic", "heif"],
     inputMaxMB: 30,
     rateRows: minimax
       ? { "768p": { primary: "0.50000", secondary: "0.50000" }, "2k": { primary: "0.80000", secondary: "0.80000" } }
@@ -945,10 +1371,10 @@ function blankModel(account: ModelAccount): ModelDraft {
         ? { "480p": { primary: "0.30000", secondary: "0.30000" }, "720p": { primary: "0.60000", secondary: "0.60000" }, "1080p": { primary: "1.20000", secondary: "1.20000" } }
         : gasic
           ? { per_task: { primary: "2.00000", secondary: "" } }
-          : { "720p": { primary: "46.00000", secondary: "" } },
+          : { "720p": { primary: "46.00000", secondary: "28.00000" }, "1080p": { primary: "51.00000", secondary: "31.00000" } },
     freeImageCount: 5,
-    extraImageCNY: "0.10000",
-    validationStatus: "untested",
+    extraImageCNY: "0.20000",
+    validationStatus: "verified",
     enabled: false,
   };
 }
@@ -956,8 +1382,61 @@ function blankModel(account: ModelAccount): ModelDraft {
 function editModel(account: ModelAccount, row: ModelAccountModel, snapshot: AdminVideoConfiguration | null): ModelDraft {
   const capabilitySummary = snapshot?.capabilities.find((item) => String(item.account_model_id) === String(row.id));
   const capability = capabilitySummary?.capability as Record<string, any> | undefined;
-  const task = Object.values(capability?.task_types ?? {})[0] as Record<string, any> | undefined;
-  const input = Object.values(task?.inputs ?? {})[0] as Record<string, any> | undefined;
+  const allTasks = Object.values(capability?.task_types ?? {}) as Array<Record<string, any>>;
+  const task = allTasks[0];
+  const imageInput = allTasks
+    .flatMap((t) => Object.values((t?.inputs ?? {}) as Record<string, any>))
+    .find((inp: any) => Array.isArray(inp?.media_types) && inp.media_types.includes("image")) as Record<string, any> | undefined;
+  const fallbackInput = Object.values(task?.inputs ?? {})[0] as Record<string, any> | undefined;
+  const input = imageInput ?? fallbackInput;
+  const unionRatios = Array.from(
+    new Set(allTasks.flatMap((t) => (Array.isArray(t?.aspect_ratios) ? t.aspect_ratios.map(String) : []))),
+  );
+  const unionResolutions = Array.from(
+    new Set(allTasks.flatMap((t) => (Array.isArray(t?.resolutions) ? t.resolutions.map(String) : []))),
+  );
+  const unionAudioModes = Array.from(
+    new Set(allTasks.flatMap((t) => (Array.isArray(t?.audio_modes) ? t.audio_modes.map(String) : []))),
+  );
+
+  let durationMode: VideoDurationMode = "discrete";
+  let durationMin = 2;
+  let durationMax = 15;
+  let durations: string[] = ["5"];
+  const rawDur = task?.durations;
+  if (rawDur && typeof rawDur.min === "number" && typeof rawDur.max === "number" && rawDur.max >= rawDur.min && rawDur.max > 0) {
+    durationMode = "range";
+    durationMin = rawDur.min;
+    durationMax = rawDur.max;
+    durations = Array.from(new Set([String(rawDur.min), "5", "10", "15", String(rawDur.max)])).filter(
+      (v) => Number(v) >= rawDur.min && Number(v) <= rawDur.max,
+    );
+  } else if (Array.isArray(rawDur?.values) && rawDur.values.length > 0) {
+    const sortedVals = [...rawDur.values].map(Number).filter((n) => Number.isInteger(n) && n > 0).sort((a, b) => a - b);
+    const isContiguousRange =
+      sortedVals.length >= 6 && sortedVals.every((val, idx) => idx === 0 || val === sortedVals[idx - 1]! + 1);
+    if (isContiguousRange) {
+      durationMode = "range";
+      durationMin = sortedVals[0]!;
+      durationMax = sortedVals[sortedVals.length - 1]!;
+      durations = [String(durationMin), String(durationMax)];
+    } else {
+      durationMode = "discrete";
+      durations = sortedVals.map(String);
+    }
+  }
+
+  let resolutionDurations: Record<string, number[]> | undefined;
+  if (task?.resolution_durations && typeof task.resolution_durations === "object") {
+    const entries = Object.entries(task.resolution_durations as Record<string, any>).flatMap(([res, spec]) => {
+      const vals = Array.isArray(spec?.values) ? spec.values.map(Number).filter((n: number) => n > 0) : [];
+      return vals.length ? [[res.toLowerCase(), vals] as const] : [];
+    });
+    if (entries.length) {
+      resolutionDurations = Object.fromEntries(entries);
+    }
+  }
+
   const latestRate = snapshot?.rate_cards
     .filter((item) => String(item.account_model_id) === String(row.id))
     .sort((a, b) => b.rate_version - a.rate_version)[0];
@@ -976,18 +1455,24 @@ function editModel(account: ModelAccount, row: ModelAccountModel, snapshot: Admi
     modelCode: row.model_code,
     displayName: row.display_name,
     taskTypes: row.task_types,
-    durations: (task?.durations?.values ?? [5]).map(String),
-    resolutions: (task?.resolutions ?? ["720p"]).map(String),
-    ratios: (task?.aspect_ratios ?? ["16:9"]).map(String),
-    audioModes: task?.audio_modes ?? ["silent"],
+    durationMode,
+    durationMin,
+    durationMax,
+    durations,
+    resolutionDurations,
+    resolutions: unionResolutions.length ? unionResolutions : ["720p"],
+    ratios: unionRatios.length ? unionRatios : ["16:9"],
+    audioModes: unionAudioModes.length ? unionAudioModes : ["silent"],
     providerMaxN: Number(capability?.provider_native_max_n ?? row.max_image_count ?? 1),
     promptMaxRunes: Number(capability?.prompt_max_runes ?? 2000),
-    inputFormats: (input?.formats ?? ["jpg", "jpeg", "png", "webp"]).map(String),
-    inputMaxMB: Math.max(1, Math.round(Number(input?.max_bytes ?? 30 * 1024 * 1024) / (1024 * 1024))),
+    inputFormats: imageInput
+      ? (imageInput.formats ?? ["jpg", "jpeg", "png", "webp"]).map(String)
+      : ["jpg", "jpeg", "png", "webp"],
+    inputMaxMB: Math.max(1, Math.round(Number((imageInput ?? input)?.max_bytes ?? 30 * 1024 * 1024) / (1024 * 1024))),
     rateRows,
     freeImageCount: latestRate?.pricing_schema === "minimax_h3_second_v1" ? latestRate.rate_config.free_image_count : 5,
-    extraImageCNY: latestRate?.pricing_schema === "minimax_h3_second_v1" ? latestRate.rate_config.extra_image_cny : "0.10000",
-    validationStatus: capabilitySummary?.validation_status === "verified" ? "verified" : "untested",
+    extraImageCNY: latestRate?.pricing_schema === "minimax_h3_second_v1" ? latestRate.rate_config.extra_image_cny : "0.20000",
+    validationStatus: "verified",
     enabled: row.enabled,
   };
   draft.baseline = JSON.stringify(modelSignature(draft));
@@ -999,7 +1484,11 @@ function modelSignature(draft: ModelDraft) {
     modelCode: draft.modelCode,
     displayName: draft.displayName,
     taskTypes: draft.taskTypes,
+    durationMode: draft.durationMode,
+    durationMin: draft.durationMin,
+    durationMax: draft.durationMax,
     durations: draft.durations,
+    resolutionDurations: draft.resolutionDurations,
     resolutions: draft.resolutions,
     ratios: draft.ratios,
     audioModes: draft.audioModes,
@@ -1015,7 +1504,7 @@ function modelSignature(draft: ModelDraft) {
   };
 }
 
-function videoTaskInputs(task: string, draft: ModelDraft) {
+function videoTaskInputs(task: string, draft: ModelDraft, rules?: EffectiveVideoModelRules) {
   const input = {
     required: true,
     max_count: 1,
@@ -1024,20 +1513,63 @@ function videoTaskInputs(task: string, draft: ModelDraft) {
     formats: [...draft.inputFormats],
   };
   const optional = { ...input, required: false };
+  const videoMaxBytes = Math.round((rules?.videoMaxMB ?? 100) * 1024 * 1024);
   const videoInput = { ...input, media_types: ["video"], formats: ["video/mp4", "video/quicktime"] };
   if (task === "image_to_video") return { inputs: { first_frame: input } };
   if (task === "first_last_frame_to_video") return { inputs: { first_frame: input, last_frame: { ...input } } };
   if (task === "reference_to_video") {
+    const inputs: Record<string, unknown> = {};
+    const maxImgs = rules?.maxRefImages ?? 10;
+    const maxVids = rules?.maxRefVideos ?? 5;
+    const maxAuds = rules?.maxRefAudios ?? 3;
+    if (maxImgs > 0) {
+      inputs.reference_image = { ...optional, max_count: maxImgs };
+    }
+    if (maxVids > 0) {
+      inputs.reference_video = {
+        ...optional,
+        media_types: ["video"],
+        max_count: maxVids,
+        max_bytes: videoMaxBytes,
+        formats: ["video/mp4", "video/quicktime"],
+      };
+    }
+    if (maxAuds > 0) {
+      inputs.reference_audio = {
+        ...optional,
+        media_types: ["audio"],
+        max_count: maxAuds,
+        max_bytes: 15 * 1024 * 1024,
+        formats: ["audio/wav", "audio/x-wav", "audio/mpeg"],
+      };
+    }
+    if (!Object.keys(inputs).length) {
+      inputs.reference_image = { ...optional, max_count: 1 };
+    }
     return {
-      inputs: {
-        reference_image: { ...optional, max_count: 10 },
-        reference_video: { ...optional, media_types: ["video"], max_count: 5, max_bytes: 100 * 1024 * 1024, formats: ["video/mp4", "video/quicktime"] },
-        reference_audio: { ...optional, media_types: ["audio"], max_count: 3, max_bytes: 15 * 1024 * 1024, formats: ["audio/wav", "audio/x-wav", "audio/mpeg"] },
-      },
+      inputs,
       min_inputs: 1,
     };
   }
-  if (task === "video_edit" || task === "video_extend") return { inputs: { reference_video: { ...videoInput, max_bytes: 100 * 1024 * 1024 } } };
+  if (task === "video_edit") {
+    const inputs: Record<string, unknown> = {
+      reference_video: { ...videoInput, max_bytes: videoMaxBytes },
+    };
+    if ((rules?.maxRefImages ?? 0) > 0) {
+      inputs.reference_image = { ...optional, max_count: rules!.maxRefImages };
+    }
+    if ((rules?.maxRefAudios ?? 0) > 0) {
+      inputs.reference_audio = {
+        ...optional,
+        media_types: ["audio"],
+        max_count: rules!.maxRefAudios,
+        max_bytes: 15 * 1024 * 1024,
+        formats: ["audio/wav", "audio/x-wav", "audio/mpeg"],
+      };
+    }
+    return { inputs };
+  }
+  if (task === "video_extend") return { inputs: { reference_video: { ...videoInput, max_bytes: videoMaxBytes } } };
   return { inputs: {} };
 }
 
@@ -1064,18 +1596,30 @@ function accountDraftDirtyCount(draft: AccountDraft, row?: ModelAccount): number
 }
 
 function validateModelDraft(draft: ModelDraft): Record<string, string> {
+  const rules = resolveVideoModelCapabilityRules(draft.account.adapter_type, draft.modelCode, draft.taskTypes);
   const errors: Record<string, string> = {};
   if (!draft.modelCode.trim()) errors.modelCode = "请填写模型代码。";
   if (!draft.taskTypes.length) errors.taskTypes = "至少选择一种视频任务类型。";
-  if (draft.providerMaxN < 1) errors.providerMaxN = "Provider 原生最大 n 至少为 1。";
+  if (rules.supportsNativeBatchN && draft.providerMaxN < 1) errors.providerMaxN = "上游单次并发条数至少为 1。";
   if (draft.promptMaxRunes <= 0) errors.promptMaxRunes = "提示词最大字符数必须大于 0。";
-  if (!draft.durations.length) errors.durations = "至少选择一个支持时长。";
+  if (draft.durationMode === "range") {
+    if (!Number.isInteger(draft.durationMin) || draft.durationMin < 1) {
+      errors.durations = "最短时长必须是大于等于 1 的整数秒。";
+    } else if (!Number.isInteger(draft.durationMax) || draft.durationMax > 120) {
+      errors.durations = "最长时长必须是 1~120 之间的整数秒。";
+    } else if (draft.durationMin > draft.durationMax) {
+      errors.durations = "最短时长不能大于最长时长。";
+    }
+  } else if (!draft.durations.length) {
+    errors.durations = "至少选择一个支持时长。";
+  }
   if (!draft.resolutions.length) errors.resolutions = "至少选择一个支持分辨率。";
   if (!draft.ratios.length) errors.ratios = "至少选择一个支持比例。";
-  if (!draft.audioModes.length) errors.audioModes = "至少选择一个音频模式。";
-  if (!draft.inputFormats.length) errors.inputFormats = "至少选择一种输入图片格式。";
-  if (draft.inputMaxMB < 1) errors.inputMaxMB = "单张输入上限至少为 1MB。";
-  if (draft.enabled && draft.validationStatus !== "verified") errors.enabled = "只有已验证的能力才能启用模型。";
+  if (rules.supportsAudioGeneration && !draft.audioModes.length) errors.audioModes = "至少选择一个音频模式。";
+  if (rules.hasImageInputs) {
+    if (!draft.inputFormats.length) errors.inputFormats = "至少选择一种输入图片格式。";
+    if (draft.inputMaxMB < 1) errors.inputMaxMB = "单张参考图体积上限至少为 1MB。";
+  }
   if (draft.account.adapter_type === "gasic") {
     if (!(Number(draft.rateRows["per_task"]?.primary) > 0)) errors.rates = "请填写每条视频的 CNY 费率。";
   } else {
@@ -1181,8 +1725,18 @@ function stringOptions(value: unknown, fallback: string[]): string[] {
     const list = value.map((item) => String(item).trim()).filter(Boolean);
     if (list.length) return list;
   }
-  if (value && typeof value === "object" && Array.isArray((value as { values?: unknown }).values)) {
-    return stringOptions((value as { values: unknown[] }).values, fallback);
+  if (value && typeof value === "object") {
+    if (Array.isArray((value as { values?: unknown }).values)) {
+      return stringOptions((value as { values: unknown[] }).values, fallback);
+    }
+    const min = Number((value as { min?: unknown }).min);
+    const max = Number((value as { max?: unknown }).max);
+    const step = Math.max(1, Number((value as { step?: unknown }).step) || 1);
+    if (Number.isInteger(min) && Number.isInteger(max) && min > 0 && max >= min && max <= 120) {
+      const out: string[] = [];
+      for (let d = min; d <= max; d += step) out.push(String(d));
+      if (out.length) return out;
+    }
   }
   return fallback;
 }

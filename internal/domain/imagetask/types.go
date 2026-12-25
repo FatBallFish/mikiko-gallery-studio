@@ -16,6 +16,7 @@ const (
 	StatusSucceeded     = "succeeded"
 	StatusPartialFailed = "partial_failed"
 	StatusFailed        = "failed"
+	StatusCancelled     = "cancelled"
 	StatusRejected      = "rejected"
 	StatusDeleted       = "deleted"
 )
@@ -26,6 +27,7 @@ const (
 	ProgressStagePersisting = "persisting"
 	ProgressStageSettling   = "settling"
 	ProgressStageCompleted  = "completed"
+	ProgressStageCancelled  = "cancelled"
 	ProgressStageFailed     = "failed"
 )
 
@@ -285,6 +287,8 @@ type Task struct {
 	GenerationSnapshot    GenerationSnapshot            `json:"-"`
 	CreatedAt             time.Time                     `json:"created_at"`
 	UpdatedAt             time.Time                     `json:"updated_at"`
+	StartedAt             *time.Time                    `json:"started_at,omitempty"`
+	FinishedAt            *time.Time                    `json:"finished_at,omitempty"`
 }
 
 type PromptReferenceInput struct {

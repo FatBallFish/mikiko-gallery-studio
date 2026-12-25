@@ -76,6 +76,10 @@ func newNormalMux(api *handlers.API, system *handlers.SystemAPI, corsAllowedOrig
 		mux.HandleFunc("/api/agent/gallery/v1/images/", api.HandleAgentGalleryImageDetail)
 		mux.HandleFunc("/api/agent/media/v1/groups", api.HandleMediaGroups)
 		mux.HandleFunc("/api/agent/media/v1/video-publications/", api.HandleVideoPublication)
+		mux.HandleFunc("/api/public/v1/catalog", api.HandlePublicCatalog)
+		mux.HandleFunc("/api/public/v1/director-presets", api.HandlePublicDirectorPresets)
+		mux.HandleFunc("/api/public/v1/director-presets/samples/", api.HandleDirectorPresetSample)
+		mux.HandleFunc("/api/public/v1/text-agents", api.HandlePublicTextAgents)
 		mux.HandleFunc("/api/public/v1/media", api.HandlePublicFeed)
 		mux.HandleFunc("/api/public/v1/videos", api.HandlePublicVideos)
 		mux.HandleFunc("/api/public/v1/videos/", api.HandlePublicVideoDetail)
@@ -109,6 +113,9 @@ func newNormalMux(api *handlers.API, system *handlers.SystemAPI, corsAllowedOrig
 		mux.HandleFunc("/api/agent/billing/v1/estimate", api.HandleEstimate)
 		mux.HandleFunc("/api/agent/text/v1/prompt-optimizations/estimate", api.HandlePromptOptimizationEstimate)
 		mux.HandleFunc("/api/agent/text/v1/prompt-optimizations", api.HandlePromptOptimization)
+		mux.HandleFunc("/api/agent/text/v1/script/generate", api.HandleAgentScriptGenerate)
+		mux.HandleFunc("/api/agent/text/v1/script/extract-assets", api.HandleAgentScriptExtractAssets)
+		mux.HandleFunc("/api/agent/text/v1/script/synthesize-prompts", api.HandleAgentScriptSynthesizePrompts)
 		mux.HandleFunc("/api/agent/account/v1/api-keys", api.HandleAgentAPIKeys)
 		mux.HandleFunc("/api/agent/account/v1/api-keys/", api.HandleAgentAPIKeyDetail)
 		mux.HandleFunc("/api/agent/developer/v1/api-keys", api.HandleDeveloperAPIKeys)
@@ -139,6 +146,8 @@ func newNormalMux(api *handlers.API, system *handlers.SystemAPI, corsAllowedOrig
 				api.ImageTaskLayerArchive(w, r)
 			case strings.HasSuffix(r.URL.Path, "/layers"):
 				api.ImageTaskLayers(w, r)
+			case strings.HasSuffix(r.URL.Path, ":cancel") || strings.HasSuffix(r.URL.Path, "/cancel"):
+				api.HandleAgentTaskCancel(w, r)
 			default:
 				api.HandleAgentTaskDetail(w, r)
 			}
@@ -238,6 +247,9 @@ func newNormalMux(api *handlers.API, system *handlers.SystemAPI, corsAllowedOrig
 		mux.HandleFunc("/api/ops/admin/v1/cashier/webhook-events/", api.HandleAdminCashierWebhookEventDetail)
 		mux.HandleFunc("/api/ops/admin/v1/config-tabs", api.HandleAdminConfigTabs)
 		mux.HandleFunc("/api/ops/admin/v1/config-tabs/", api.HandleAdminConfigTabDetail)
+		mux.HandleFunc("/api/ops/admin/v1/director-presets", api.HandleAdminDirectorPresets)
+		mux.HandleFunc("/api/ops/admin/v1/text-agents", api.HandleAdminTextAgents)
+		mux.HandleFunc("/api/ops/admin/v1/text-agents:test", api.HandleAdminTestTextAgent)
 		mux.HandleFunc("/api/ops/admin/v1/storage-configs", api.HandleAdminStorageConfigs)
 		mux.HandleFunc("/api/ops/admin/v1/storage-configs:probe", api.HandleAdminStorageConfigProbe)
 		mux.HandleFunc("/api/ops/admin/v1/storage-configs/", api.HandleAdminStorageConfigDetail)
@@ -347,6 +359,15 @@ func splitSupplementalAbsolutePath(path string) ([]string, bool) {
 }
 
 var supplementalNormalExactRoutes = map[string]map[string]bool{
+	"/api/public/v1/catalog":                            {http.MethodGet: true},
+	"/api/public/v1/director-presets":                   {http.MethodGet: true},
+	"/api/ops/admin/v1/director-presets":                {http.MethodGet: true, http.MethodPut: true},
+	"/api/public/v1/text-agents":                        {http.MethodGet: true},
+	"/api/ops/admin/v1/text-agents":                     {http.MethodGet: true, http.MethodPut: true},
+	"/api/ops/admin/v1/text-agents:test":                {http.MethodPost: true},
+	"/api/agent/text/v1/script/generate":                {http.MethodPost: true},
+	"/api/agent/text/v1/script/extract-assets":          {http.MethodPost: true},
+	"/api/agent/text/v1/script/synthesize-prompts":      {http.MethodPost: true},
 	"/api/agent/auth/v1/password/reset":                 {http.MethodPost: true},
 	"/api/agent/user/v1/preferences":                    {http.MethodPut: true},
 	"/api/agent/user/v1/avatar":                         {http.MethodPost: true},
@@ -371,6 +392,7 @@ var supplementalNormalExactRoutes = map[string]map[string]bool{
 }
 
 var supplementalNormalTemplateRoutes = map[string]map[string]bool{
+	"/api/public/v1/director-presets/samples/{sample_key}":         {http.MethodGet: true},
 	"/api/agent/developer/v1/api-keys/{key_id}":                    {http.MethodPut: true, http.MethodPatch: true, http.MethodDelete: true},
 	"/api/agent/developer/v1/api-keys/{key_id}/reset-secret":       {http.MethodPost: true},
 	"/api/agent/gallery/v1/images/{image_id}":                      {http.MethodDelete: true},

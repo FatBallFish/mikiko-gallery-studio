@@ -94,6 +94,7 @@ type Run struct {
 	IdempotencyKey    string          `json:"-"`
 	ErrorCode         string          `json:"error_code,omitempty"`
 	ErrorMessage      string          `json:"error_message,omitempty"`
+	StartedAt         *time.Time      `json:"started_at,omitempty"`
 	CreatedAt         time.Time       `json:"created_at"`
 	UpdatedAt         time.Time       `json:"updated_at"`
 }
@@ -201,6 +202,7 @@ type TaskStatus struct {
 	ResultAssetIDs  []uuid.UUID
 	ErrorCode       string
 	ErrorMessage    string
+	StartedAt       *time.Time
 }
 type Generator interface {
 	Estimate(context.Context, GenerationSubmission) (Estimate, error)
@@ -402,6 +404,20 @@ func (s *Service) ListRuns(ctx context.Context, userID int64, canvasID uuid.UUID
 				}
 			}
 		}
+	} else if s.generator != nil {
+		for i := range runs {
+			if runs[i].Status.Active() && runs[i].Status != RunStatusSubmitting {
+				if st, stErr := s.generator.Status(ctx, userID, runs[i].TaskKind, runs[i].TaskID); stErr == nil {
+					runs[i].StartedAt = st.StartedAt
+					if runs[i].ProgressStage == "" {
+						runs[i].ProgressStage = st.ProgressStage
+					}
+					if runs[i].ProgressMessage == "" {
+						runs[i].ProgressMessage = st.ProgressMessage
+					}
+				}
+			}
+		}
 	}
 	for i := range runs {
 		// Historical runs may carry raw vendor text; serve the unified code
@@ -441,6 +457,7 @@ func (s *Service) RefreshRun(ctx context.Context, userID int64, canvasID, runID 
 		updated, err = s.attachSucceededResults(ctx, updated)
 	}
 	updated.ProgressStage, updated.ProgressMessage = status.ProgressStage, status.ProgressMessage
+	updated.StartedAt = status.StartedAt
 	return updated, err
 }
 func (s *Service) CancelRun(ctx context.Context, userID int64, canvasID, runID uuid.UUID) (Run, error) {
@@ -477,6 +494,25 @@ func (s *Service) AttachResults(ctx context.Context, req AttachResultsRequest) (
 		layers, err := s.runLayers(ctx, run)
 		if err != nil {
 			return Run{}, err
+		}
+		// If unplaced occurred solely due to a transient optimistic revision bump while the
+		// original integrated source node is still present and unfilled, attach directly in place
+		// instead of spawning an orphaned duplicate result node.
+		if len(layers) == 0 {
+			if canvas, getErr := s.store.Get(ctx, run.UserID, run.CanvasID); getErr == nil {
+				if source, ok := findNode(canvas.Document, run.NodeID); ok && domaincanvas.IsIntegrated(source.Type) && CanAttachToSource(run, canvas.Document) {
+					updatedNodes, nodes, edges := resultPlacement(run, source, canvas.Document, true, 0)
+					return s.store.AttachResults(ctx, AttachRecord{
+						UserID:          run.UserID,
+						CanvasID:        run.CanvasID,
+						RunID:           run.ID,
+						UpdatedNodes:    updatedNodes,
+						Nodes:           nodes,
+						Edges:           edges,
+						RecoverUnplaced: true,
+					})
+				}
+			}
 		}
 		nodes := recoveredResultPlacement(run, *req.RecoveryPosition)
 		if len(layers) > 0 {
@@ -847,11 +883,25 @@ func CanAttachToSource(run Run, document domaincanvas.DocumentV1) bool {
 	if !ok || current.Type != snapshot.Node.Type || strings.TrimSpace(current.AssetID) != "" {
 		return false
 	}
-	// Position, size and display title can change while a task runs.
+	// Position, size, display title, natural dimension hydration, and ephemeral quote tokens can change while a task runs.
 	signature := func(node domaincanvas.Node) string {
 		var payload map[string]any
 		_ = json.Unmarshal(node.Payload, &payload)
 		delete(payload, "title")
+		delete(payload, "width")
+		delete(payload, "height")
+		delete(payload, "natural_width")
+		delete(payload, "natural_height")
+		if draft, ok := payload["draft"].(map[string]any); ok {
+			draftCopy := make(map[string]any, len(draft))
+			for k, v := range draft {
+				if k == "quote_token" {
+					continue
+				}
+				draftCopy[k] = v
+			}
+			payload["draft"] = draftCopy
+		}
 		raw, _ := json.Marshal(payload)
 		return node.AssetID + "\x00" + string(raw)
 	}
@@ -859,20 +909,35 @@ func CanAttachToSource(run Run, document domaincanvas.DocumentV1) bool {
 		return false
 	}
 	inputs := make(map[string]GenerationInput)
+	snapshotEffectiveInputs := 0
 	for _, input := range snapshot.Inputs {
+		if input.Role == domaincanvas.InputRole("script_context") || input.Node.Type == domaincanvas.NodeType("script_v2") {
+			continue
+		}
 		inputs[input.Node.ID+"/"+string(input.Role)+fmt.Sprint(input.Ordinal)] = input
+		snapshotEffectiveInputs++
 	}
 	count := 0
 	for _, edge := range document.Edges {
 		if edge.Target != current.ID || edge.InputRole == domaincanvas.InputRoleResult {
 			continue
 		}
-		input, exists := inputs[edge.Source+"/"+string(edge.InputRole)+fmt.Sprint(edge.Ordinal)]
 		node, found := findNode(document, edge.Source)
-		if !exists || !found || node.Type != input.Node.Type || signature(node) != signature(input.Node) {
+		if edge.InputRole == domaincanvas.InputRole("script_context") || (found && node.Type == domaincanvas.NodeType("script_v2")) {
+			continue
+		}
+		input, exists := inputs[edge.Source+"/"+string(edge.InputRole)+fmt.Sprint(edge.Ordinal)]
+		if !exists || !found || node.Type != input.Node.Type {
+			return false
+		}
+		if strings.TrimSpace(input.Node.AssetID) != "" {
+			if strings.TrimSpace(node.AssetID) != strings.TrimSpace(input.Node.AssetID) {
+				return false
+			}
+		} else if signature(node) != signature(input.Node) {
 			return false
 		}
 		count++
 	}
-	return count == len(snapshot.Inputs)
+	return count == snapshotEffectiveInputs
 }

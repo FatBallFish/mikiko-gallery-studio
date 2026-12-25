@@ -102,20 +102,30 @@ func (s *Service) SaveCapability(ctx context.Context, input CapabilityWrite) (Ca
 		if len(durations) == 0 || len(task.Resolutions) == 0 || len(task.AspectRatios) == 0 || len(task.AudioModes) == 0 {
 			return CapabilitySummary{}, errs.BadRequest("video capability task parameter sets must not be empty")
 		}
+		validCombinations := 0
 		for _, duration := range durations {
 			if duration <= 0 {
 				return CapabilitySummary{}, errs.BadRequest("video capability duration must be positive")
 			}
 			for _, resolution := range task.Resolutions {
+				if len(task.ResolutionDurations) > 0 {
+					if allowed, ok := task.ResolutionDurations[resolution]; ok && !allowed.Contains(duration) {
+						continue
+					}
+				}
 				for _, ratio := range task.AspectRatios {
 					for _, audio := range task.AudioModes {
 						request := domainvideo.Request{TaskType: taskType, OutputCount: 1, DurationSeconds: duration, Resolution: resolution, AspectRatio: ratio, AudioMode: audio, Inputs: capabilityValidationInputs(task)}
 						if !capability.Match(request).Matches {
 							return CapabilitySummary{}, errs.BadRequest("video capability contains an invalid parameter combination")
 						}
+						validCombinations++
 					}
 				}
 			}
+		}
+		if validCombinations == 0 {
+			return CapabilitySummary{}, errs.BadRequest("video capability task parameter sets must yield at least one valid combination")
 		}
 	}
 	return s.store.SaveCapability(ctx, input)

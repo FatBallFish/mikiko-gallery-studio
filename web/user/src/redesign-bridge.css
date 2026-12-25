@@ -219,6 +219,16 @@ html[data-site='user'] .u-btn--primary:hover {
   background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 84%, white), color-mix(in srgb, var(--accent) 92%, black));
 }
 
+html[data-site='user'][data-theme='light'] .u-btn--primary {
+  background: linear-gradient(180deg, var(--accent), var(--accent-deep));
+  color: #ffffff;
+  box-shadow: 0 8px 22px rgba(217, 119, 6, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
+html[data-site='user'][data-theme='light'] .u-btn--primary:hover {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 92%, black), var(--accent-deep));
+}
+
 /* The app renders its own ambient layers in the shell; hide legacy grids. */
 html[data-site='user'] body::before {
   display: none;

@@ -8,6 +8,7 @@ export type UserRouteState = {
   media?: 'image' | 'video'
   assetId?: string
   canvasId?: string
+  intent?: 'login' | 'register' | 'reset'
 }
 
 export type UserRouteOptions = {
@@ -17,6 +18,7 @@ export type UserRouteOptions = {
   media?: 'image' | 'video' | null
   assetId?: string | null
   canvasId?: string | null
+  intent?: 'login' | 'register' | 'reset' | null
 }
 
 export const userRouteSet = new Set<RouteId>(['landing', 'login', 'home', 'genpic', 'creative-canvas', 'gallery', 'projects', 'public-gallery', 'checkout', 'api-keys', 'profile', 'settings', 'oauth-consent'])
@@ -24,7 +26,8 @@ export const userRouteSet = new Set<RouteId>(['landing', 'login', 'home', 'genpi
 export function parseUserHashState(hash: string): UserRouteState {
   const raw = hash.replace(/^#\/?/, '')
   const [path = 'landing', query = ''] = raw.split('?')
-  const route = userRouteSet.has(path as RouteId) ? path as RouteId : 'landing'
+  const isRegisterAlias = path === 'register'
+  const route = isRegisterAlias ? 'login' : (userRouteSet.has(path as RouteId) ? path as RouteId : 'landing')
   const params = new URLSearchParams(query)
   const returnTo = params.get('returnTo')
   const imageId = cleanRouteParam(params.get('image_id'))
@@ -33,6 +36,10 @@ export function parseUserHashState(hash: string): UserRouteState {
   const media = mediaValue === 'image' || mediaValue === 'video' ? mediaValue : undefined
   const assetId = cleanRouteParam(params.get('asset_id'))
   const canvasId = cleanRouteParam(params.get('canvas_id'))
+  const intentParam = params.get('intent')
+  const intent = isRegisterAlias
+    ? 'register'
+    : (intentParam === 'login' || intentParam === 'register' || intentParam === 'reset' ? intentParam : undefined)
   return {
     route,
     returnTo: returnTo && userRouteSet.has(returnTo as RouteId) ? returnTo as RouteId : undefined,
@@ -41,6 +48,7 @@ export function parseUserHashState(hash: string): UserRouteState {
     media,
     assetId,
     canvasId,
+    ...(intent ? { intent } : {}),
   }
 }
 
@@ -56,6 +64,7 @@ export function userHashForRoute(route: RouteId, options: UserRouteOptions = {})
   if (assetId) params.set('asset_id', assetId)
   const canvasId = cleanRouteParam(options.canvasId)
   if (canvasId) params.set('canvas_id', canvasId)
+  if (options.intent && options.intent !== 'login') params.set('intent', options.intent)
   const suffix = params.toString()
   return `/${route}${suffix ? `?${suffix}` : ''}`
 }

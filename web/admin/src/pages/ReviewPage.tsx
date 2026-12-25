@@ -1,16 +1,18 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
-import type { ReviewItem } from '../../../shared/api-types'
+import type { AdminMetric, ReviewItem } from '../../../shared/api-types'
 import { adminApi } from '../../../shared/admin-api'
 import { cn } from '../../../shared/classnames'
-import { AdminTabs, Badge, EmptyBlock, ErrorBlock, InlineFeedback, LoadingBlock, PageHeader, RefreshIconButton } from '../components'
+import { AdminTabs, Badge, Button, EmptyBlock, ErrorBlock, InlineFeedback, LoadingBlock, MetricStrip, PageHeader, RefreshIconButton } from '../components'
 import { useAdminPreviewMotion } from '../ui/adminMotion'
 import { FilterToolbar, Pager } from '../ui/dataTable'
+import { AdminNumberInput, AdminSearchInput, AdminSelect } from '../ui/adminPrimitives'
 import { FilterIcon, XIcon } from '../ui/listIcons'
 import { RefreshableMediaImage } from '../ui/mediaRefresh'
 import { adminTaskTypeOptions } from './adminTaskTypes'
 import { reviewDefaultReason, reviewListQuery, reviewRowView, reviewStatusLabel } from './reviewRows'
 import type { ReviewDecision, ReviewListFilters } from './reviewRows'
 import { VideoReviewsPanel } from './VideoReviewsPanel'
+import { useBootstrapped } from '../ui/reactbits'
 import './list-redesign.css'
 
 type DrawerState = { item: ReviewItem; decision: ReviewDecision } | null
@@ -75,6 +77,16 @@ function ImageReviewPage({ accessToken, onFeedback }: { accessToken?: string; on
 
   const visibleRows = rows
   const selectedItem = useMemo(() => visibleRows.find((row) => String(row.id) === selectedId) ?? visibleRows[0] ?? null, [selectedId, visibleRows])
+  const reviewMetrics = useMemo<AdminMetric[]>(() => {
+    const pendingInPage = rows.filter((r) => r.status === 'pending_review' || r.status === 'pending').length
+    const approvedInPage = rows.filter((r) => r.status === 'approved' || r.status === 'public').length
+    return [
+      { label: '当前筛选总数', value: String(total), trend: `本页加载 ${rows.length} 项`, tone: 'neutral' },
+      { label: '本页待审核', value: String(pendingInPage), trend: '支持方向键快速连续审批', tone: pendingInPage > 0 ? 'warn' : 'good' },
+      { label: '本页已公开', value: String(approvedInPage), trend: '灵感画廊可见作品', tone: 'good' },
+      { label: '当前焦点项', value: selectedItem ? reviewStatusLabel(selectedItem.status) : '无', trend: selectedItem?.owner || '从左侧选择队列项', tone: 'neutral' },
+    ]
+  }, [rows, selectedItem, total])
 
   useEffect(() => {
     if (selectedItem) setSelectedId(String(selectedItem.id))
@@ -135,8 +147,9 @@ function ImageReviewPage({ accessToken, onFeedback }: { accessToken?: string; on
     setPage(1)
   }
 
-  if (loading && !rows.length) return <LoadingBlock label="载入审核队列" />
-  if (error && !rows.length) return <ErrorBlock message={error} onRetry={load} />
+  const bootstrapped = useBootstrapped(loading)
+  if (!bootstrapped && loading && !rows.length) return <LoadingBlock label="载入审核队列" />
+  if (error && !bootstrapped && !rows.length) return <ErrorBlock message={error} onRetry={load} />
 
   return (
     <section className="a-page-stack">
@@ -146,31 +159,43 @@ function ImageReviewPage({ accessToken, onFeedback }: { accessToken?: string; on
         description="左侧选队列、中间看大图、右侧做决策。审核原因写入审计日志，键盘可用上下方向键切换。"
         secondaryActions={<RefreshIconButton label="刷新审核队列" refreshing={refreshing} disabled={Boolean(drawer) || busy} onClick={() => void load()} />}
       />
-      {refreshing ? <InlineFeedback tone="neutral" message="正在刷新审核队列，当前预览与选择会保留。" /> : null}
       {error && rows.length ? <InlineFeedback tone="danger" message={error} /> : null}
+      <MetricStrip metrics={reviewMetrics} />
       <form onSubmit={submitFilters}>
         <FilterToolbar
           fields={[
-            { key: 'user', label: '用户', primary: true, control: <input className="a-input" value={filters.user} onChange={(event) => setFilters({ ...filters, user: event.target.value })} placeholder="用户 ID、邮箱或名称" /> },
-            { key: 'prompt', label: '提示词', primary: true, control: <input className="a-input" value={filters.prompt} onChange={(event) => setFilters({ ...filters, prompt: event.target.value })} placeholder="提示词关键词" /> },
-            { key: 'model', label: '模型', primary: true, control: <input className="a-input" value={filters.model} onChange={(event) => setFilters({ ...filters, model: event.target.value })} placeholder="抽象模型或路由模型" /> },
-            { key: 'taskType', label: '任务类型', control: <select className="a-select" value={filters.taskType} onChange={(event) => setFilters({ ...filters, taskType: event.target.value })}><option value="">全部类型</option>{adminTaskTypeOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select> },
+            { key: 'user', label: '用户', primary: true, control: <AdminSearchInput value={filters.user} onValueChange={(user) => setFilters({ ...filters, user })} placeholder="用户 ID、邮箱或名称" /> },
+            { key: 'prompt', label: '提示词', primary: true, control: <AdminSearchInput value={filters.prompt} onValueChange={(prompt) => setFilters({ ...filters, prompt })} placeholder="输入提示词关键词，按回车搜索" /> },
+            { key: 'model', label: '模型', primary: true, control: <AdminSearchInput value={filters.model} onValueChange={(model) => setFilters({ ...filters, model })} placeholder="抽象模型或路由模型" /> },
+            {
+              key: 'taskType',
+              label: '任务类型',
+              primary: true,
+              control: (
+                <AdminSelect
+                  ariaLabel="审核任务类型"
+                  value={filters.taskType}
+                  options={[{ value: '', label: '全部类型' }, ...adminTaskTypeOptions]}
+                  onValueChange={(taskType) => setFilters({ ...filters, taskType })}
+                />
+              ),
+            },
             { key: 'baseResolution', label: '基础分辨率', control: <input className="a-input" value={filters.baseResolution} onChange={(event) => setFilters({ ...filters, baseResolution: event.target.value })} placeholder="例如 2k" /> },
             { key: 'requestedSize', label: '请求尺寸', control: <input className="a-input" value={filters.requestedSize} onChange={(event) => setFilters({ ...filters, requestedSize: event.target.value })} placeholder="例如 1536x1024" /> },
-            { key: 'width', label: '实际宽度', control: <input className="a-input" type="number" min="1" value={filters.width} onChange={(event) => setFilters({ ...filters, width: event.target.value })} /> },
-            { key: 'height', label: '实际高度', control: <input className="a-input" type="number" min="1" value={filters.height} onChange={(event) => setFilters({ ...filters, height: event.target.value })} /> },
+            { key: 'width', label: '实际宽度', control: <AdminNumberInput mode="integer" suffix="px" value={filters.width} onValueChange={(width) => setFilters({ ...filters, width })} /> },
+            { key: 'height', label: '实际高度', control: <AdminNumberInput mode="integer" suffix="px" value={filters.height} onValueChange={(height) => setFilters({ ...filters, height })} /> },
             { key: 'aspectRatio', label: '宽高比', control: <input className="a-input" value={filters.aspectRatio} onChange={(event) => setFilters({ ...filters, aspectRatio: event.target.value })} placeholder="例如 3:2" /> },
             { key: 'createdFrom', label: '创建时间从', control: <input className="a-input" type="date" value={filters.createdFrom} onChange={(event) => setFilters({ ...filters, createdFrom: event.target.value })} /> },
             { key: 'createdTo', label: '创建时间至', control: <input className="a-input" type="date" value={filters.createdTo} onChange={(event) => setFilters({ ...filters, createdTo: event.target.value })} /> },
             { key: 'publishedFrom', label: '公开时间从', control: <input className="a-input" type="date" value={filters.publishedFrom} onChange={(event) => setFilters({ ...filters, publishedFrom: event.target.value })} /> },
             { key: 'publishedTo', label: '公开时间至', control: <input className="a-input" type="date" value={filters.publishedTo} onChange={(event) => setFilters({ ...filters, publishedTo: event.target.value })} /> },
           ]}
-          actions={<><button className="a-btn a-btn--sm a-btn--primary" type="submit"><FilterIcon className="size-4" /><span>筛选</span></button><button className="a-btn a-btn--sm a-btn--quiet" type="button" onClick={resetFilters}><XIcon className="size-4" /><span>清空</span></button></>}
+          actions={<><Button variant="primary" size="sm" type="submit"><FilterIcon className="size-4" /><span>筛选</span></Button><Button variant="ghost" size="sm" type="button" onClick={resetFilters}><XIcon className="size-4" /><span>清空</span></Button></>}
           resultSummary={`共 ${total} 张图片 · 当前显示 ${rows.length} 张`}
         />
       </form>
-      <section className="a-panel a-panel--flush">
-        <div style={{ padding: '0 16px' }}>
+      <section className="a-panel a-panel--flush relative">
+        <div style={{ padding: '12px 16px 6px' }}>
           <AdminTabs
             ariaLabel="审核状态筛选"
             className="lr-drawer-tabs"

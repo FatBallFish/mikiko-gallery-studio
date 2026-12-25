@@ -3,17 +3,19 @@ import { readFileSync } from 'node:fs'
 const source = readFileSync(new URL('./LoginPage.tsx', import.meta.url), 'utf8')
 
 for (const required of [
-  'u-login',
-  'u-login__form',
-  'u-login__tabs',
-  'u-input',
-  'u-btn--primary',
+  'PrismBrandMark',
+  '/art/glass-orchid.jpg',
+  'layoutId="authModePill"',
+  '<AnimatePresence mode="wait" initial={false}>',
+  '进入 Mikiko 创作空间',
   "tabIndex={mode === 'password' ? 0 : -1}",
   "tabIndex={mode === 'code' ? 0 : -1}",
   'onKeyDown={handleTabKeyDown}',
   "role={intent === 'login' && !passwordSetupToken ? 'tabpanel' : undefined}",
   "aria-labelledby={intent === 'login' && !passwordSetupToken ? activeTabId : undefined}",
   'data-auth-field="email"',
+  'data-auth-field="password"',
+  'data-auth-field="code"',
   'focusFirstInvalidField',
   'role="alert"',
   "const [passwordSetupToken, setPasswordSetupToken] = useState('')",
@@ -21,21 +23,14 @@ for (const required of [
   'setPasswordSetupToken(result.password_setup_token)',
   'await userApi.completePasswordSetup(passwordSetupToken, newPassword)',
   'data-auth-field="confirmPassword"',
-  '<picture',
-  '/landing/studio-showcase-1280.webp',
-  '/landing/studio-showcase-1920.webp',
-  '/landing/studio-showcase-1280.avif',
-  '/landing/studio-showcase-1920.avif',
-  'type="image/avif"',
-  'type="image/webp"',
-  'srcSet=',
-  '<BrandMark withText inverse />',
 ]) {
   if (!source.includes(required)) throw new Error(`authentication page source contract missing: ${required}`)
 }
 
-if (source.includes('/landing/hero-gallery.webp')) {
-  throw new Error('login must not serve the legacy test-user hero screenshot')
+for (const bannedLegacyAsset of ['/landing/hero-gallery.webp', '/landing/studio-showcase-1280.webp', 'Kurokawa Visuals', '陈墨']) {
+  if (source.includes(bannedLegacyAsset)) {
+    throw new Error(`login must not serve legacy pre-Demo showcase asset or fabricated testimonial: ${bannedLegacyAsset}`)
+  }
 }
 
 if (/localStorage\.(?:setItem|getItem)\([^\n]*passwordSetupToken/.test(source)) {
@@ -70,4 +65,4 @@ if (!/data-auth-field="email"[\s\S]{0,700}disabled=\{busy \|\| sending\}/.test(s
   throw new Error('email input must be disabled while code delivery or form submission is busy')
 }
 
-console.log('OK: authentication page accessibility contract passed')
+console.log('OK: authentication page Demo fidelity & accessibility contract passed')

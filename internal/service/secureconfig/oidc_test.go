@@ -53,10 +53,18 @@ func TestOIDCUpdateValidatesEnabledConfig(t *testing.T) {
 		{"missing issuer", func(req *domainsecureconfig.UpdateOIDCConfigRequest) { req.IssuerURL = "" }, true},
 		{"missing client id", func(req *domainsecureconfig.UpdateOIDCConfigRequest) { req.ClientID = "" }, true},
 		{"missing secret", func(req *domainsecureconfig.UpdateOIDCConfigRequest) { req.Secrets = nil }, true},
-		{"http issuer on public host", func(req *domainsecureconfig.UpdateOIDCConfigRequest) { req.IssuerURL = "http://oauth.example.com/realms/mikiko" }, true},
-		{"issuer with query", func(req *domainsecureconfig.UpdateOIDCConfigRequest) { req.IssuerURL = "https://oauth.example.com/realms/mikiko?x=1" }, true},
-		{"http localhost issuer", func(req *domainsecureconfig.UpdateOIDCConfigRequest) { req.IssuerURL = "http://localhost:8080/realms/mikiko" }, false},
-		{"masked secret", func(req *domainsecureconfig.UpdateOIDCConfigRequest) { req.Secrets = map[string]string{"client_secret": "********"} }, true},
+		{"http issuer on public host", func(req *domainsecureconfig.UpdateOIDCConfigRequest) {
+			req.IssuerURL = "http://oauth.example.com/realms/mikiko"
+		}, true},
+		{"issuer with query", func(req *domainsecureconfig.UpdateOIDCConfigRequest) {
+			req.IssuerURL = "https://oauth.example.com/realms/mikiko?x=1"
+		}, true},
+		{"http localhost issuer", func(req *domainsecureconfig.UpdateOIDCConfigRequest) {
+			req.IssuerURL = "http://localhost:8080/realms/mikiko"
+		}, false},
+		{"masked secret", func(req *domainsecureconfig.UpdateOIDCConfigRequest) {
+			req.Secrets = map[string]string{"client_secret": "********"}
+		}, true},
 	}
 	for _, tc := range cases {
 		req := enabledOIDCRequest()

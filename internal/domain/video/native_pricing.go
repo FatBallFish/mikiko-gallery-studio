@@ -111,7 +111,9 @@ func validateBailianRateCard(card RateCard) error {
 		return fmt.Errorf("bailian resolutions are required")
 	}
 	for resolution, rate := range card.Bailian.Resolutions {
-		if resolution != Resolution480P && resolution != Resolution720P && resolution != Resolution1080P {
+		switch resolution {
+		case Resolution480P, Resolution720P, Resolution768P, Resolution1080P, Resolution2K, Resolution4K:
+		default:
 			return fmt.Errorf("resolution %s is unsupported by bailian pricing", resolution)
 		}
 		if _, err := parsePositiveDecimal(rate.OutputSecondCNY, "output_second_cny"); err != nil {
@@ -315,14 +317,30 @@ func validateMiniMaxRateCard(card RateCard, capability Capability) error {
 	return nil
 }
 
-// miniMaxPricingResolutions mirrors the paygo doc: H3 sells 768P/2K output
-// seconds and H3-Max sells 480P/768P output seconds.
+// miniMaxPricingResolutions mirrors the official MiniMax V2 & V1 pricing tables:
+// - MiniMax-H3 sells 768P/2K output seconds
+// - MiniMax-H3-Highspeed, MiniMax-H3-Lite, MiniMax-H3-Max sell 480P/768P output seconds
+// - MiniMax-Hailuo-* V1 sells 480P/720P/768P/1080P
+// - T2V-01 / I2V-01 / S2V-01 V1 sells 720P (plus 768P/1080P compatibility)
 func miniMaxPricingResolutions(modelCode string) (map[Resolution]struct{}, bool) {
-	switch strings.ToLower(strings.TrimSpace(modelCode)) {
-	case "minimax-h3":
+	lower := strings.ToLower(strings.TrimSpace(modelCode))
+	switch {
+	case lower == "minimax-h3":
 		return map[Resolution]struct{}{Resolution768P: {}, Resolution2K: {}}, true
-	case "minimax-h3-max":
+	case lower == "minimax-h3-max", lower == "minimax-h3-highspeed", lower == "minimax-h3-lite":
 		return map[Resolution]struct{}{Resolution480P: {}, Resolution768P: {}}, true
+	case strings.HasPrefix(lower, "minimax-h3-"):
+		return map[Resolution]struct{}{
+			Resolution480P: {}, Resolution768P: {}, Resolution2K: {},
+		}, true
+	case strings.HasPrefix(lower, "minimax-hailuo-"):
+		return map[Resolution]struct{}{
+			Resolution480P: {}, Resolution720P: {}, Resolution768P: {}, Resolution1080P: {},
+		}, true
+	case strings.HasPrefix(lower, "t2v-01"), strings.HasPrefix(lower, "i2v-01"), strings.HasPrefix(lower, "s2v-01"):
+		return map[Resolution]struct{}{
+			Resolution720P: {}, Resolution768P: {}, Resolution1080P: {},
+		}, true
 	default:
 		return nil, false
 	}
@@ -463,12 +481,21 @@ func capabilitySupportsMediaType(capability Capability, mediaType string) bool {
 func seedanceModelSupportsResolution(modelCode string, resolution Resolution) bool {
 	model := strings.ToLower(strings.TrimSpace(modelCode))
 	switch {
-	case strings.Contains(model, "seedance-2-5"):
-		// 1080p audited against the live Ark API on 2026-09-14: a 5s
-		// doubao-seedance-2-5-260628 1080p task returned 1920x1080 H.264.
+	case strings.Contains(model, "seedance-2-6-flash"), strings.Contains(model, "seedance-2.6-flash"):
 		return resolution == Resolution480P || resolution == Resolution720P || resolution == Resolution1080P
-	case strings.Contains(model, "seedance-2-0"):
-		return resolution == Resolution480P || resolution == Resolution720P || resolution == Resolution1080P || resolution == Resolution4K
+	case strings.Contains(model, "seedance-2-6"), strings.Contains(model, "seedance-2.6"):
+		return resolution == Resolution720P || resolution == Resolution1080P || resolution == Resolution2K || resolution == Resolution4K
+	case strings.Contains(model, "seedance-2-5-flash"), strings.Contains(model, "seedance-2.5-flash"):
+		return resolution == Resolution480P || resolution == Resolution720P
+	case strings.Contains(model, "seedance-2-0-fast"), strings.Contains(model, "seedance-2.0-fast"),
+		strings.Contains(model, "seedance-2-0-mini"), strings.Contains(model, "seedance-2.0-mini"):
+		return resolution == Resolution480P || resolution == Resolution720P
+	case strings.Contains(model, "seedance-2-5"), strings.Contains(model, "seedance-2.5"),
+		strings.Contains(model, "seedance-2-0"), strings.Contains(model, "seedance-2.0"):
+		return resolution == Resolution480P || resolution == Resolution720P || resolution == Resolution1080P || resolution == Resolution2K || resolution == Resolution4K
+	case strings.Contains(model, "seedance-1-5"), strings.Contains(model, "seedance-1.5"),
+		strings.Contains(model, "seedance-1-0"), strings.Contains(model, "seedance-1.0"):
+		return resolution == Resolution480P || resolution == Resolution720P || resolution == Resolution1080P
 	default:
 		return false
 	}
@@ -486,13 +513,15 @@ func seedanceOutputPreset(modelCode string, resolution Resolution, ratio AspectR
 		longSide, shortSide = 1280, 720
 	case Resolution1080P:
 		longSide, shortSide = 1920, 1080
+	case Resolution2K:
+		longSide, shortSide = 2560, 1440
 	case Resolution4K:
 		longSide, shortSide = 3840, 2160
 	default:
 		return 0, 0, 0, fmt.Errorf("unsupported seedance resolution %s", resolution)
 	}
 	switch ratio {
-	case AspectRatio16x9:
+	case AspectRatio16x9, AspectRatioAdaptive:
 		return longSide, shortSide, 24, nil
 	case AspectRatio9x16:
 		return shortSide, longSide, 24, nil

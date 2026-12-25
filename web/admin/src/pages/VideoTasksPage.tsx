@@ -1,10 +1,14 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
-import type { AdminMetric, AdminUser, AdminVideoTaskDetail, AdminVideoTaskSummary, RouteModel } from '../../../shared/api-types'
+import { Copy } from 'lucide-react'
+import type { AdminMetric, AdminUser, AdminVideoTaskDetail, AdminVideoTaskSummary, ModelAccountModel, RouteModel } from '../../../shared/api-types'
 import { adminApi } from '../../../shared/admin-api'
 import { cn } from '../../../shared/classnames'
-import { AdminTabs, Badge, Drawer, EmptyBlock, ErrorBlock, InlineFeedback, LoadingBlock, MetricStrip, Modal, PageHeader, RefreshIconButton } from '../components'
-import { FilterToolbar } from '../ui/dataTable'
+import { AdminTabs, Badge, Button, Drawer, EmptyBlock, ErrorBlock, InlineFeedback, LoadingBlock, MetricStrip, Modal, PageHeader, RefreshIconButton } from '../components'
+import { FilterToolbar, ListPage } from '../ui/dataTable'
+import { AdminNumberInput, AdminSearchInput, AdminSelect } from '../ui/adminPrimitives'
+import { useBootstrapped } from '../ui/reactbits'
+import { modelAccountMediaType, modelMediaType } from './adminModelMedia'
 import './list-redesign.css'
 
 type Filters = { userId: string; taskId: string; providerTaskId: string; projectId: string; routeModelId: string; accountModelId: string; status: string }
@@ -28,6 +32,8 @@ export function VideoTasksPage() {
   const [peekUser, setPeekUser] = useState<AdminUser | null>(null)
   const [users, setUsers] = useState<Map<string, AdminUser>>(new Map())
   const [routes, setRoutes] = useState<Map<string, RouteModel>>(new Map())
+  const [videoRouteList, setVideoRouteList] = useState<RouteModel[]>([])
+  const [videoRealModels, setVideoRealModels] = useState<Array<{ id: string; label: string }>>([])
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [pageLoading, setPageLoading] = useState(false)
@@ -115,7 +121,8 @@ export function VideoTasksPage() {
     void Promise.all([
       adminApi.listUsersPage('', 1, 200).catch(() => null),
       adminApi.listRouteModels({ page: 1, page_size: 500 }).catch(() => null),
-    ]).then(([userPage, routeRows]) => {
+      adminApi.listModelAccounts({ page_size: 100 }).catch(() => null),
+    ]).then(async ([userPage, routeRows, accountRows]) => {
       if (!active) return
       if (userPage) setUsers(new Map(userPage.items.map((user) => [String(user.id), user])))
       if (routeRows) {
@@ -125,6 +132,22 @@ export function VideoTasksPage() {
           next.set(route.code, route)
         }
         setRoutes(next)
+        setVideoRouteList(routeRows.filter((r) => r.media_type === 'video'))
+      }
+      if (accountRows) {
+        const vidAccs = accountRows.filter((a) => modelAccountMediaType(a) === 'video')
+        const pairs = await Promise.all(
+          vidAccs.map(async (acc) => {
+            const ms = await adminApi.listModelAccountModels(acc.id).catch(() => [] as ModelAccountModel[])
+            return ms
+              .filter((m) => modelMediaType(m, acc) === 'video')
+              .map((m) => ({
+                id: String(m.id),
+                label: `${m.display_name || m.model_code} (${acc.name})`,
+              }))
+          }),
+        )
+        if (active) setVideoRealModels(pairs.flat())
       }
     })
     return () => { active = false }
@@ -153,8 +176,9 @@ export function VideoTasksPage() {
   }, [cursorStack.length, rows])
 
   const page = cursorStack.length + 1
-  if (loading && !rows.length) return <LoadingBlock label="载入视频任务" />
-  if (error && !rows.length) return <ErrorBlock message={error} onRetry={() => void load(cursorStack[cursorStack.length - 1] ?? '', false)} />
+  const bootstrapped = useBootstrapped(loading)
+  if (!bootstrapped && loading) return <LoadingBlock label="载入视频任务" />
+  if (error && !bootstrapped && !rows.length) return <ErrorBlock message={error} onRetry={() => void load(cursorStack[cursorStack.length - 1] ?? '', false)} />
 
   return (
     <section className="a-page-stack">
@@ -165,30 +189,82 @@ export function VideoTasksPage() {
         secondaryActions={<RefreshIconButton label="手动刷新视频任务" refreshing={refreshing} onClick={() => void load(cursorStack[cursorStack.length - 1] ?? '', false)} />}
       />
       <MetricStrip metrics={metrics} />
-      <form onSubmit={submit}>
-        <FilterToolbar
-          fields={[
-            { key: 'user', label: '用户 ID', primary: true, control: <input className="a-input" value={filters.userId} onChange={(event) => setFilters({ ...filters, userId: event.target.value })} placeholder="用户 ID" inputMode="numeric" /> },
-            { key: 'task', label: '平台任务 ID', primary: true, control: <input className="a-input" value={filters.taskId} onChange={(event) => setFilters({ ...filters, taskId: event.target.value })} placeholder="vtask_…" /> },
-            { key: 'status', label: '状态', primary: true, control: <select className="a-select" value={filters.status} onChange={(event) => setFilters({ ...filters, status: event.target.value })}><option value="">全部状态</option><option value="queued">排队中</option><option value="running">执行中</option><option value="saving">转存中</option><option value="succeeded">成功</option><option value="failed">失败</option><option value="partial">部分成功</option><option value="cancelled">已取消</option></select> },
-            { key: 'provider', label: '厂商任务 ID', control: <input className="a-input" value={filters.providerTaskId} onChange={(event) => setFilters({ ...filters, providerTaskId: event.target.value })} placeholder="厂商侧任务 ID" /> },
-            { key: 'project', label: '项目 ID', control: <input className="a-input" value={filters.projectId} onChange={(event) => setFilters({ ...filters, projectId: event.target.value })} placeholder="project_…" /> },
-            { key: 'route', label: '路由模型', control: <input className="a-input" value={filters.routeModelId} onChange={(event) => setFilters({ ...filters, routeModelId: event.target.value })} inputMode="numeric" placeholder="路由模型 ID" /> },
-            { key: 'model', label: '真实模型', control: <input className="a-input" value={filters.accountModelId} onChange={(event) => setFilters({ ...filters, accountModelId: event.target.value })} inputMode="numeric" placeholder="账号模型 ID" /> },
-          ]}
-          actions={<><button className="a-btn a-btn--sm a-btn--primary" type="submit">查询</button><button className="a-btn a-btn--sm a-btn--quiet" type="button" onClick={() => { setFilters(emptyFilters); setApplied(emptyFilters) }}>重置</button></>}
-          resultSummary={`第 ${page} 页 · 当前 ${rows.length} 条 · 游标向后续页`}
-        />
-      </form>
       {error ? <InlineFeedback tone="danger" message={error} /> : null}
       {notice ? <InlineFeedback tone="success" message={notice} /> : null}
-      {refreshing ? <InlineFeedback tone="neutral" message="正在刷新视频任务，当前数据会保留到新结果返回。" /> : null}
-      {!rows.length ? <EmptyBlock title="暂无视频任务" detail="提交视频生成后，任务与调用尝试会显示在这里。" /> : (
-        <section className="a-panel a-panel--flush">
-          <header className="a-panel__head">
-            <div><h2>任务列表</h2><p>点击详情查看结果、费用与恢复操作。</p></div>
-            <span className="a-hint">按创建时间倒序 · 每页 {PAGE_SIZE} 条</span>
-          </header>
+      <ListPage
+        filters={(
+          <form onSubmit={submit}>
+            <FilterToolbar
+              fields={[
+                { key: 'task', label: '平台任务 ID', primary: true, control: <AdminSearchInput value={filters.taskId} onValueChange={(taskId) => setFilters({ ...filters, taskId })} placeholder="输入 vtask_… 按回车查询" /> },
+                { key: 'user', label: '用户 ID', primary: true, control: <AdminNumberInput mode="integer" value={filters.userId} onValueChange={(userId) => setFilters({ ...filters, userId })} placeholder="用户数字 ID" /> },
+                {
+                  key: 'status',
+                  label: '状态',
+                  primary: true,
+                  control: (
+                    <AdminSelect
+                      ariaLabel="视频任务状态"
+                      value={filters.status}
+                      options={[
+                        { value: '', label: '全部状态' },
+                        { value: 'queued', label: '排队中' },
+                        { value: 'running', label: '执行中' },
+                        { value: 'saving', label: '转存中' },
+                        { value: 'succeeded', label: '成功' },
+                        { value: 'failed', label: '失败' },
+                        { value: 'partial', label: '部分成功' },
+                        { value: 'cancelled', label: '已取消' },
+                      ]}
+                      onValueChange={(status) => setFilters({ ...filters, status })}
+                    />
+                  ),
+                },
+                {
+                  key: 'route',
+                  label: '路由模型',
+                  primary: true,
+                  control: videoRouteList.length ? (
+                    <AdminSelect
+                      ariaLabel="筛选视频路由模型"
+                      value={filters.routeModelId}
+                      options={[
+                        { value: '', label: '全部视频路由' },
+                        ...videoRouteList.map((r) => ({ value: String(r.id), label: `${r.name} (${r.code})` })),
+                      ]}
+                      onValueChange={(routeModelId) => setFilters({ ...filters, routeModelId })}
+                    />
+                  ) : (
+                    <AdminNumberInput mode="integer" value={filters.routeModelId} onValueChange={(routeModelId) => setFilters({ ...filters, routeModelId })} placeholder="路由编号" />
+                  ),
+                },
+                {
+                  key: 'model',
+                  label: '真实模型',
+                  control: videoRealModels.length ? (
+                    <AdminSelect
+                      ariaLabel="筛选视频真实模型"
+                      value={filters.accountModelId}
+                      options={[
+                        { value: '', label: '全部真实视频模型' },
+                        ...videoRealModels.map((m) => ({ value: m.id, label: m.label })),
+                      ]}
+                      onValueChange={(accountModelId) => setFilters({ ...filters, accountModelId })}
+                    />
+                  ) : (
+                    <AdminNumberInput mode="integer" value={filters.accountModelId} onValueChange={(accountModelId) => setFilters({ ...filters, accountModelId })} placeholder="模型编号" />
+                  ),
+                },
+                { key: 'provider', label: '厂商任务 ID', control: <AdminSearchInput value={filters.providerTaskId} onValueChange={(providerTaskId) => setFilters({ ...filters, providerTaskId })} placeholder="上游厂商侧任务 ID" /> },
+                { key: 'project', label: '项目 ID', control: <AdminSearchInput value={filters.projectId} onValueChange={(projectId) => setFilters({ ...filters, projectId })} placeholder="画布或项目 ID" /> },
+              ]}
+              actions={<><Button variant="primary" size="sm" type="submit">查询</Button><Button variant="ghost" size="sm" type="button" onClick={() => { setFilters(emptyFilters); setApplied(emptyFilters) }}>重置</Button></>}
+              resultSummary={`第 ${page} 页 · 当前 ${rows.length} 条`}
+            />
+          </form>
+        )}
+      >
+        {!rows.length ? <EmptyBlock variant="inline" title="暂无匹配的视频任务" detail="调整筛选条件，或提交视频生成任务后再查看。" /> : (
           <div className="a-table-wrap">
             <table className="a-table" style={{ minWidth: 1120 }}>
               <thead>
@@ -239,25 +315,25 @@ export function VideoTasksPage() {
                       <td className="is-actions">
                         <div className="a-row-actions">
                           <button className="a-row-btn a-row-btn--primary" type="button" onClick={() => void selectTask(row.id)}>详情</button>
-                          <button className="a-icon-btn" type="button" style={{ width: 32, height: 32 }} aria-label="复制任务 ID" title="复制任务 ID" onClick={() => void copy(row.id, '任务 ID')}>⧉</button>
+                          <button className="a-icon-btn" type="button" style={{ width: 32, height: 32 }} aria-label="复制任务 ID" title="复制任务 ID" onClick={() => void copy(row.id, '任务 ID')}><Copy className="size-3.5" /></button>
                         </div>
                       </td>
                     </tr>
                   )
                 })}
               </tbody>
-            </table>
+          </table>
           </div>
-          <footer className="a-pager">
-            <div className="a-pager__info">第 <b>{page}</b> 页 · 本页 <b>{rows.length}</b> 条 · 游标分页</div>
-            <div className="a-pager__controls">
-              <button className="a-pager__btn" type="button" disabled={pageLoading || !cursorStack.length} onClick={() => { const previous = cursorStack[cursorStack.length - 2] ?? ''; setCursorStack((current) => current.slice(0, -1)); setPageLoading(true); void load(previous, false) }}>‹ 上一页</button>
-              <button className="a-pager__btn" type="button" disabled={pageLoading || !nextCursor} onClick={() => { setPageLoading(true); void load(nextCursor, true) }}>下一页 ›</button>
-            </div>
-            <div className="a-pager__size"><span>每页固定 {PAGE_SIZE} 条</span></div>
-          </footer>
-        </section>
-      )}
+        )}
+        <footer className="a-pager">
+          <div className="a-pager__info">第 <b>{page}</b> 页 · 本页 <b>{rows.length}</b> 条 · 游标分页</div>
+          <div className="a-pager__controls">
+            <button className="a-pager__btn" type="button" disabled={pageLoading || !cursorStack.length} onClick={() => { const previous = cursorStack[cursorStack.length - 2] ?? ''; setCursorStack((current) => current.slice(0, -1)); setPageLoading(true); void load(previous, false) }}>‹ 上一页</button>
+            <button className="a-pager__btn" type="button" disabled={pageLoading || !nextCursor} onClick={() => { setPageLoading(true); void load(nextCursor, true) }}>下一页 ›</button>
+          </div>
+          <div className="a-pager__size"><span>每页固定 {PAGE_SIZE} 条</span></div>
+        </footer>
+      </ListPage>
 
       {selectedID ? (
         <Drawer

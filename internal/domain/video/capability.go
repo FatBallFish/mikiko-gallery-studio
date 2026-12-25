@@ -45,11 +45,12 @@ type InputCapability struct {
 }
 
 type TaskCapability struct {
-	Durations    IntValues                     `json:"durations"`
-	Resolutions  []Resolution                  `json:"resolutions"`
-	AspectRatios []AspectRatio                 `json:"aspect_ratios"`
-	AudioModes   []AudioMode                   `json:"audio_modes"`
-	Inputs       map[InputRole]InputCapability `json:"inputs,omitempty"`
+	Durations           IntValues                     `json:"durations"`
+	ResolutionDurations map[Resolution]IntValues      `json:"resolution_durations,omitempty"`
+	Resolutions         []Resolution                  `json:"resolutions"`
+	AspectRatios        []AspectRatio                 `json:"aspect_ratios"`
+	AudioModes          []AudioMode                   `json:"audio_modes"`
+	Inputs              map[InputRole]InputCapability `json:"inputs,omitempty"`
 	// MinInputs enforces "at least one input overall" for modes whose roles
 	// are individually optional (e.g. reference-to-video accepts images
 	// and/or videos but rejects an empty input set).
@@ -105,6 +106,11 @@ func (capability Capability) Match(request Request) MatchResult {
 	}
 	if !containsResolution(task.Resolutions, request.Resolution) {
 		return mismatch("resolution", "unsupported", "video resolution is not supported")
+	}
+	if len(task.ResolutionDurations) > 0 {
+		if allowed, ok := task.ResolutionDurations[request.Resolution]; ok && !allowed.Contains(request.DurationSeconds) {
+			return mismatch("duration_seconds", "unsupported", "video duration is not supported for this resolution")
+		}
 	}
 	if !containsAspectRatio(task.AspectRatios, request.AspectRatio) {
 		return mismatch("aspect_ratio", "unsupported", "video aspect ratio is not supported")
@@ -185,6 +191,11 @@ func BuildVisibleCapability(candidates []Candidate, taskType TaskType) VisibleCa
 		}
 		for _, duration := range enumerateDurations(task.Durations) {
 			for _, resolution := range task.Resolutions {
+				if len(task.ResolutionDurations) > 0 {
+					if allowed, ok := task.ResolutionDurations[resolution]; ok && !allowed.Contains(duration) {
+						continue
+					}
+				}
 				for _, ratio := range task.AspectRatios {
 					for _, audio := range task.AudioModes {
 						combination := Combination{CandidateID: candidate.ID, TaskType: taskType, DurationSeconds: duration, Resolution: resolution, AspectRatio: ratio, AudioMode: audio}

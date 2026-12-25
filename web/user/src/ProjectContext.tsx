@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import type { Project } from '../../shared/api-types'
 import { userApi } from '../../shared/user-api'
 import { createLatestProjectRequestGuard, createProjectSelectionController, type ProjectSelectionSnapshot } from './projectSelection'
+import { PrismSelect } from './ui/radix-primitives'
 
 type ProjectContextValue = ProjectSelectionSnapshot & {
   loading: boolean
@@ -107,17 +108,15 @@ export function useProjects() {
 export function ProjectSelector({ className = '' }: { className?: string }) {
   const projects = useProjects()
   return (
-    <label className={`grid min-w-0 gap-1 text-xs font-semibold text-[var(--muted)] ${className}`}>
-      <span>项目</span>
-      <select
-        aria-label="当前项目"
-        className="h-10 min-w-40 max-w-full rounded-md border border-[var(--border)] bg-[var(--surface)] px-3 text-sm text-[var(--fg)] outline-none focus:border-[var(--accent)]"
+    <div className={`inline-flex min-w-0 items-center gap-2 text-xs font-semibold text-[var(--u-muted)] ${className}`}>
+      <PrismSelect
+        ariaLabel="当前项目"
         value={projects.selectedProjectID}
         disabled={projects.loading || projects.projects.length === 0}
-        onChange={(event) => projects.selectProject(event.target.value)}
-      >
-        {projects.projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
-      </select>
-    </label>
+        className="min-w-[152px]"
+        options={projects.projects.map((project) => ({ value: project.id, label: project.name }))}
+        onValueChange={(val) => projects.selectProject(val)}
+      />
+    </div>
   )
 }

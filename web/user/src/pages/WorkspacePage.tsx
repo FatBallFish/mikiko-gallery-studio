@@ -9,8 +9,9 @@ import { canHideHistoryRecord, canRetryImageHistory } from './historyRecordActio
 import { useHistoryRecordActions } from './HistoryRecordControls'
 import { creationReuseEvent } from '../features/media/mediaCreationNavigation'
 import { ChangeEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronUp, Copy, Download, Info, Pencil, RotateCcw } from 'lucide-react'
-import type { Capability, CapabilityModelGroup, EstimateRequest, GalleryImage, ImageResult, ImageTask, ImageTaskStatus, ImageTaskType, MediaAsset, ReferenceAsset, UserProfile } from '../../../shared/api-types'
+import { motion } from 'motion/react'
+import { ChevronUp, Copy, Download, Film, Image as ImageIcon, Info, Pencil, RotateCcw } from 'lucide-react'
+import type { Capability, CapabilityModelGroup, EstimateRequest, GalleryImage, ImageResult, ImageTask, ImageTaskStatus, ImageTaskType, MediaAsset, ReferenceAsset, UserProfile, VideoTask } from '../../../shared/api-types'
 import { cn } from '../../../shared/classnames'
 import { ApiError } from '../../../shared/http-client'
 import { toTask, userApi } from '../../../shared/user-api'
@@ -46,6 +47,10 @@ import { buildPromptReferenceBindings, buildPromptVariableInputs, expandedPrompt
 import { parsePromptTemplate } from './promptTemplateParser'
 import { applyOptimizedPrompt, beginPromptOptimization, confirmPromptOptimization, failPromptOptimization, initialPromptOptimizationState, receivePromptEstimate, receivePromptOptimization, undoPromptOptimization } from './workspacePromptOptimization'
 import { useProjects } from '../ProjectContext'
+import { PrismSelect } from '../ui/radix-primitives'
+import { SpotlightCard } from '../ui/reactbits'
+import { WorkbenchModeSwitcher, useCreationMode, type UnifiedVideoBridge } from '../features/creation/CreationModeContext'
+import { StripPoster, VideoCurrentTaskCard, VideoHistoryCard, isVideoTaskTerminal, videoTaskMetaSummary, videoTaskRailView } from '../features/creation/VideoCreationPanel'
 import { MEDIA_ASSETS_CHANGED_EVENT, MEDIA_UPLOAD_COMPLETED_EVENT, type MediaUploadCompletedDetail } from '../features/media/UploadTray'
 import { workspaceProjectReadiness, workspaceSubmissionIsCurrent, type WorkspaceProjectSelection } from './workspaceProjectLifecycle'
 
@@ -167,6 +172,7 @@ const workspaceClasses = {
 export function WorkspacePage({ initialTaskId }: { initialTaskId?: string }) {
   const app = useApp()
   const projects = useProjects()
+  const creationCtx = useCreationMode()
   const selectedProjectID = projects.selectedProjectID
   const compactViewport = useCompactWorkspaceViewport()
 
@@ -202,6 +208,8 @@ export function WorkspacePage({ initialTaskId }: { initialTaskId?: string }) {
   const [moderation, setModeration] = useState('auto')
   const [estimateSnapshot, setEstimateSnapshot] = useState<WorkspaceEstimateSnapshot>({ key: '', estimate: null, error: '' })
   const [records, setRecords] = useState<ImageTask[]>([])
+  const recordsRef = useRef<ImageTask[]>(records)
+  recordsRef.current = records
   const historyActions = useHistoryRecordActions()
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(() => initialTaskId?.trim() || null)
   const selectedTaskIdRef = useRef<string | null>(selectedTaskId)
@@ -356,7 +364,7 @@ export function WorkspacePage({ initialTaskId }: { initialTaskId?: string }) {
       return undefined
     }
     if (projects.loading) {
-      setInitialTaskLoading(true)
+      if (!recordsRef.current.some((item) => item.id === taskId)) setInitialTaskLoading(true)
       return undefined
     }
     if (projects.error) {
@@ -370,7 +378,11 @@ export function WorkspacePage({ initialTaskId }: { initialTaskId?: string }) {
       return undefined
     }
     let cancelled = false
-    setInitialTaskLoading(true)
+    const alreadyInRecords = recordsRef.current.some((item) => item.id === taskId)
+    // Skip skeleton flash when clicking a task already present in memory!
+    if (!alreadyInRecords || initialTaskReloadKey > 0) {
+      setInitialTaskLoading(true)
+    }
     async function loadInitialTask() {
       try {
         const task = await userApi.getTask(taskId)
@@ -383,7 +395,7 @@ export function WorkspacePage({ initialTaskId }: { initialTaskId?: string }) {
         if (projects.selectedProjectID !== task.project_id) projects.selectProject(task.project_id)
         setRecords((items) => mergeWorkspaceTaskRecords(items, task, { limit: 20, preserveIds: [taskId] }))
       } catch (err) {
-        if (!cancelled) setInitialTaskError(errorMessage(err))
+        if (!cancelled && !alreadyInRecords) setInitialTaskError(errorMessage(err))
       } finally {
         if (!cancelled) setInitialTaskLoading(false)
       }
@@ -506,8 +518,11 @@ export function WorkspacePage({ initialTaskId }: { initialTaskId?: string }) {
     }
   }, [app.session?.token, projectReadiness.ready, selectedProjectID, streamRetryKey])
 
+  const shouldScrollToNewTaskRef = useRef(false)
   useEffect(() => {
-    feedEndRef.current?.scrollIntoView({ block: 'end' })
+    if (!shouldScrollToNewTaskRef.current) return
+    shouldScrollToNewTaskRef.current = false
+    feedEndRef.current?.parentElement?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   }, [records])
 
   const applyCreationDraft = useCallback((draft: WorkspaceCreationDraft) => {
@@ -662,18 +677,18 @@ export function WorkspacePage({ initialTaskId }: { initialTaskId?: string }) {
     if (waitingForPreferredModel) return
 
     setSizeMode((current) => chooseWorkspaceSizeMode(sizeModes, restoreParameters?.sizeMode, selectedModel.native_image_profile ? undefined : current))
-    setBaseResolution(matchWorkspaceCapabilityOption(baseResolutionOptionsForModel, restoreParameters?.baseResolution) ?? baseResolutionOptionsForModel[0] ?? '')
-	const restoredRatio = restoreParameters?.aspectRatio
-	if (customRatioSupported && restoredRatio && !ratios.includes(restoredRatio) && workspaceCustomRatioValid(restoredRatio)) {
+    setBaseResolution((current) => matchWorkspaceCapabilityOption(baseResolutionOptionsForModel, restoreParameters?.baseResolution ?? current) ?? baseResolutionOptionsForModel[0] ?? '')
+	const candidateRatio = restoreParameters?.aspectRatio ?? (ratio === 'custom' ? customRatio : ratio)
+	if (customRatioSupported && candidateRatio && !ratios.includes(candidateRatio) && workspaceCustomRatioValid(candidateRatio)) {
 		setRatio('custom')
-		setCustomRatio(restoredRatio)
+		setCustomRatio(candidateRatio)
 	} else {
-		setRatio(restoredRatio && ratios.includes(restoredRatio) ? restoredRatio : ratios[0] ?? '')
+		setRatio(candidateRatio && ratios.includes(candidateRatio) ? candidateRatio : ratios[0] ?? '')
 		setCustomRatio('')
 	}
-    const restoredPixelSize = restoreParameters?.pixelSize
-    const restoredCustomDimensions = customSizeSupported && restoredPixelSize && !pixelSizes.includes(restoredPixelSize)
-      ? parsePixelDimensions(restoredPixelSize)
+    const candidatePixelSize = restoreParameters?.pixelSize ?? effectivePixelSize
+    const restoredCustomDimensions = customSizeSupported && candidatePixelSize && !pixelSizes.includes(candidatePixelSize)
+      ? parsePixelDimensions(candidatePixelSize)
       : null
     if (restoredCustomDimensions) {
       setPixelSelection('custom')
@@ -681,7 +696,7 @@ export function WorkspacePage({ initialTaskId }: { initialTaskId?: string }) {
       setCustomHeight(String(restoredCustomDimensions.height))
     } else if (selectedModel.native_image_profile && customSizeSupported) {
       setPixelSelection('custom')
-      const dimensions = parsePixelDimensions(restoredPixelSize ?? '')
+      const dimensions = parsePixelDimensions(candidatePixelSize ?? '')
       setCustomWidth(String(dimensions?.width ?? 1024))
       setCustomHeight(String(dimensions?.height ?? 1024))
     } else {
@@ -689,12 +704,16 @@ export function WorkspacePage({ initialTaskId }: { initialTaskId?: string }) {
       setCustomWidth('')
       setCustomHeight('')
     }
-    setPixelSize(restoredPixelSize && pixelSizes.includes(restoredPixelSize) ? restoredPixelSize : pixelSizes[0] ?? '')
-	setQuality(matchWorkspaceCapabilityOption(outputOptions.quality, restoreParameters?.quality) ?? outputOptions.quality[0] ?? '')
-	setOutputFormat(matchWorkspaceCapabilityOption(outputOptions.outputFormat, restoreParameters?.outputFormat) ?? outputOptions.outputFormat[0] ?? '')
-	setBackground(workspaceBackgroundForFormat(selectedModel, restoreParameters?.background ?? background, matchWorkspaceCapabilityOption(outputOptions.outputFormat, restoreParameters?.outputFormat) ?? outputOptions.outputFormat[0] ?? ''))
-    setOutputCompression(restoreParameters?.outputCompression ?? 100)
-	setModeration(matchWorkspaceCapabilityOption(outputOptions.moderation, restoreParameters?.moderation) ?? outputOptions.moderation[0] ?? '')
+    setPixelSize((current) => {
+      const target = restoreParameters?.pixelSize ?? current
+      return target && pixelSizes.includes(target) ? target : pixelSizes[0] ?? ''
+    })
+	setQuality((current) => matchWorkspaceCapabilityOption(outputOptions.quality, restoreParameters?.quality ?? current) ?? outputOptions.quality[0] ?? '')
+	const nextFormat = matchWorkspaceCapabilityOption(outputOptions.outputFormat, restoreParameters?.outputFormat ?? outputFormat) ?? outputOptions.outputFormat[0] ?? ''
+	setOutputFormat(nextFormat)
+	setBackground(workspaceBackgroundForFormat(selectedModel, restoreParameters?.background ?? background, nextFormat))
+    setOutputCompression((current) => restoreParameters?.outputCompression ?? current ?? 100)
+	setModeration((current) => matchWorkspaceCapabilityOption(outputOptions.moderation, restoreParameters?.moderation ?? current) ?? outputOptions.moderation[0] ?? '')
     setCount((current) => Math.min(imageCountLimit, normalizeWorkspaceImageCount(restoreParameters?.imageCount ?? current)))
     restoreParametersRef.current = null
   }, [taskType, capability, selectedModel, availableModels, sizeModes, baseResolutionOptionsForModel, ratios, pixelSizes, outputOptions, customSizeSupported, customRatioSupported, imageCountLimit])
@@ -775,7 +794,6 @@ export function WorkspacePage({ initialTaskId }: { initialTaskId?: string }) {
     const requestedKey = estimateKey
     const timer = window.setTimeout(async () => {
       try {
-        setEstimateSnapshot({ key: requestedKey, estimate: null, error: '' })
         const nextEstimate = await userApi.estimate(estimatePayload)
         if (!cancelled) {
           setEstimateSnapshot({ key: requestedKey, estimate: nextEstimate, error: '' })
@@ -784,7 +802,6 @@ export function WorkspacePage({ initialTaskId }: { initialTaskId?: string }) {
         if (!cancelled) {
           const message = generationParameterErrorMessage(err)
           setEstimateSnapshot({ key: requestedKey, estimate: null, error: message })
-          notifyRef.current('error', message)
         }
       }
     }, 180)
@@ -1134,11 +1151,13 @@ export function WorkspacePage({ initialTaskId }: { initialTaskId?: string }) {
         return
       }
       const nextTask = editSourceAssets.length ? { ...task, reference_assets: editSourceAssets } : task
+      shouldScrollToNewTaskRef.current = true
       setRecords((items) => mergeWorkspaceTaskRecords(items, nextTask, {
         limit: 20,
         preserveIds: selectedTaskIdRef.current ? [selectedTaskIdRef.current] : [],
       }))
       setSelectedTaskId(nextTask.id)
+      creationCtx?.setUnifiedSelection?.({ kind: 'image', id: nextTask.id })
       app.navigate('genpic', { taskId: nextTask.id })
       setParametersExpanded(false)
       if (activeTaskType === 'image_edit') {
@@ -1288,7 +1307,10 @@ export function WorkspacePage({ initialTaskId }: { initialTaskId?: string }) {
 
   function selectRecentTask(task: ImageTask) {
     const interaction = workspaceTaskHistoryInteraction({ surface: 'recent', status: task.status, resultCount: task.results.length })
-    if (interaction.selectTask) setSelectedTaskId(task.id)
+    if (interaction.selectTask) {
+      setSelectedTaskId(task.id)
+      creationCtx?.setUnifiedSelection?.({ kind: 'image', id: task.id })
+    }
     if (interaction.navigateHash) app.navigate('genpic', { taskId: task.id })
     if (interaction.outputTab === 'current') setOutputTab('current')
     setHistoryTaskDialog(null)
@@ -1303,6 +1325,7 @@ export function WorkspacePage({ initialTaskId }: { initialTaskId?: string }) {
       if (projectSelectionRef.current.projectID !== selection.projectID || projectSelectionRef.current.generation !== selection.generation) return
       setRecords((items) => mergeWorkspaceTaskRecords(items, retry, { limit: 21, preserveIds: [task.id] }))
       setSelectedTaskId(retry.id)
+      creationCtx?.setUnifiedSelection?.({ kind: 'image', id: retry.id })
       setOutputTab('current')
       app.navigate('genpic', { taskId: retry.id })
       app.notify('success', '已创建新的重试任务，原记录已保留')
@@ -1466,6 +1489,14 @@ export function WorkspacePage({ initialTaskId }: { initialTaskId?: string }) {
                 asset={asset}
                 accessToken={app.session?.token}
                 onMediaRefresh={() => refreshWorkspaceReference(asset.id)}
+                onClick={(url, selectedAsset) => setPreviewImage({
+                  url,
+                  downloadUrl: url,
+                  alt: selectedAsset.display_name || selectedAsset.name || '参考图',
+                  source: '原图引用',
+                  mediaExpiresAt: selectedAsset.preview_expires_at,
+                  mediaResource: { kind: 'reference', scope: 'private', id: selectedAsset.id },
+                })}
               />
               {selectedModel?.native_image_profile?.adapter === 'seedream_image' ? <button type="button" className="reference-mark-trigger" disabled={busy} aria-label={`标记参考图 ${asset.name}`} onClick={() => setEditingReferenceID(asset.id)} /> : null}
               {editedReferenceIDs.includes(asset.id) ? <span className="reference-edited-badge">已编辑</span> : null}
@@ -1508,21 +1539,9 @@ export function WorkspacePage({ initialTaskId }: { initialTaskId?: string }) {
     <div className="cr-group">
       <div className="cr-group__head">
         <h4>提示词</h4>
-        <span>{promptExpandedLength} / 4000</span>
+        <span className="font-mono tabular-nums">{promptExpandedLength} / 4000</span>
       </div>
-      <div className="u-prompt-box cr-prompt">
-        <div className="u-prompt-box__head">
-          <span className="u-meta">支持 @资产 与 $变量</span>
-          <div className="u-prompt-box__tools">
-            <PromptEditorActions
-              optimizing={promptOptimization.stage === 'estimating' || promptOptimization.stage === 'optimizing'}
-              canUndo={promptOptimization.stage === 'applied'}
-              onExpand={() => setPromptExpanded(true)}
-              onOptimize={() => void startPromptOptimization()}
-              onUndo={undoOptimization}
-            />
-          </div>
-        </div>
+      <div className="u-prompt-box cr-prompt rounded-2xl border border-[var(--u-border-strong)] bg-[var(--u-surface-2)]">
         <PromptTemplateEditor
           ref={compactPromptEditorRef}
           value={prompt}
@@ -1533,11 +1552,16 @@ export function WorkspacePage({ initialTaskId }: { initialTaskId?: string }) {
           onChange={setPrompt}
           onAddAsset={() => { void openGalleryImport('edit', 'compact') }}
           onPasteFiles={(files) => { void uploadReferenceFiles(files, 'edit') }}
+          footerActions={
+            <PromptEditorActions
+              optimizing={promptOptimization.stage === 'estimating' || promptOptimization.stage === 'optimizing'}
+              canUndo={promptOptimization.stage === 'applied'}
+              onExpand={() => setPromptExpanded(true)}
+              onOptimize={() => void startPromptOptimization()}
+              onUndo={undoOptimization}
+            />
+          }
         />
-        <div className="u-prompt-box__foot">
-          <span>@ 插入资产 · $ 插入变量</span>
-          <span>{promptTemplateIssue ? '请检查提示词标记' : '◈ 预估随参数更新'}</span>
-        </div>
       </div>
       <NegativePromptControl supported={selectedModel?.native_image_profile?.negative_prompt} value={cleanNativeDraft.native_options?.negative_prompt ?? ''} disabled={busy} onChange={(negative_prompt) => setNativeDraft({ ...cleanNativeDraft, native_options: { ...cleanNativeDraft.native_options, negative_prompt } })} />
       <PromptVariableForm template={prompt} values={promptVariables} disabled={busy} onChange={(name, value) => setPromptVariables((current) => ({ ...current, [name]: value }))} />
@@ -1571,9 +1595,14 @@ export function WorkspacePage({ initialTaskId }: { initialTaskId?: string }) {
       {sizeMode === 'ratio' && baseResolutionOptionsForModel.length ? (
         <div className="u-field">
           <label className="u-label" htmlFor="workspace-base-resolution">基础分辨率</label>
-          <select id="workspace-base-resolution" className="u-select" value={baseResolution} onChange={(event) => setBaseResolution(event.target.value)}>
-            {baseResolutionOptionsForModel.map((option) => <option key={option} value={option}>{workspaceBaseResolutionLabel(option)}</option>)}
-          </select>
+          <PrismSelect
+            id="workspace-base-resolution"
+            ariaLabel="基础分辨率"
+            value={baseResolution}
+            onValueChange={setBaseResolution}
+            className="w-full"
+            options={baseResolutionOptionsForModel.map((option) => ({ value: option, label: workspaceBaseResolutionLabel(option) }))}
+          />
         </div>
       ) : null}
 
@@ -1581,16 +1610,44 @@ export function WorkspacePage({ initialTaskId }: { initialTaskId?: string }) {
         <div className="u-field">
           <label className="u-label">比例</label>
           <div className="u-ratio-grid">
-            {ratios.map((r) => (
-              <button key={r} type="button" className={cn('u-ratio', ratio === r && 'is-active')} aria-pressed={ratio === r} onClick={() => setRatio(r)}>
-                <i aria-hidden="true" style={ratioIconDimensions(r)} />
-                {r}
-              </button>
-            ))}
+            {ratios.map((r) => {
+              const active = ratio === r
+              return (
+                <button
+                  key={r}
+                  type="button"
+                  className={cn('u-ratio relative overflow-hidden active:scale-95', active && 'is-active')}
+                  aria-pressed={active}
+                  onClick={() => setRatio(r)}
+                >
+                  {active ? (
+                    <motion.span
+                      layoutId="workspaceRatioHighlight"
+                      transition={{ type: 'spring', stiffness: 460, damping: 32 }}
+                      className="pointer-events-none absolute inset-0 rounded-[11px] border border-[var(--u-accent-border)] bg-[var(--u-accent-soft)]"
+                    />
+                  ) : null}
+                  <i aria-hidden="true" className="relative z-10 transition-transform duration-150" style={ratioIconDimensions(r)} />
+                  <span className="relative z-10">{r}</span>
+                </button>
+              )
+            })}
             {customRatioSupported ? (
-              <button type="button" className={cn('u-ratio', ratio === 'custom' && 'is-active')} aria-pressed={ratio === 'custom'} onClick={() => setRatio('custom')}>
-                <i aria-hidden="true" style={{ width: 18, height: 18 }} />
-                自定义比例
+              <button
+                type="button"
+                className={cn('u-ratio relative overflow-hidden active:scale-95', ratio === 'custom' && 'is-active')}
+                aria-pressed={ratio === 'custom'}
+                onClick={() => setRatio('custom')}
+              >
+                {ratio === 'custom' ? (
+                  <motion.span
+                    layoutId="workspaceRatioHighlight"
+                    transition={{ type: 'spring', stiffness: 460, damping: 32 }}
+                    className="pointer-events-none absolute inset-0 rounded-[11px] border border-[var(--u-accent-border)] bg-[var(--u-accent-soft)]"
+                  />
+                ) : null}
+                <i aria-hidden="true" className="relative z-10" style={{ width: 18, height: 18 }} />
+                <span className="relative z-10">自定义比例</span>
               </button>
             ) : null}
           </div>
@@ -1612,22 +1669,24 @@ export function WorkspacePage({ initialTaskId }: { initialTaskId?: string }) {
       {sizeMode === 'pixel' && (pixelSizes.length || customSizeSupported) ? (
         <div className="u-field">
           <label className="u-label" htmlFor="workspace-pixel-size">像素尺寸</label>
-          <select
+          <PrismSelect
             id="workspace-pixel-size"
-            className="u-select"
+            ariaLabel="像素尺寸"
             value={pixelSelection === 'custom' ? '__custom__' : pixelSize}
-            onChange={(event) => {
-              if (event.target.value === '__custom__') {
+            className="w-full"
+            options={[
+              ...pixelSizes.map((value) => ({ value, label: value })),
+              ...(customSizeSupported ? [{ value: '__custom__', label: '自定义尺寸' }] : []),
+            ]}
+            onValueChange={(val) => {
+              if (val === '__custom__') {
                 setPixelSelection('custom')
                 return
               }
               setPixelSelection('preset')
-              setPixelSize(event.target.value)
+              setPixelSize(val)
             }}
-          >
-            {pixelSizes.map((value) => <option key={value} value={value}>{value}</option>)}
-            {customSizeSupported ? <option value="__custom__">自定义尺寸</option> : null}
-          </select>
+          />
           {customSizeSupported && pixelSelection === 'custom' ? (
             <div className="cr-custom-size">
               <div className="cr-inline-pair">
@@ -1658,40 +1717,59 @@ export function WorkspacePage({ initialTaskId }: { initialTaskId?: string }) {
         {outputOptions.quality.length ? (
           <div className="u-field">
             <label className="u-label" htmlFor="workspace-quality">质量</label>
-            <select id="workspace-quality" className="u-select" value={quality} onChange={(event) => setQuality(event.target.value)}>
-              {outputOptions.quality.map((value) => <option key={value} value={value}>{value === 'auto' ? '自动' : value}</option>)}
-            </select>
+            <PrismSelect
+              id="workspace-quality"
+              ariaLabel="质量"
+              value={quality}
+              onValueChange={setQuality}
+              className="w-full"
+              options={outputOptions.quality.map((value) => ({ value, label: value === 'auto' ? '自动' : value }))}
+            />
           </div>
         ) : null}
         {outputOptions.outputFormat.length ? (
           <div className="u-field">
             <label className="u-label" htmlFor="workspace-output-format">输出格式</label>
-            <select id="workspace-output-format" className="u-select" value={outputFormat} onChange={(event) => setOutputFormat(event.target.value)}>
-              {outputOptions.outputFormat.map((value) => <option key={value} value={value}>{value.toUpperCase()}</option>)}
-            </select>
+            <PrismSelect
+              id="workspace-output-format"
+              ariaLabel="输出格式"
+              value={outputFormat}
+              onValueChange={setOutputFormat}
+              className="w-full"
+              options={outputOptions.outputFormat.map((value) => ({ value, label: value.toUpperCase() }))}
+            />
           </div>
         ) : null}
       </div>
       {backgroundOptions.length ? (
         <div className="u-field">
           <label className="u-label" htmlFor="workspace-background">背景</label>
-          <select id="workspace-background" className="u-select" value={background} onChange={(event) => {
-            const value = event.target.value
-            if (value === 'transparent' && !['png', 'webp'].includes(outputFormat)) {
-              setOutputFormat(outputOptions.outputFormat.find((format) => format === 'png' || format === 'webp') ?? outputFormat)
-            }
-            setBackground(value)
-          }}>
-            {backgroundOptions.map((value) => <option key={value} value={value}>{value === 'auto' ? '自动' : value === 'opaque' ? '不透明' : '透明'}</option>)}
-          </select>
+          <PrismSelect
+            id="workspace-background"
+            ariaLabel="背景"
+            value={background}
+            className="w-full"
+            options={backgroundOptions.map((value) => ({ value, label: value === 'auto' ? '自动' : value === 'opaque' ? '不透明' : '透明' }))}
+            onValueChange={(value) => {
+              if (value === 'transparent' && !['png', 'webp'].includes(outputFormat)) {
+                setOutputFormat(outputOptions.outputFormat.find((format) => format === 'png' || format === 'webp') ?? outputFormat)
+              }
+              setBackground(value)
+            }}
+          />
         </div>
       ) : null}
       {outputOptions.moderation.length > 1 ? (
         <div className="u-field">
           <label className="u-label" htmlFor="workspace-moderation">审核等级</label>
-          <select id="workspace-moderation" className="u-select" value={moderation} onChange={(event) => setModeration(event.target.value)}>
-            {outputOptions.moderation.map((value) => <option key={value} value={value}>{value === 'auto' ? '自动' : value}</option>)}
-          </select>
+          <PrismSelect
+            id="workspace-moderation"
+            ariaLabel="审核等级"
+            value={moderation}
+            onValueChange={setModeration}
+            className="w-full"
+            options={outputOptions.moderation.map((value) => ({ value, label: value === 'auto' ? '自动' : value }))}
+          />
         </div>
       ) : null}
       {compressionVisible ? (
@@ -1716,10 +1794,18 @@ export function WorkspacePage({ initialTaskId }: { initialTaskId?: string }) {
 
   const countControls = selectedModel ? (
     <div className="cr-group">
-      <div className="cr-group__head"><h4>数量</h4><span>上限 {imageCountLimit}</span></div>
-      <div className="cr-count-row">
-        <div className="u-stepper">
-          <button type="button" aria-label="减少数量" disabled={count <= 1} onClick={() => updateImageCount(count - 1)}>−</button>
+      <div className="cr-group__head"><h4>数量</h4><span>上限 {imageCountLimit} 张</span></div>
+      <div className="flex items-center justify-between gap-2.5">
+        <div className="u-stepper rounded-xl border border-[var(--u-border-strong)] bg-[var(--u-surface)] p-0.5">
+          <button
+            type="button"
+            aria-label="减少数量"
+            disabled={count <= 1 || nativeDraft.operation === 'layer_decomposition'}
+            onClick={() => updateImageCount(count - 1)}
+            className="rounded-lg transition-all hover:bg-[var(--u-surface-hover)] active:scale-90"
+          >
+            −
+          </button>
           <input
             type="number"
             min={1}
@@ -1729,19 +1815,51 @@ export function WorkspacePage({ initialTaskId }: { initialTaskId?: string }) {
             disabled={nativeDraft.operation === 'layer_decomposition'}
             onChange={(event) => updateImageCount(Number(event.target.value))}
           />
-          <button type="button" aria-label="增加数量" disabled={count >= imageCountLimit} onClick={() => updateImageCount(count + 1)}>+</button>
+          <button
+            type="button"
+            aria-label="增加数量"
+            disabled={count >= imageCountLimit || nativeDraft.operation === 'layer_decomposition'}
+            onClick={() => updateImageCount(count + 1)}
+            className="rounded-lg transition-all hover:bg-[var(--u-surface-hover)] active:scale-90"
+          >
+            +
+          </button>
         </div>
-        <div className="cr-presets">
-          {[1, 2, 4, 8].filter((value) => value <= imageCountLimit).map((value) => (
-            <button key={value} type="button" className={cn('cr-preset', count === value && 'is-active')} aria-pressed={count === value} onClick={() => updateImageCount(value)}>{value}</button>
-          ))}
+        <div className="grid flex-1 grid-cols-4 gap-1 rounded-xl border border-[var(--u-border)] bg-[var(--u-surface-2)] p-1">
+          {[1, 2, 4, 8].filter((value) => value <= imageCountLimit).map((value) => {
+            const active = count === value
+            return (
+              <button
+                key={value}
+                type="button"
+                className={cn(
+                  'relative flex h-7 items-center justify-center rounded-lg font-mono text-xs font-semibold transition-colors active:scale-95',
+                  active ? 'text-zinc-950' : 'text-[var(--u-muted)] hover:text-[var(--u-text)]',
+                )}
+                aria-pressed={active}
+                disabled={nativeDraft.operation === 'layer_decomposition'}
+                onClick={() => updateImageCount(value)}
+              >
+                {active ? (
+                  <motion.span
+                    layoutId="workspaceCountPreset"
+                    transition={{ type: 'spring', stiffness: 460, damping: 32 }}
+                    className="pointer-events-none absolute inset-0 rounded-lg bg-amber-400 shadow-sm"
+                  />
+                ) : null}
+                <span className="relative z-10">{value}</span>
+              </button>
+            )
+          })}
         </div>
       </div>
     </div>
   ) : null
 
+  const isImageMode = !creationCtx || creationCtx.mode === 'image'
+
   const parameterPanel = (
-    <aside className={cn('u-controls', parametersExpanded && 'is-open')} aria-label="创作参数" style={sheetDragStyle} data-sheet-dragging={sheetDragOffset !== 0 || undefined}>
+    <aside className={cn('u-controls is-mode-visible', parametersExpanded && 'is-open', !isImageMode && 'hidden')} aria-label="创作参数" style={sheetDragStyle} data-sheet-dragging={sheetDragOffset !== 0 || undefined}>
       <header className="u-controls__head">
         {compactViewport ? <button
           type="button"
@@ -1781,6 +1899,10 @@ export function WorkspacePage({ initialTaskId }: { initialTaskId?: string }) {
         aria-hidden={parametersHidden || undefined}
         inert={parametersHidden ? true : undefined}
       >
+        <WorkbenchModeSwitcher
+          activeMode="image"
+          pipelineStatus={nativeDraft.operation === 'layer_decomposition' ? '图层拆分' : taskType === 'image_edit' ? `参考图生图 (${editRefs.length}/${maxReferenceImages})` : '文生图'}
+        />
         {modelControls}
         {promptControls}
         {referenceControls}
@@ -1801,12 +1923,15 @@ export function WorkspacePage({ initialTaskId }: { initialTaskId?: string }) {
           {nativeParameterError ? <p role="alert">{nativeParameterError}</p> : null}
         {countControls}
       </div>
-      <div className={cn('u-controls__foot', workspaceClasses.panelSectionFinal)} data-workspace-full-actions="true">
+      <div className={cn('u-controls__foot border-t border-[var(--u-border)] bg-[var(--u-bg-alt)]', workspaceClasses.panelSectionFinal)} data-workspace-full-actions="true">
         <div className="u-price-row">
-          <span>预估消耗 · {count} 张</span>
-          <strong>{workspaceView.estimate.label}</strong>
+          <span>本次锁定报价 · {count} 张</span>
+          <strong className="tabular-nums text-[var(--u-accent-text)]">{workspaceView.estimate.label}</strong>
         </div>
-        <p className={cn('u-meta', workspaceView.estimate.state === 'error' && 'cr-inline-error')} role="status">{workspaceView.estimate.detail}</p>
+        <p className={cn('u-meta', workspaceView.estimate.state === 'error' && 'cr-inline-error')} role="status">
+          {workspaceView.estimate.detail}
+          {app.balance ? ` · 可用余额 ${pointsText(app.balance.available_points)}` : ''}
+        </p>
         {estimate && !estimate.sufficient ? (
           <div className="u-banner u-banner--danger" role="alert">
             <div>
@@ -1822,7 +1947,7 @@ export function WorkspacePage({ initialTaskId }: { initialTaskId?: string }) {
           <div className={cn('u-banner', !parametersExpanded && 'max-[760px]:hidden')} role="status">{generateReadiness.reason}</div>
         ) : null}
         <button
-          className={cn('u-btn u-btn--primary u-btn--lg u-btn--block', !parametersExpanded && 'max-[760px]:hidden')}
+          className={cn('u-btn u-btn--primary u-btn--lg u-btn--block !rounded-full !bg-gradient-to-r !from-amber-300 !to-amber-500 !font-semibold !text-zinc-950 !shadow-lg !shadow-amber-500/25', !parametersExpanded && 'max-[760px]:hidden')}
           type="button"
           disabled={generateReadiness.disabled}
           onClick={() => void createTask()}
@@ -1838,9 +1963,33 @@ export function WorkspacePage({ initialTaskId }: { initialTaskId?: string }) {
     </aside>
   )
 
+  const videoBridge = creationCtx?.videoBridge ?? null
+  const sharedVideoTasks = videoBridge?.tasks ?? []
+  const activeUnifiedVideoTask = useMemo(() => {
+    if (!sharedVideoTasks.length) return null
+    const sel = creationCtx?.unifiedSelection
+    if (sel?.kind === 'video') {
+      return sharedVideoTasks.find((t) => t.id === sel.id) ?? null
+    }
+    if (sel?.kind === 'image') return null
+    const topVideo = sharedVideoTasks[0]
+    if (!latestTask) return topVideo
+    return (topVideo.created_at ?? '') > (latestTask.created_at ?? '') ? topVideo : null
+  }, [creationCtx?.unifiedSelection, latestTask, sharedVideoTasks])
+
+  const activeUnifiedKind: 'image' | 'video' = activeUnifiedVideoTask ? 'video' : 'image'
+  const activeUnifiedId = activeUnifiedVideoTask ? activeUnifiedVideoTask.id : latestTask?.id
+  const totalUnifiedHistoryCount = historyTasks.length + sharedVideoTasks.length
+
+  function reuseTaskConfigAndFocusImage(task: ImageTask) {
+    creationCtx?.selectMode('image')
+    reuseTaskConfig(task)
+  }
+
   return (
     <div className="u-workbench" data-workspace-layout="creative">
       {compactViewport ? <OverlayPortal>{parameterPanel}</OverlayPortal> : parameterPanel}
+      <div ref={creationCtx?.setVideoControlsHost} className="cr-video-controls-slot" />
       {promptExpanded ? (
         <PromptEditorDialog
           promptEditorRef={expandedPromptEditorRef}
@@ -1888,23 +2037,44 @@ export function WorkspacePage({ initialTaskId }: { initialTaskId?: string }) {
         <div className="u-canvas__head">
           <div className="u-segment" role="tablist" aria-label="创作输出">
             <button type="button" role="tab" aria-selected={outputTab === 'current'} className={cn(outputTab === 'current' && 'is-active')} onClick={() => setOutputTab('current')}>当前创作</button>
-            <button type="button" role="tab" aria-selected={outputTab === 'history'} className={cn(outputTab === 'history' && 'is-active')} onClick={() => setOutputTab('history')}>历史创作</button>
+            <button type="button" role="tab" aria-selected={outputTab === 'history'} className={cn(outputTab === 'history' && 'is-active')} onClick={() => setOutputTab('history')}>
+              历史创作{totalUnifiedHistoryCount > 0 ? ` (${totalUnifiedHistoryCount})` : ''}
+            </button>
           </div>
           <div className="cr-canvas-actions">
-            {latestTask ? (
+            {activeUnifiedVideoTask && videoBridge ? (
               <>
+                <span className="inline-flex items-center gap-1 rounded-full border border-cyan-400/30 bg-cyan-400/10 px-2.5 py-0.5 text-[11px] font-medium text-cyan-300">
+                  <Film size={11} />
+                  视频任务
+                </span>
+                <span className="u-chip u-chip--mono cr-task-id" title={activeUnifiedVideoTask.id}>task_{activeUnifiedVideoTask.id.slice(0, 8)}</span>
+                <button className="u-btn u-btn--sm" type="button" onClick={() => {
+                  void copyText(activeUnifiedVideoTask.id).then(() => app.notify('success', '任务 ID 已复制')).catch(() => app.notify('error', '复制失败'))
+                }}>复制</button>
+                <button className="u-btn u-btn--sm" type="button" onClick={() => videoBridge.onOpenDetail(activeUnifiedVideoTask)}>打开详情</button>
+              </>
+            ) : latestTask ? (
+              <>
+                <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/30 bg-amber-400/10 px-2.5 py-0.5 text-[11px] font-medium text-amber-300">
+                  <ImageIcon size={11} />
+                  图片任务
+                </span>
                 <span className="u-chip u-chip--mono cr-task-id" title={latestTask.id}>task_{latestTask.id.slice(0, 8)}</span>
                 <button className="u-btn u-btn--sm" type="button" onClick={() => {
                   void copyText(latestTask.id).then(() => app.notify('success', '任务 ID 已复制')).catch(() => app.notify('error', '复制失败'))
                 }}>复制</button>
-                <button className="u-btn u-btn--sm" type="button" disabled={!latestTask.results.length} onClick={() => {
+                <button className="u-btn u-btn--sm" type="button" onClick={() => {
                   const image = latestTask.results[0]
-                  if (!image) return
-                  setPreviewImage(imagePreviewPayload(image, latestTask, app.profile, app.session?.token))
+                  if (image && latestTask.results.length === 1) {
+                    setPreviewImage(imagePreviewPayload(image, latestTask, app.profile, app.session?.token))
+                    return
+                  }
+                  setHistoryTaskDialog(latestTask)
                 }}>打开详情</button>
               </>
             ) : (
-              <span className="u-meta">{projectReadiness.ready ? '准备就绪' : projectReadiness.reason}</span>
+              <span className="u-meta">{projectReadiness.ready ? '图视统一队列已就绪' : projectReadiness.reason}</span>
             )}
           </div>
         </div>
@@ -1912,56 +2082,121 @@ export function WorkspacePage({ initialTaskId }: { initialTaskId?: string }) {
         {initialTaskLoading ? <LoadingState label="正在读取指定任务..." /> : null}
         {initialTaskError ? <ErrorState message={initialTaskError} onRetry={() => setInitialTaskReloadKey((key) => key + 1)} /> : null}
 
-        {latestTask ? <div className="cr-sr-only"><WorkspaceStatusRail task={workspaceView.task} startedAt={latestTask.created_at} finishedAt={latestTask.updated_at} /></div> : null}
+        {latestTask && !activeUnifiedVideoTask ? <div className="cr-sr-only"><WorkspaceStatusRail task={workspaceView.task} startedAt={latestTask.created_at} finishedAt={latestTask.updated_at} /></div> : null}
 
         {outputTab === 'current' ? (
           <div className="cr-canvas-panel">
-            {latestTask ? <LayerResult task={latestTask} accessToken={app.session?.token} /> : null}
-            {latestTask ? <StageRail nodes={workspaceView.task.rail} trailing={`已用 ${formatCompactDuration(taskElapsedMs(latestTask))}`} /> : null}
-            {latestTask ? (
-              <GenerationOutput
-                key={latestTask.id}
-                task={latestTask}
-                profile={app.profile}
-                onCopyPrompt={async () => {
-                  await copyText(latestTask.prompt)
-                  app.notify('success', '提示词已复制')
-                }}
-                onUseReference={applyAsEditSource}
-                onPreviewImage={setPreviewImage}
-                onReuseConfig={reuseTaskConfig}
-                onOpenDetail={() => setHistoryTaskDialog(latestTask)}
-                historyBusy={historyActions.busy}
-                onRetryTask={(task) => retryHistoryTask(task)}
-                onDeleteTask={(task) => { confirmHideHistoryTask(task); return Promise.resolve() }}
-                accessToken={app.session?.token}
-                onDownloadImage={downloadWorkspaceImage}
-                onImageMediaRefresh={refreshWorkspaceImage}
-                onReferenceMediaRefresh={refreshWorkspaceReference}
-              />
+            {activeUnifiedVideoTask && videoBridge ? (
+              <>
+                <StageRail
+                  nodes={videoTaskRailView(activeUnifiedVideoTask).rail}
+                  trailing={videoTaskMetaSummary(activeUnifiedVideoTask).statusLabel}
+                />
+                <VideoCurrentTaskCard
+                  key={activeUnifiedVideoTask.id}
+                  task={activeUnifiedVideoTask}
+                  busy={videoBridge.busy || videoBridge.taskActionId === activeUnifiedVideoTask.id}
+                  editing={videoBridge.editingAsset}
+                  onRetry={() => videoBridge.onRetry(activeUnifiedVideoTask)}
+                  onCancel={() => videoBridge.onCancel(activeUnifiedVideoTask)}
+                  onDetail={() => videoBridge.onOpenDetail(activeUnifiedVideoTask)}
+                  onReuse={() => videoBridge.onReuse(activeUnifiedVideoTask)}
+                  onResult={(assetID) => videoBridge.onOpenResult(assetID)}
+                  onExtend={(assetID) => videoBridge.onExtendResult(assetID)}
+                  onDownload={(assetID) => videoBridge.onDownloadResult(assetID)}
+                  onCopyPrompt={() => {
+                    void copyText(activeUnifiedVideoTask.prompt_template)
+                      .then(() => app.notify('success', '提示词已复制'))
+                      .catch(() => app.notify('error', '复制失败'))
+                  }}
+                />
+              </>
+            ) : latestTask ? (
+              <>
+                <LayerResult task={latestTask} accessToken={app.session?.token} />
+                <StageRail nodes={workspaceView.task.rail} trailing={`已用 ${formatCompactDuration(taskElapsedMs(latestTask))}`} />
+                <GenerationOutput
+                  key={latestTask.id}
+                  task={latestTask}
+                  profile={app.profile}
+                  onCopyPrompt={async () => {
+                    await copyText(latestTask.prompt)
+                    app.notify('success', '提示词已复制')
+                  }}
+                  onUseReference={applyAsEditSource}
+                  onPreviewImage={setPreviewImage}
+                  onReuseConfig={reuseTaskConfigAndFocusImage}
+                  onOpenDetail={() => setHistoryTaskDialog(latestTask)}
+                  historyBusy={historyActions.busy}
+                  onRetryTask={(task) => retryHistoryTask(task)}
+                  onDeleteTask={(task) => { confirmHideHistoryTask(task); return Promise.resolve() }}
+                  accessToken={app.session?.token}
+                  onDownloadImage={downloadWorkspaceImage}
+                  onImageMediaRefresh={refreshWorkspaceImage}
+                  onReferenceMediaRefresh={refreshWorkspaceReference}
+                />
+              </>
             ) : (
               <div className="u-stage cr-stage--empty">
                 <div className="u-empty cr-stage-empty">
                   <span className="u-empty__icon"><SparkleGlyph /></span>
                   <h3>准备就绪</h3>
-                  <p>{projectReadiness.ready ? '在左侧设置参数并输入提示词，点击「开始创作」即可生成画面。' : projectReadiness.reason}</p>
+                  <p>{projectReadiness.ready ? '在左侧设置图片或视频参数并输入提示词，发起的任务都会统一汇入此创作队列。' : projectReadiness.reason}</p>
                 </div>
               </div>
             )}
-            {historyTasks.length ? (
+            {(historyTasks.length || sharedVideoTasks.length) ? (
               <RecentHistoryStrip
                 tasks={historyTasks}
-                activeTaskId={latestTask?.id}
+                videoTasks={sharedVideoTasks}
+                activeKind={activeUnifiedKind}
+                activeTaskId={activeUnifiedId}
                 accessToken={app.session?.token}
                 onSelectTask={selectRecentTask}
+                onSelectVideoTask={(vTask) => {
+                  creationCtx?.setUnifiedSelection?.({ kind: 'video', id: vTask.id })
+                  setOutputTab('current')
+                }}
+                onOpenImageDetail={(task) => {
+                  const first = task.results[0]
+                  if (first && task.results.length === 1) {
+                    setPreviewImage(imagePreviewPayload(first, task, app.profile, app.session?.token))
+                  } else {
+                    setHistoryTaskDialog(task)
+                  }
+                }}
+                onOpenVideoDetail={(vTask) => videoBridge?.onOpenDetail(vTask)}
                 onMediaRefresh={refreshWorkspaceImage}
               />
             ) : null}
           </div>
         ) : (
           <div className="cr-canvas-panel">
-            <div className="u-toolbar"><button className="u-btn u-btn--sm" type="button" disabled={historyActions.busy || !selectedProjectID} onClick={confirmClearFailedHistory}>{historyActions.busy ? '处理中...' : '清空全部失败记录'}</button></div>
-            <HistoryCreationGrid busy={historyActions.busy} onRetry={retryHistoryTask} onHide={confirmHideHistoryTask} tasks={historyTasks} profile={app.profile} accessToken={app.session?.token} onPreviewImage={setPreviewImage} onOpenTaskDialog={openHistoryTaskDialog} onMediaRefresh={refreshWorkspaceImage} />
+            <div className="u-toolbar flex-wrap justify-between">
+              <span className="text-xs text-[var(--u-muted)]">图片与视频历史任务按时间线统一归档</span>
+              <button
+                className="u-btn u-btn--sm"
+                type="button"
+                disabled={historyActions.busy || Boolean(videoBridge?.busy) || !selectedProjectID}
+                onClick={() => {
+                  confirmClearFailedHistory()
+                }}
+              >
+                {historyActions.busy ? '处理中...' : '清空失败记录'}
+              </button>
+            </div>
+            <HistoryCreationGrid
+              busy={historyActions.busy}
+              onRetry={retryHistoryTask}
+              onHide={confirmHideHistoryTask}
+              tasks={historyTasks}
+              videoBridge={videoBridge}
+              profile={app.profile}
+              accessToken={app.session?.token}
+              onPreviewImage={setPreviewImage}
+              onOpenTaskDialog={openHistoryTaskDialog}
+              onMediaRefresh={refreshWorkspaceImage}
+            />
           </div>
         )}
         {historyActions.feedback}
@@ -2005,6 +2240,10 @@ export function WorkspacePage({ initialTaskId }: { initialTaskId?: string }) {
             task={historyTaskDialog}
             accessToken={app.session?.token}
             onPreviewImage={openHistoryPreview}
+            onReuseConfig={(task) => {
+              reuseTaskConfigAndFocusImage(task)
+              closeHistoryTaskDialog()
+            }}
             onImageMediaRefresh={refreshWorkspaceImage}
             onReferenceMediaRefresh={refreshWorkspaceReference}
             onClose={closeHistoryTaskDialog}
@@ -2162,27 +2401,52 @@ function GalleryImportModal({ images, filter, loading, busy, remainingLimit, ass
     <Modal title="从资产导入参考图" onClose={onClose}>
       <div className="u-toolbar cr-import-toolbar">
         <input className="u-input" type="search" value={filter.query} onChange={(event) => updateFilter({ query: event.target.value })} placeholder="搜索名称、提示词、模型、分组" />
-        <select className="u-filter" value={filter.source} onChange={(event) => updateFilter({ source: event.target.value as GalleryImportFilter['source'] })}>
-          <option value="all">全部来源</option>
-          <option value="uploaded">上传图片</option>
-          <option value="generated">生成图片</option>
-        </select>
-        <select className="u-filter" value={filter.group} onChange={(event) => updateFilter({ group: event.target.value })}>
-          <option value="all">全部分组</option>
-          {options.groups.map((item) => <option key={item} value={item}>{item}</option>)}
-        </select>
-        <select className="u-filter" value={filter.publishStatus} onChange={(event) => updateFilter({ publishStatus: event.target.value })}>
-          <option value="all">全部状态</option>
-          {options.publishStatuses.map((item) => <option key={item} value={item}>{item}</option>)}
-        </select>
-        <select className="u-filter" value={filter.model} onChange={(event) => updateFilter({ model: event.target.value })}>
-          <option value="all">全部模型</option>
-          {options.models.map((item) => <option key={item} value={item}>{item}</option>)}
-        </select>
-        <select className="u-filter" value={filter.ratio} onChange={(event) => updateFilter({ ratio: event.target.value })}>
-          <option value="all">全部比例</option>
-          {options.ratios.map((item) => <option key={item} value={item}>{item}</option>)}
-        </select>
+        <PrismSelect
+          ariaLabel="筛选资产来源"
+          value={filter.source}
+          onValueChange={(val) => updateFilter({ source: val as GalleryImportFilter['source'] })}
+          options={[
+            { value: 'all', label: '全部来源' },
+            { value: 'uploaded', label: '上传图片' },
+            { value: 'generated', label: '生成图片' },
+          ]}
+        />
+        <PrismSelect
+          ariaLabel="筛选资产分组"
+          value={filter.group}
+          onValueChange={(group) => updateFilter({ group })}
+          options={[
+            { value: 'all', label: '全部分组' },
+            ...options.groups.map((item) => ({ value: item, label: item })),
+          ]}
+        />
+        <PrismSelect
+          ariaLabel="筛选发布状态"
+          value={filter.publishStatus}
+          onValueChange={(publishStatus) => updateFilter({ publishStatus })}
+          options={[
+            { value: 'all', label: '全部状态' },
+            ...options.publishStatuses.map((item) => ({ value: item, label: item })),
+          ]}
+        />
+        <PrismSelect
+          ariaLabel="筛选模型"
+          value={filter.model}
+          onValueChange={(model) => updateFilter({ model })}
+          options={[
+            { value: 'all', label: '全部模型' },
+            ...options.models.map((item) => ({ value: item, label: item })),
+          ]}
+        />
+        <PrismSelect
+          ariaLabel="筛选画幅比例"
+          value={filter.ratio}
+          onValueChange={(ratio) => updateFilter({ ratio })}
+          options={[
+            { value: 'all', label: '全部比例' },
+            ...options.ratios.map((item) => ({ value: item, label: item })),
+          ]}
+        />
       </div>
 
       {loading ? <LoadingState label="正在读取资产..." /> : null}
@@ -2289,43 +2553,139 @@ function formatHistoryTime(value?: string) {
   }).format(date)
 }
 
-function RecentHistoryStrip({ tasks, activeTaskId, accessToken, onSelectTask, onMediaRefresh }: {
+type UnifiedHistoryItem =
+  | { kind: 'image'; id: string; createdAt: string; imageTask: ImageTask }
+  | { kind: 'video'; id: string; createdAt: string; videoTask: VideoTask }
+
+function RecentHistoryStrip({
+  tasks,
+  videoTasks = [],
+  activeKind = 'image',
+  activeTaskId,
+  accessToken,
+  onSelectTask,
+  onSelectVideoTask,
+  onOpenImageDetail,
+  onOpenVideoDetail,
+  onMediaRefresh,
+}: {
   tasks: ImageTask[]
+  videoTasks?: VideoTask[]
+  activeKind?: 'image' | 'video'
   activeTaskId?: string
   accessToken?: string
   onSelectTask: (task: ImageTask) => void
+  onSelectVideoTask?: (task: VideoTask) => void
+  onOpenImageDetail?: (task: ImageTask) => void
+  onOpenVideoDetail?: (task: VideoTask) => void
   onMediaRefresh: (imageId: string) => string | undefined | void | Promise<string | undefined | void>
 }) {
+  const merged = useMemo<UnifiedHistoryItem[]>(() => {
+    const imgs: UnifiedHistoryItem[] = tasks.map((t) => ({ kind: 'image', id: t.id, createdAt: t.created_at || '', imageTask: t }))
+    const vids: UnifiedHistoryItem[] = videoTasks.map((t) => ({ kind: 'video', id: t.id, createdAt: t.created_at || '', videoTask: t }))
+    return [...imgs, ...vids].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 8)
+  }, [tasks, videoTasks])
+
   return (
     <section className="cr-history-section" aria-label="最近创作">
       <div className="cr-section-head">
         <h3 className="u-h3">最近创作</h3>
-        <span className="u-meta">{tasks.length} 条</span>
+        <span className="u-meta">{tasks.length + videoTasks.length} 条</span>
       </div>
       <div className="u-history-strip">
-        {tasks.slice(0, 8).map((task) => {
+        {merged.map((entry) => {
+          if (entry.kind === 'video') {
+            const vTask = entry.videoTask
+            const meta = videoTaskMetaSummary(vTask)
+            const resultAssetID = vTask.items.find((item) => item.result_asset_id)?.result_asset_id
+            const isActive = activeKind === 'video' && vTask.id === activeTaskId
+            return (
+              <div
+                key={`video:${vTask.id}`}
+                className={cn('u-history-card cr-history-card group relative transition-all duration-150 hover:-translate-y-0.5', isActive && 'is-active')}
+              >
+                <button
+                  type="button"
+                  className="block w-full border-0 bg-transparent p-0 text-left"
+                  aria-current={isActive ? 'true' : undefined}
+                  onClick={() => onSelectVideoTask?.(vTask)}
+                >
+                  <span className="u-history-card__media relative">
+                    {resultAssetID ? <StripPoster assetID={resultAssetID} /> : <span className="cr-history-state">{meta.statusLabel}</span>}
+                    <span className="pointer-events-none absolute top-1.5 left-1.5 inline-flex items-center gap-1 rounded bg-black/65 px-1.5 py-0.5 text-[9.5px] font-medium text-cyan-300 backdrop-blur-sm">
+                      <Film size={9} />
+                      视频
+                    </span>
+                  </span>
+                  <span className="u-history-card__body">
+                    <strong className="truncate">{vTask.prompt_template || meta.typeLabel}</strong>
+                    <span className="u-meta">{meta.statusLabel} · {formatHistoryTime(vTask.created_at)}</span>
+                  </span>
+                </button>
+                {onOpenVideoDetail ? (
+                  <button
+                    type="button"
+                    title="打开详情抽屉"
+                    aria-label="打开视频任务详情"
+                    onClick={(event) => {
+                      event.stopPropagation()
+                      onOpenVideoDetail(vTask)
+                    }}
+                    className="absolute top-1.5 right-1.5 z-10 inline-flex h-6 w-6 items-center justify-center rounded-md border border-white/15 bg-black/60 text-white/85 opacity-80 backdrop-blur-sm transition hover:border-cyan-400/60 hover:text-cyan-300 hover:opacity-100"
+                  >
+                    <Info size={12} />
+                  </button>
+                ) : null}
+              </div>
+            )
+          }
+
+          const task = entry.imageTask
           const card = workspaceTaskCardView(task)
           const image = task.results[0]
+          const isActive = activeKind === 'image' && task.id === activeTaskId
           return (
-            <button
-              key={task.id}
-              type="button"
-              className={cn('u-history-card cr-history-card', task.id === activeTaskId && 'is-active')}
-              aria-current={task.id === activeTaskId ? 'true' : undefined}
-              onClick={() => onSelectTask(task)}
+            <div
+              key={`image:${task.id}`}
+              className={cn('u-history-card cr-history-card group relative transition-all duration-150 hover:-translate-y-0.5', isActive && 'is-active')}
             >
-              <span className="u-history-card__media">
-                {image ? (
-                  <RefreshableMediaImage className="size-full object-cover" src={userApi.imageAssetUrl(image.url, accessToken)} mediaExpiresAt={image.preview_expires_at} alt="" onMediaRefresh={() => onMediaRefresh(image.id)} />
-                ) : (
-                  <span className="cr-history-state">{card.statusLabel}</span>
-                )}
-              </span>
-              <span className="u-history-card__body">
-                <strong>{card.taskTypeLabel}</strong>
-                <span className="u-meta">{card.statusLabel} · {formatHistoryTime(task.created_at)}</span>
-              </span>
-            </button>
+              <button
+                type="button"
+                className="block w-full border-0 bg-transparent p-0 text-left"
+                aria-current={isActive ? 'true' : undefined}
+                onClick={() => onSelectTask(task)}
+              >
+                <span className="u-history-card__media relative">
+                  {image ? (
+                    <RefreshableMediaImage className="size-full object-cover" src={userApi.imageAssetUrl(image.url, accessToken)} mediaExpiresAt={image.preview_expires_at} alt="" onMediaRefresh={() => onMediaRefresh(image.id)} />
+                  ) : (
+                    <span className="cr-history-state">{card.statusLabel}</span>
+                  )}
+                  <span className="pointer-events-none absolute top-1.5 left-1.5 inline-flex items-center gap-1 rounded bg-black/65 px-1.5 py-0.5 text-[9.5px] font-medium text-amber-200 backdrop-blur-sm">
+                    <ImageIcon size={9} />
+                    图片
+                  </span>
+                </span>
+                <span className="u-history-card__body">
+                  <strong className="truncate">{task.prompt || card.taskTypeLabel}</strong>
+                  <span className="u-meta">{card.statusLabel} · {formatHistoryTime(task.created_at)}</span>
+                </span>
+              </button>
+              {onOpenImageDetail ? (
+                <button
+                  type="button"
+                  title="打开详情抽屉"
+                  aria-label="打开图片任务详情"
+                  onClick={(event) => {
+                    event.stopPropagation()
+                    onOpenImageDetail(task)
+                  }}
+                  className="absolute top-1.5 right-1.5 z-10 inline-flex h-6 w-6 items-center justify-center rounded-md border border-white/15 bg-black/60 text-white/85 opacity-80 backdrop-blur-sm transition hover:border-amber-400/60 hover:text-amber-300 hover:opacity-100"
+                >
+                  <Info size={12} />
+                </button>
+              ) : null}
+            </div>
           )
         })}
       </div>
@@ -2350,11 +2710,12 @@ function formatCompactDuration(ms: number) {
   return `${seconds}s`
 }
 
-function HistoryCreationGrid({ busy, onRetry, onHide, tasks, profile, accessToken, onPreviewImage, onOpenTaskDialog, onMediaRefresh }: {
+function HistoryCreationGrid({ busy, onRetry, onHide, tasks, videoBridge, profile, accessToken, onPreviewImage, onOpenTaskDialog, onMediaRefresh }: {
   busy: boolean
   onRetry: (task: ImageTask) => Promise<void>
   onHide: (task: ImageTask) => void
   tasks: ImageTask[]
+  videoBridge?: UnifiedVideoBridge | null
   profile?: Pick<UserProfile, 'display_name'> | null
   accessToken?: string | null
   onPreviewImage: (image: ImagePreviewPayload) => void
@@ -2363,51 +2724,132 @@ function HistoryCreationGrid({ busy, onRetry, onHide, tasks, profile, accessToke
 }) {
   const [query, setQuery] = useState('')
   const [status, setStatus] = useState('all')
-  const rows = useMemo(() => {
-    const normalized = query.trim().toLowerCase()
-    return tasks.filter((task) => {
-      if (status !== 'all') {
-        const matchesStatus = status === 'running' ? !isTerminalStatus(task.status) : task.status === status
-        if (!matchesStatus) return false
-      }
-      if (!normalized) return true
-      return task.id.toLowerCase().includes(normalized)
-        || task.title.toLowerCase().includes(normalized)
-        || task.prompt.toLowerCase().includes(normalized)
-    })
-  }, [query, status, tasks])
+  const [mediaFilter, setMediaFilter] = useState<'all' | 'image' | 'video'>('all')
+  const videoTasks = videoBridge?.tasks ?? []
 
-  if (!tasks.length) {
-    return <EmptyState title="暂无历史创作" detail="完成一次创作后，任务记录会展示在这里。" />
+  const unifiedRows = useMemo<UnifiedHistoryItem[]>(() => {
+    const normalized = query.trim().toLowerCase()
+    const items: UnifiedHistoryItem[] = []
+
+    if (mediaFilter !== 'video') {
+      for (const task of tasks) {
+        if (status !== 'all') {
+          const matchesStatus = status === 'running' ? !isTerminalStatus(task.status) : task.status === status
+          if (!matchesStatus) continue
+        }
+        if (
+          normalized &&
+          !task.id.toLowerCase().includes(normalized) &&
+          !task.title.toLowerCase().includes(normalized) &&
+          !task.prompt.toLowerCase().includes(normalized)
+        ) {
+          continue
+        }
+        items.push({ kind: 'image', id: task.id, createdAt: task.created_at || '', imageTask: task })
+      }
+    }
+
+    if (mediaFilter !== 'image') {
+      for (const vTask of videoTasks) {
+        if (status !== 'all') {
+          const vRunning = !isVideoTaskTerminal(vTask)
+          const matchesStatus =
+            status === 'running'
+              ? vRunning
+              : status === 'partial_failed'
+                ? vTask.status === 'partial'
+                : vTask.status === status
+          if (!matchesStatus) continue
+        }
+        if (
+          normalized &&
+          !vTask.id.toLowerCase().includes(normalized) &&
+          !vTask.prompt_template.toLowerCase().includes(normalized)
+        ) {
+          continue
+        }
+        items.push({ kind: 'video', id: vTask.id, createdAt: vTask.created_at || '', videoTask: vTask })
+      }
+    }
+
+    return items.sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+  }, [mediaFilter, query, status, tasks, videoTasks])
+
+  if (!tasks.length && !videoTasks.length) {
+    return <EmptyState title="暂无历史创作" detail="完成一次图片或视频创作后，任务记录会统一展示在这里。" />
   }
   return (
     <div className="cr-history-panel">
-      <div className="u-toolbar" style={{ margin: 0 }}>
-        <input className="u-input" type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索提示词或任务 ID" aria-label="搜索历史创作" />
-        <select className="u-filter" value={status} onChange={(event) => setStatus(event.target.value)} aria-label="按状态筛选">
-          <option value="all">全部状态</option>
-          <option value="succeeded">成功</option>
-          <option value="partial_failed">部分失败</option>
-          <option value="failed">失败</option>
-          <option value="running">进行中</option>
-        </select>
-      </div>
-      {rows.length ? (
-        <div className="cr-hist">
-          {rows.map((task) => (
-            <HistoryCreationCard
-              key={task.id}
-              busy={busy}
-              onRetry={onRetry}
-              onHide={onHide}
-              task={task}
-              profile={profile}
-              accessToken={accessToken}
-              onPreviewImage={onPreviewImage}
-              onOpenTaskDialog={onOpenTaskDialog}
-              onMediaRefresh={onMediaRefresh}
-            />
+      <div className="u-toolbar flex-wrap" style={{ margin: 0 }}>
+        <div className="inline-flex rounded-xl border border-[var(--u-border-strong)] bg-[var(--u-surface-2)] p-1" role="group" aria-label="按媒体类型筛选">
+          {(
+            [
+              { id: 'all', label: '全部' },
+              { id: 'image', label: '图片' },
+              { id: 'video', label: '视频' },
+            ] as const
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              aria-pressed={mediaFilter === tab.id}
+              onClick={() => setMediaFilter(tab.id)}
+              className={cn(
+                'rounded-lg px-3 py-1.5 text-xs font-medium transition-colors',
+                mediaFilter === tab.id
+                  ? 'bg-[var(--u-surface)] font-semibold text-[var(--u-text)] shadow-sm'
+                  : 'text-[var(--u-muted)] hover:text-[var(--u-text)]',
+              )}
+            >
+              {tab.label}
+            </button>
           ))}
+        </div>
+        <input className="u-input" type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索提示词或任务 ID" aria-label="搜索历史创作" />
+        <PrismSelect
+          ariaLabel="按状态筛选"
+          value={status}
+          onValueChange={setStatus}
+          className="min-w-[136px]"
+          options={[
+            { value: 'all', label: '全部状态' },
+            { value: 'succeeded', label: '成功' },
+            { value: 'partial_failed', label: '部分完成' },
+            { value: 'failed', label: '失败' },
+            { value: 'running', label: '进行中' },
+          ]}
+        />
+      </div>
+      {unifiedRows.length ? (
+        <div className="cr-hist">
+          {unifiedRows.map((entry) =>
+            entry.kind === 'video' && videoBridge ? (
+              <VideoHistoryCard
+                key={`video:${entry.videoTask.id}`}
+                task={entry.videoTask}
+                busy={videoBridge.busy || videoBridge.taskActionId === entry.videoTask.id}
+                onRetry={() => videoBridge.onRetry(entry.videoTask)}
+                onHide={() => videoBridge.onHide(entry.videoTask)}
+                onRefresh={() => videoBridge.onRefresh(entry.videoTask)}
+                onDetail={() => videoBridge.onOpenDetail(entry.videoTask)}
+                onReuse={() => videoBridge.onReuse(entry.videoTask)}
+                onResult={(assetID) => videoBridge.onOpenResult(assetID)}
+              />
+            ) : entry.kind === 'image' ? (
+              <HistoryCreationCard
+                key={`image:${entry.imageTask.id}`}
+                busy={busy}
+                onRetry={onRetry}
+                onHide={onHide}
+                task={entry.imageTask}
+                profile={profile}
+                accessToken={accessToken}
+                onPreviewImage={onPreviewImage}
+                onOpenTaskDialog={onOpenTaskDialog}
+                onMediaRefresh={onMediaRefresh}
+              />
+            ) : null,
+          )}
         </div>
       ) : <EmptyState title="没有匹配的创作" detail="换一个搜索词或状态筛选。" />}
     </div>
@@ -2458,7 +2900,8 @@ function HistoryCreationCard({ busy, onRetry, onHide, task, profile, accessToken
   }
 
   return (
-    <article className="u-card group">
+    <SpotlightCard>
+    <article className="u-card group !border-0 !bg-transparent">
     <button type="button" className="cr-card-button" disabled={!interaction.openDialog && !interaction.openLightbox} onClick={openPreview} aria-label={task.prompt || task.title || '未命名创作'}>
       <span className="u-card__media">
         {imageSlot && imageUrl ? (
@@ -2490,13 +2933,15 @@ function HistoryCreationCard({ busy, onRetry, onHide, task, profile, accessToken
       {canHideHistoryRecord(task.status) ? <button className="u-btn u-btn--sm" type="button" disabled={busy} onClick={() => onHide(task)}>删除记录</button> : null}
     </div>
     </article>
+    </SpotlightCard>
   )
 }
 
-function HistoryTaskGalleryModal({ task, accessToken, onPreviewImage, onImageMediaRefresh, onReferenceMediaRefresh, onClose }: {
+function HistoryTaskGalleryModal({ task, accessToken, onPreviewImage, onReuseConfig, onImageMediaRefresh, onReferenceMediaRefresh, onClose }: {
   task: ImageTask
   accessToken?: string | null
   onPreviewImage: (image: ImagePreviewPayload) => void
+  onReuseConfig?: (task: ImageTask) => void
   onImageMediaRefresh: (imageId: string) => string | undefined | void | Promise<string | undefined | void>
   onReferenceMediaRefresh: (assetId: string) => string | undefined | void | Promise<string | undefined | void>
   onClose: () => void
@@ -2513,15 +2958,24 @@ function HistoryTaskGalleryModal({ task, accessToken, onPreviewImage, onImageMed
     onMediaRefresh: asset.id ? () => onReferenceMediaRefresh(asset.id) : undefined,
   })).filter((item) => item.url)
 
+  const parameterTiles = [
+    { label: '模型路由', value: task.route_model_name || task.route_model_code || task.model_group || '-' },
+    { label: '任务模式', value: taskTypeLabel(task.task_type) },
+    { label: '比例 / 尺寸', value: task.size_mode === 'pixel' ? (task.requested_size || task.aspect_ratio || '-') : (task.aspect_ratio || '-') },
+    { label: '生成张数', value: `${task.results.length} / ${requested} 张` },
+    { label: '输出质量', value: task.quality || task.requested_quality || 'auto' },
+    { label: '消耗积分', value: `◈ ${displayTaskPoints(task)}` },
+  ]
+
   return (
     <Drawer open wide title="历史创作详情" onClose={onClose}>
       <div className="u-detail">
         <section className="u-detail__stage-col">
           {referenceImages.length ? (
             <div className="u-detail__refs">
-              <span className="u-detail__refs-label">参考图 {referenceImages.length}</span>
+              <span className="u-detail__refs-label">参考来源 ({referenceImages.length})</span>
               {referenceImages.map((item, index) => (
-                <button key={item.id} className="u-detail__ref" type="button" aria-label={`查看参考图 ${index + 1}`} onClick={() => onPreviewImage({
+                <button key={item.id} className="u-detail__ref overflow-hidden rounded-xl border border-[var(--u-border-strong)]" type="button" aria-label={`查看参考图 ${index + 1}`} onClick={() => onPreviewImage({
                   url: item.url,
                   downloadUrl: item.url,
                   alt: item.alt,
@@ -2529,7 +2983,7 @@ function HistoryTaskGalleryModal({ task, accessToken, onPreviewImage, onImageMed
                   mediaExpiresAt: item.mediaExpiresAt,
                   referenceImages,
                 })}>
-                  <RefreshableMediaImage src={item.url} mediaExpiresAt={item.mediaExpiresAt} alt={item.alt} onMediaRefresh={item.onMediaRefresh} />
+                  <RefreshableMediaImage className="size-full object-cover" src={item.url} mediaExpiresAt={item.mediaExpiresAt} alt={item.alt} onMediaRefresh={item.onMediaRefresh} />
                 </button>
               ))}
             </div>
@@ -2544,7 +2998,7 @@ function HistoryTaskGalleryModal({ task, accessToken, onPreviewImage, onImageMed
                     key={image.id}
                     type="button"
                     data-history-image-id={image.id}
-                    className="u-result cr-history-result"
+                    className="u-result cr-history-result group rounded-2xl border border-[var(--u-border)] transition-all hover:border-[var(--u-accent-border)]"
                     aria-label={`查看第 ${index + 1} 张图片详情`}
                     onClick={() => onPreviewImage({
                       url: imageUrl,
@@ -2564,14 +3018,14 @@ function HistoryTaskGalleryModal({ task, accessToken, onPreviewImage, onImageMed
                     })}
                   >
                     <RefreshableMediaImage
-                      className="cr-history-result__media"
+                      className="cr-history-result__media transition-transform duration-300 group-hover:scale-[1.015]"
                       src={imageUrl}
                       mediaExpiresAt={image.preview_expires_at}
                       alt={image.prompt || `${task.title || '历史创作'} ${index + 1}`}
                       onMediaRefresh={() => onImageMediaRefresh(image.id)}
                     />
                     <span className="u-result__bar">
-                      <span className="u-result__ops"><span className="u-chip u-chip--mono">第 {index + 1} 张</span></span>
+                      <span className="u-result__ops"><span className="u-chip u-chip--mono">第 {index + 1} 张 · 点击放大</span></span>
                       <span className="u-result__caption">{image.width}×{image.height} · {image.output_format?.toUpperCase() || 'PNG'}</span>
                     </span>
                   </button>
@@ -2579,67 +3033,99 @@ function HistoryTaskGalleryModal({ task, accessToken, onPreviewImage, onImageMed
               })}
             </div>
           ) : (
-            <div className="u-detail__stage">
+            <div className="u-detail__stage rounded-2xl border border-[var(--u-border)]">
               <div className="cr-history-empty">
                 {running ? <span className={userState.spinner} aria-hidden="true" /> : <strong className="cr-card-flag" style={{ position: 'static' }}>!</strong>}
-                <h3>{running ? '正在生成' : '生成失败'}</h3>
+                <h3>{running ? '正在生成' : '生成未完成'}</h3>
                 <p>{running ? (task.progress_message || '任务正在处理中，结果完成后会出现在这里。') : errorText}</p>
                 {running ? <div className="u-progress" style={{ width: 'min(320px, 100%)' }}><span /></div> : null}
               </div>
             </div>
           )}
 
-          <div className="u-actions" style={{ justifyContent: 'space-between' }}>
-            <div className="u-actions">
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <div className="flex flex-wrap items-center gap-2">
               <StatusPill status={task.status} />
               <span className="u-chip u-chip--mono">{task.results.length}/{requested} 张</span>
-              <span className="u-chip u-chip--mono">{formatCompactDuration(taskElapsedMs(task))}</span>
+              <span className="u-chip u-chip--mono">耗时 {formatCompactDuration(taskElapsedMs(task))}</span>
             </div>
             <span className="u-chip u-chip--mono">{formatHistoryTime(task.created_at)}</span>
           </div>
         </section>
 
         <section className="u-detail__info">
-          <div className="u-detail__info-scroll">
-            <div style={{ display: 'grid', gap: 7 }}>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                <span className="u-chip u-chip--accent">图片</span>
-                <span className="u-chip u-chip--mono">{task.route_model_code || task.model_group || '未知模型'}</span>
+          <div className="u-detail__info-scroll space-y-5">
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/30 bg-amber-400/10 px-2.5 py-0.5 text-[11px] font-semibold text-amber-300">
+                  <ImageIcon size={11} />
+                  图片创作
+                </span>
+                <span className="u-chip u-chip--mono">{task.route_model_code || task.model_group || '默认模型'}</span>
                 <StatusPill status={task.status} />
               </div>
-              <h2 className="u-detail__title">{task.prompt || task.title || '未命名创作'}</h2>
-              <div className="u-meta">{formatHistoryTime(task.created_at)} · {formatCompactDuration(taskElapsedMs(task))}</div>
+              <h2 className="line-clamp-2 text-base font-bold text-[var(--u-text)]">
+                {task.title || task.prompt || '未命名创作'}
+              </h2>
+              <div className="font-mono text-[11px] text-[var(--u-muted)]">
+                创建于 {formatHistoryTime(task.created_at)} · ID {task.id.slice(0, 12)}…
+              </div>
             </div>
 
-            <div className="u-detail__section">
-              <h4>Prompt</h4>
-              <div className="u-prompt" tabIndex={0}>{task.prompt || '未记录 Prompt'}</div>
+            <div className="space-y-2 rounded-2xl border border-[var(--u-border)] bg-[var(--u-surface-2)] p-3.5">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-[var(--u-muted)]">创作提示词 (Prompt)</span>
+                {task.prompt ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void copyText(task.prompt).then(() => app.notify('success', '提示词已复制'))
+                    }}
+                    className="inline-flex items-center gap-1 rounded-lg border border-[var(--u-border)] bg-[var(--u-surface)] px-2 py-1 text-[11px] font-medium text-[var(--u-accent-text)] transition-colors hover:border-[var(--u-accent-border)]"
+                  >
+                    <Copy size={11} />
+                    <span>复制提示词</span>
+                  </button>
+                ) : null}
+              </div>
+              <div className="u-prompt !border-0 !bg-transparent !p-0 text-xs leading-relaxed text-[var(--u-text)]" tabIndex={0}>
+                {task.prompt || '未记录 Prompt'}
+              </div>
             </div>
 
-            <div className="u-detail__section">
-              <h4>生成参数</h4>
-              <dl className="u-facts">
-                <div className="u-fact"><dt>任务类型</dt><dd>{taskTypeLabel(task.task_type)}</dd></div>
-                <div className="u-fact"><dt>模型</dt><dd>{task.route_model_code || task.model_group || '-'}</dd></div>
-                <div className="u-fact"><dt>比例</dt><dd>{task.aspect_ratio || '-'}</dd></div>
-                <div className="u-fact"><dt>请求数量</dt><dd>{requested}</dd></div>
-                <div className="u-fact"><dt>质量</dt><dd>{task.quality || task.requested_quality || '-'}</dd></div>
-                <div className="u-fact"><dt>状态</dt><dd>{task.progress_message || task.status}</dd></div>
-              </dl>
+            <div className="space-y-2">
+              <span className="text-xs font-semibold text-[var(--u-muted)]">生成参数明细</span>
+              <div className="grid grid-cols-2 gap-2">
+                {parameterTiles.map((tile) => (
+                  <div key={tile.label} className="rounded-xl border border-[var(--u-border)] bg-[var(--u-surface-2)] px-3 py-2.5">
+                    <div className="text-[10.5px] text-[var(--u-muted)]">{tile.label}</div>
+                    <div className="mt-0.5 truncate font-mono text-xs font-semibold text-[var(--u-text)]" title={String(tile.value)}>
+                      {tile.value}
+                    </div>
+                  </div>
+                ))}
+              </div>
             </div>
 
-            <div className="u-detail__section">
-              <h4>任务信息</h4>
-              <dl className="u-facts">
-                <div className="u-fact"><dt>任务 ID</dt><dd title={task.id}>{task.id}</dd></div>
-                <div className="u-fact"><dt>创建时间</dt><dd>{formatHistoryTime(task.created_at)}</dd></div>
-                <div className="u-fact"><dt>耗时</dt><dd>{formatCompactDuration(taskElapsedMs(task))}</dd></div>
-                <div className="u-fact"><dt>参考图</dt><dd>{referenceImages.length}</dd></div>
-                {errorText && !running ? <div className="u-fact"><dt>失败原因</dt><dd title={errorText}>{errorText}</dd></div> : null}
-              </dl>
-            </div>
+            {!running && !task.results.length && errorText ? (
+              <div className="rounded-xl border border-rose-500/25 bg-rose-500/10 p-3 text-xs leading-relaxed text-rose-300">
+                <div className="font-semibold">诊断信息</div>
+                <div className="mt-1 opacity-90">{errorText}</div>
+              </div>
+            ) : null}
           </div>
-          <div className="u-detail__foot">
+
+          <div className="u-detail__foot flex-wrap gap-2">
+            {onReuseConfig ? (
+              <button
+                type="button"
+                onClick={() => onReuseConfig(task)}
+                className="inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-300 to-amber-500 px-4 text-xs font-semibold text-zinc-950 shadow-sm transition-transform active:scale-98"
+              >
+                <RotateCcw size={13} />
+                <span>一键复用全部参数</span>
+              </button>
+            ) : null}
             <InlineCopyButton text={task.id} label="复制任务 ID" />
             <Button tone="ghost" onClick={onClose}>关闭</Button>
           </div>
@@ -2647,6 +3133,31 @@ function HistoryTaskGalleryModal({ task, accessToken, onPreviewImage, onImageMed
       </div>
     </Drawer>
   )
+}
+
+function useLiveTaskElapsedMs(createdAt?: string, updatedAt?: string, active = false) {
+  const compute = useCallback(() => {
+    const start = Date.parse(createdAt || '')
+    if (!Number.isFinite(start)) return 0
+    if (!active) {
+      const end = Date.parse(updatedAt || createdAt || '')
+      return Number.isFinite(end) ? Math.max(0, end - start) : 0
+    }
+    return Math.max(0, Date.now() - start)
+  }, [active, createdAt, updatedAt])
+
+  const [elapsedMs, setElapsedMs] = useState(compute)
+
+  useEffect(() => {
+    setElapsedMs(compute())
+    if (!active) return undefined
+    const timer = window.setInterval(() => {
+      setElapsedMs(compute())
+    }, 1000)
+    return () => window.clearInterval(timer)
+  }, [active, compute])
+
+  return elapsedMs
 }
 
 function GenerationOutput({ historyBusy, task, profile, onCopyPrompt, onUseReference, onPreviewImage, onRetryTask, onDeleteTask, accessToken, onDownloadImage, onImageMediaRefresh, onReferenceMediaRefresh, onReuseConfig, onOpenDetail }: {
@@ -2666,31 +3177,39 @@ function GenerationOutput({ historyBusy, task, profile, onCopyPrompt, onUseRefer
   onOpenDetail: () => void
 }) {
   const slots = generationSlots(task)
-  const activeStage = task.progress_message || task.progress_stage || '等待后端返回任务进度'
+  const isRunning = !isTerminalStatus(task.status)
+  const liveElapsedMs = useLiveTaskElapsedMs(task.created_at, task.updated_at, isRunning)
+  const stageKey = (task.progress_stage || task.status || '').toLowerCase()
+  const stageHeadline =
+    stageKey === 'queued' || task.status === 'queued'
+      ? '算力节点调度与参数锁定中'
+      : stageKey === 'persisting' || stageKey === 'saving'
+        ? '高清原片回传与资产持久化中'
+        : '多模态张量光栅实时合成中'
+  const activeStage = task.progress_message || (task.status === 'queued' ? '任务已进入优先队列，正在分配算力节点' : '正在调用模型推理生成高清画面，请稍候')
   const successSlots = slots.filter((slot): slot is Extract<typeof slot, { kind: 'image' }> => slot.kind === 'image')
   const successImages = successSlots.map((slot) => slot.image)
   const primaryImage = successImages[0] ?? null
   const pendingCount = slots.filter((slot) => slot.kind === 'pending').length
   const failedSlots = slots.filter((slot): slot is Extract<typeof slot, { kind: 'failed' }> => slot.kind === 'failed')
-  const [skeletonPhase, setSkeletonPhase] = useState(false)
-  const showInitialLoading = !isTerminalStatus(task.status) && !skeletonPhase && !successImages.length
+  // Continuous rendering stage: NEVER resets or drops to a fallback spinner after 10s!
+  const showActiveSynthesisStage = isRunning && !successImages.length
   const batchSlots = slots.length > 1 ? slots : []
   const requested = Math.max(Number(task.image_count || 1), slots.length)
 
-  useEffect(() => {
-    if (isTerminalStatus(task.status) || successImages.length > 0) {
-      setSkeletonPhase(true)
-      return undefined
-    }
-    setSkeletonPhase(false)
-    const timer = window.setTimeout(() => setSkeletonPhase(true), 10000)
-    return () => window.clearTimeout(timer)
-  }, [task.id, task.status, successImages.length])
-
   return (
+    <SpotlightCard innerClassName="p-5">
     <article className={cn('cr-output', workspaceClasses.outputResultWrap)}>
       <div className="cr-output__head">
-        <h3 className="u-h3">本批次输出</h3>
+        <div className="flex items-center gap-2.5">
+          <h3 className="u-h3">本批次输出</h3>
+          {isRunning ? (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/30 bg-amber-400/10 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-amber-300 tabular-nums">
+              <span className="h-1.5 w-1.5 animate-ping rounded-full bg-amber-400" />
+              实时渲染 · {formatCompactDuration(liveElapsedMs)}
+            </span>
+          ) : null}
+        </div>
         <span className="u-meta">{requested} 张 · 成功 {successImages.length} · 生成中 {pendingCount}{failedSlots.length ? ` · 失败 ${failedSlots.length}` : ''}</span>
       </div>
 
@@ -2716,18 +3235,49 @@ function GenerationOutput({ historyBusy, task, profile, onCopyPrompt, onUseRefer
         </div>
       ) : null}
 
-      {showInitialLoading ? (
-        <div className="u-stage cr-stage--loading">
-          <div className={cn(rdWorkspace.outputLoading, 'm-auto')}>
-            <div className={rdWorkspace.outputRing}>
-              <div className={rdWorkspace.outputRingInner1} />
-              <div className={rdWorkspace.outputRingInner2} />
-              <div className={rdWorkspace.outputRingCore}>
+      {showActiveSynthesisStage ? (
+        <div className="u-stage cr-stage--loading relative overflow-hidden">
+          {/* Multi-layer ambient prism glow + optical raster scanline */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -top-24 left-1/2 h-72 w-72 -translate-x-1/2 rounded-full bg-amber-400/15 blur-3xl animate-pulse"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -bottom-24 left-1/3 h-64 w-64 rounded-full bg-cyan-400/10 blur-3xl"
+          />
+          <div
+            aria-hidden="true"
+            className="animate-raster-scan pointer-events-none absolute inset-x-0 top-0 h-36 bg-gradient-to-b from-transparent via-amber-400/18 to-transparent"
+          />
+
+          <div className="relative z-10 mx-auto flex w-full max-w-md flex-col items-center gap-5 px-4 py-6 text-center">
+            <div className="relative flex h-24 w-24 items-center justify-center">
+              <div className={cn(rdWorkspace.outputRingInner1, 'rounded-full border border-amber-400/35')} />
+              <div className={cn(rdWorkspace.outputRingInner2, 'absolute inset-2 rounded-full border border-dashed border-amber-300/45 animate-[spin_9s_linear_infinite]')} />
+              <div className="absolute inset-4 rounded-full border border-cyan-300/25 animate-[spin_6s_linear_infinite_reverse]" />
+              <div className="relative flex h-12 w-12 items-center justify-center rounded-2xl border border-amber-400/40 bg-amber-400/15 text-amber-300 shadow-[0_0_32px_rgba(245,158,11,0.28)]">
                 <SparkleGlyph />
               </div>
             </div>
-            <h4 className={rdWorkspace.outputStage}>Mikiko Studio 引擎解算中</h4>
-            <p className={rdWorkspace.outputStageText}>{activeStage}</p>
+
+            <div className="space-y-1.5">
+              <div className="inline-flex items-center gap-2 rounded-full border border-[var(--u-border-strong)] bg-[var(--u-surface)]/90 px-3 py-1 font-mono text-[11px] text-[var(--u-accent-text)] backdrop-blur-md">
+                <span>{task.route_model_name || task.route_model_code || '图像引擎'}</span>
+                <span className="opacity-40">·</span>
+                <span className="tabular-nums">已耗时 {formatCompactDuration(liveElapsedMs)}</span>
+              </div>
+              <h4 className={rdWorkspace.outputStage}>{stageHeadline}</h4>
+              <p className={rdWorkspace.outputStageText}>{activeStage}</p>
+            </div>
+
+            {task.prompt ? (
+              <div className="w-full rounded-2xl border border-[var(--u-border)] bg-[var(--u-surface)]/75 px-4 py-2.5 text-left backdrop-blur-md">
+                <div className="line-clamp-2 text-xs leading-relaxed text-[var(--u-muted)]">
+                  “{task.prompt}”
+                </div>
+              </div>
+            ) : null}
           </div>
         </div>
       ) : (
@@ -2764,7 +3314,7 @@ function GenerationOutput({ historyBusy, task, profile, onCopyPrompt, onUseRefer
             </div>
           ) : (
             <div className="u-stage">
-              <GenerationSlotPending label={activeStage} skeleton={skeletonPhase} />
+              <GenerationSlotPending label={activeStage} skeleton />
             </div>
           )}
 
@@ -2797,7 +3347,7 @@ function GenerationOutput({ historyBusy, task, profile, onCopyPrompt, onUseRefer
                   }
                   return (
                     <div key={`pending-${slot.index}`} className="u-skeleton cr-figure__pending">
-                      {skeletonPhase ? <span className={workspaceClasses.slotSkeletonGlow} aria-hidden="true" /> : null}
+                      <span className={workspaceClasses.slotSkeletonGlow} aria-hidden="true" />
                       <span className={userState.spinner} />
                       生成中 #{slot.index + 1}
                     </div>
@@ -2811,12 +3361,13 @@ function GenerationOutput({ historyBusy, task, profile, onCopyPrompt, onUseRefer
             <span>模型: {task.route_model_name || task.route_model_code || task.model_group}</span>
             <span>{task.size_mode === 'pixel' ? `尺寸: ${task.requested_size || task.aspect_ratio}` : `比例: ${task.aspect_ratio}`}</span>
             <span>数量: {task.image_count}</span>
-            <span>耗时: {formatCompactDuration(taskElapsedMs(task))}</span>
+            <span>耗时: {formatCompactDuration(liveElapsedMs)}</span>
             <span>消耗: {displayTaskPoints(task)}</span>
           </div>
         </>
       )}
     </article>
+    </SpotlightCard>
   )
 }
 

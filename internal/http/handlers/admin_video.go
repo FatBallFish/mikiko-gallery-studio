@@ -13,6 +13,7 @@ import (
 	domainadminauth "github.com/fatballfish/pic-gallery/internal/domain/adminauth"
 	domaincluster "github.com/fatballfish/pic-gallery/internal/domain/cluster"
 	domainstorageconfig "github.com/fatballfish/pic-gallery/internal/domain/storageconfig"
+	domainvideo "github.com/fatballfish/pic-gallery/internal/domain/video"
 	adminvideoservice "github.com/fatballfish/pic-gallery/internal/service/adminvideo"
 	"github.com/fatballfish/pic-gallery/pkg/errs"
 	"github.com/fatballfish/pic-gallery/pkg/httpx"
@@ -156,12 +157,70 @@ func (a *API) HandleAdminVideoRouteQuoteSimulation(w http.ResponseWriter, r *htt
 		return
 	}
 	input.RouteModelID = routeModelID
+	synthesizeQuoteSimulationInputs(&input)
 	result, err := a.adminVideo.SimulateRouteQuote(r.Context(), input)
 	if err != nil {
 		httpx.WriteError(w, r, normalizeAppError(err))
 		return
 	}
 	httpx.WriteSuccess(w, r, http.StatusOK, result)
+}
+
+func synthesizeQuoteSimulationInputs(input *adminvideoservice.QuoteSimulationRequest) {
+	if input == nil || len(input.Inputs) > 0 {
+		return
+	}
+	imgSample := func(role domainvideo.InputRole, ordinal int) domainvideo.Input {
+		return domainvideo.Input{
+			Role:      role,
+			Ordinal:   ordinal,
+			MediaType: "image",
+			Format:    "png",
+			SizeBytes: 1024,
+		}
+	}
+	vidSample := func(ordinal int) domainvideo.Input {
+		return domainvideo.Input{
+			Role:      domainvideo.InputRoleReferenceVideo,
+			Ordinal:   ordinal,
+			MediaType: "video",
+			Format:    "video/mp4",
+			SizeBytes: 1024,
+		}
+	}
+	switch domainvideo.TaskType(strings.TrimSpace(input.TaskType)) {
+	case domainvideo.TaskTypeImageToVideo:
+		input.Inputs = []domainvideo.Input{imgSample(domainvideo.InputRoleFirstFrame, 0)}
+	case domainvideo.TaskTypeFirstLastFrameToVideo:
+		input.Inputs = []domainvideo.Input{
+			imgSample(domainvideo.InputRoleFirstFrame, 0),
+			imgSample(domainvideo.InputRoleLastFrame, 1),
+		}
+	case domainvideo.TaskTypeReferenceToVideo:
+		var synth []domainvideo.Input
+		imgCount := input.ReferenceImageCount
+		if imgCount <= 0 && strings.TrimSpace(input.InputVideoSeconds) == "" && !input.HasInputAudio {
+			imgCount = 1
+		}
+		for i := 0; i < imgCount; i++ {
+			synth = append(synth, imgSample(domainvideo.InputRoleReferenceImage, len(synth)))
+		}
+		if strings.TrimSpace(input.InputVideoSeconds) != "" {
+			synth = append(synth, vidSample(len(synth)))
+		}
+		if input.HasInputAudio {
+			synth = append(synth, domainvideo.Input{
+				Role:      domainvideo.InputRoleReferenceAudio,
+				Ordinal:   len(synth),
+				MediaType: "audio",
+				Format:    "audio/mpeg",
+				SizeBytes: 1024,
+			})
+		}
+		input.Inputs = synth
+	case domainvideo.TaskTypeVideoEdit, domainvideo.TaskTypeVideoExtend:
+		input.Inputs = []domainvideo.Input{vidSample(0)}
+	}
 }
 
 func (a *API) handleAdminVideoCapability(w http.ResponseWriter, r *http.Request, modelID int64) {

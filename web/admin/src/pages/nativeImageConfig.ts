@@ -115,7 +115,7 @@ export function nativeConfigurationErrors(extra: unknown, accountExtra: unknown,
         const value = current[key]
         if (typeof value !== 'number' || !Number.isFinite(value) || value < minimum || value > maximum || key !== 'max_aspect_ratio' && !Number.isSafeInteger(value)) errors.push(`能力 ${key} 仅可在官方范围内收紧。`)
       }
-      for (const key of ['operations', 'output_formats', ...(official.layer_size_modes ? ['layer_size_modes' as const] : [])] as const) {
+      for (const key of ['operations', 'output_formats', ...(official.layer_size_modes ? ['layer_size_modes' as const] : []), ...(official.aspect_ratios ? ['aspect_ratios' as const] : [])] as const) {
         if (!Array.isArray(current[key]) || !(current[key] as unknown[]).length || (current[key] as unknown[]).some((value) => !(official[key] as unknown[]).includes(value))) errors.push(`能力 ${key} 至少选择一项且不能超出官方支持范围。`)
       }
       if (current.layer_decomposition === true && !official.layer_decomposition) errors.push('不能为不支持的型号启用拆层。')
@@ -123,6 +123,8 @@ export function nativeConfigurationErrors(extra: unknown, accountExtra: unknown,
   }
   const seed = configValue(extra, ['native_image', 'defaults', 'seed'])
   if (seed !== undefined && seed !== null && (!Number.isInteger(seed) || Number(seed) < 0 || Number(seed) > 2147483647 || profile?.adapter !== 'qwen_image')) errors.push('固定种子仅支持 Qwen，需为 0..2147483647 的整数。')
+  const bananaTemp = configValue(extra, ['native_image', 'defaults', 'banana', 'temperature'])
+  if (bananaTemp !== undefined && bananaTemp !== null && (typeof bananaTemp !== 'number' || !Number.isFinite(bananaTemp) || bananaTemp < 0 || bananaTemp > 2 || profile?.adapter !== 'gemini_banana')) errors.push('Banana 默认温度仅支持 Gemini Banana 型号，需在 0 至 2 之间。')
   return errors
 }
 export function summarizeConfig(value: unknown): string {

@@ -3,6 +3,7 @@ import { Search } from 'lucide-react'
 import type { MediaAsset, MediaType } from '../../../../shared/api-types'
 import { userApi } from '../../../../shared/user-api'
 import { Button, EmptyState, Modal } from '../../components'
+import { PrismSelect } from '../../ui/radix-primitives'
 import { useProjects } from '../../ProjectContext'
 import { MediaAssetCard } from './MediaAssetCard'
 
@@ -71,7 +72,16 @@ export function MediaAssetPicker({ projectID, mediaTypes, allowedTypes, multiple
   const content = <>
       <div className="media-picker-filters">
         <label><Search size={15} /><input value={keyword} aria-label="搜索资产" placeholder="搜索资产" onChange={(event) => setKeyword(event.target.value)} /></label>
-        <select aria-label="筛选项目" value={projectFilter} onChange={(event) => setProjectFilter(event.target.value)}><option value="">全部项目</option>{projects.projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}</select>
+        <PrismSelect
+          ariaLabel="筛选项目"
+          value={projectFilter}
+          onValueChange={setProjectFilter}
+          className="min-w-[144px]"
+          options={[
+            { value: '', label: '全部项目' },
+            ...projects.projects.map((project) => ({ value: project.id, label: project.name })),
+          ]}
+        />
       </div>
       {error ? <p className="media-picker-error" role="alert">{error}</p> : null}
       {loading ? <p className="media-picker-loading" role="status">正在加载资产</p> : null}

@@ -22,11 +22,11 @@ export function routeImageCapabilities(candidates: RouteModelCandidate[], models
     const account = accounts.find((item) => String(item.id) === String(model?.account_id))
     if (!candidate.enabled || !model?.enabled || account?.status !== 'enabled') return []
     const profile = effectiveNativeProfile(model.extra, account.extra, model.model_code)
-    const native = ['qwen_image', 'seedream_image'].includes(account.adapter_type)
+    const native = ['qwen_image', 'seedream_image', 'gemini_banana'].includes(account.adapter_type)
     const operations: ImagePricingOperation[] = profile ? profile.operations.filter((operation) => operation !== 'layer_decomposition' || profile.layer_decomposition) : native ? [] : [
-      ...(model.task_types.includes('text_to_image') ? ['generate' as const] : []), ...(model.task_types.includes('image_edit') ? ['edit' as const] : []),
+      ...((model.task_types ?? []).includes('text_to_image') ? ['generate' as const] : []), ...((model.task_types ?? []).includes('image_edit') ? ['edit' as const] : []),
     ]
-    return [{ model, profile, native, operations, resolutions: profile ? profile.size_modes.filter((mode) => /^\d+(\.\d+)?K$/i.test(mode)) : model.base_resolution.filter((mode) => mode.toLowerCase() !== 'auto') }]
+    return [{ model, profile, native, operations, resolutions: profile ? profile.size_modes.filter((mode) => /^\d+(\.\d+)?K$/i.test(mode)) : (model.base_resolution ?? []).filter((mode) => mode.toLowerCase() !== 'auto') }]
   })
   const operations = (['generate', 'edit', 'layer_decomposition'] as const).filter((operation) => active.length > 0 && active.every((item) => item.operations.includes(operation)))
   const resolutions = active.length ? active[0].resolutions.filter((resolution) => active.every((item) => item.resolutions.includes(resolution))) : []

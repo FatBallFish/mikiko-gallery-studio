@@ -80,18 +80,24 @@ export function PublicVideoDetailDialog({ video, onClose, onChange }: { video: I
   </Drawer>
 }
 
+function cleanPublicVideoTitle(raw?: string) {
+  const cleaned = (raw ?? '').replace(/\{\{\s*[$@]?([^}]+)\s*\}\}/g, '[$1]').trim()
+  return cleaned || '公开视频'
+}
+
 export function PublicVideoCard({ video, onChange }: { video: InteractivePublicVideo; onChange?: (video: InteractivePublicVideo) => void }) {
   const [current, setCurrent] = useState(video)
   useEffect(() => { setCurrent(video) }, [video])
   function update(updated: InteractivePublicVideo) { setCurrent(updated); onChange?.(updated) }
   const [failed, setFailed] = useState(false)
   const [open, setOpen] = useState(false)
+  const displayTitle = cleanPublicVideoTitle(video.title)
   return <article className="u-card pg-card">
-    <button type="button" className="u-card__media" onClick={() => setOpen(true)} aria-label={`播放视频 ${video.title}`} style={{ width: '100%', border: 0, padding: 0, position: 'relative' }}>
-      {failed ? <span className="media-detail-message">封面暂不可用 · 点击播放视频</span> : <img src={publicVideoURL(video.poster_url)} alt={video.title} loading="lazy" onError={() => setFailed(true)} style={{ width: '100%', aspectRatio: '4/3', objectFit: 'cover' }} />}
+    <button type="button" className="u-card__media" onClick={() => setOpen(true)} aria-label={`播放视频 ${displayTitle}`} style={{ width: '100%', border: 0, padding: 0, position: 'relative' }}>
+      {failed ? <span className="media-detail-message">封面暂不可用 · 点击播放视频</span> : <img src={publicVideoURL(video.poster_url)} alt={displayTitle} loading="lazy" onError={() => setFailed(true)} style={{ width: '100%', aspectRatio: '4/3', objectFit: 'cover' }} />}
       <span className="u-card__tag">视频 · 播放</span>
     </button>
-    <div className="u-card__body"><div className="u-card__title" style={{ minHeight: '2.8em', lineHeight: 1.4, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{video.title || '公开视频'}</div><div className="u-card__meta"><span>{video.duration_ms ? `${(video.duration_ms / 1000).toFixed(1)} 秒` : '视频'}</span><span>{video.width && video.height ? `${video.width}×${video.height}` : ''}</span></div></div>
+    <div className="u-card__body"><div className="u-card__title" style={{ minHeight: '2.8em', lineHeight: 1.4, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{displayTitle}</div><div className="u-card__meta"><span>{video.duration_ms ? `${(video.duration_ms / 1000).toFixed(1)} 秒` : '视频'}</span><span>{video.width && video.height ? `${video.width}×${video.height}` : ''}</span></div></div>
     <VideoActions video={current} onChange={update} />
     {open ? <PublicVideoDetailDialog video={current} onChange={update} onClose={() => setOpen(false)} /> : null}
   </article>

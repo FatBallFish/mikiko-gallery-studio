@@ -3121,6 +3121,37 @@ func (a *API) HandleAgentTaskDetail(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteSuccess(w, r, http.StatusOK, task)
 }
 
+func (a *API) HandleAgentTaskCancel(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeMethodNotAllowed(w, r)
+		return
+	}
+	user, appErr := a.requireUserWithQueryToken(r)
+	if appErr != nil {
+		httpx.WriteError(w, r, appErr)
+		return
+	}
+	if a.tasks == nil {
+		httpx.WriteError(w, r, errs.New(http.StatusServiceUnavailable, errs.CodeInternal, "image tasks are unavailable"))
+		return
+	}
+	remainder := strings.TrimPrefix(r.URL.Path, "/api/agent/image/v1/tasks/")
+	remainder = strings.TrimSuffix(remainder, ":cancel")
+	remainder = strings.TrimSuffix(remainder, "/cancel")
+	taskID := strings.Trim(remainder, "/")
+	if taskID == "" {
+		httpx.WriteError(w, r, errs.BadRequest("task_id is required"))
+		return
+	}
+	task, err := a.tasks.CancelTask(r.Context(), user.ID, taskID)
+	if err != nil {
+		httpx.WriteError(w, r, normalizeAppError(err))
+		return
+	}
+	task = decorateTaskProgress(task)
+	httpx.WriteSuccess(w, r, http.StatusOK, task)
+}
+
 func (a *API) HandleAgentTaskEvents(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeMethodNotAllowed(w, r)

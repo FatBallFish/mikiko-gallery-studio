@@ -87,8 +87,8 @@ type OIDCRuntimeConfig struct {
 }
 
 type OIDCTestResult struct {
-	Issuer                 string `json:"issuer"`
-	AuthorizationEndpoint  string `json:"authorization_endpoint"`
-	TokenEndpoint          string `json:"token_endpoint"`
-	UserInfoEndpoint       string `json:"userinfo_endpoint"`
+	Issuer                string `json:"issuer"`
+	AuthorizationEndpoint string `json:"authorization_endpoint"`
+	TokenEndpoint         string `json:"token_endpoint"`
+	UserInfoEndpoint      string `json:"userinfo_endpoint"`
 }

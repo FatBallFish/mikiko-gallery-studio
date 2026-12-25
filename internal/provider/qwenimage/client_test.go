@@ -107,6 +107,24 @@ func TestCancellation(t *testing.T) {
 	}
 }
 
+func TestCompatibleModeV1BaseURLNormalizesToNativeMultimodalEndpoint(t *testing.T) {
+	var gotPath string
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		_, _ = w.Write([]byte(`{"request_id":"req-compat","output":{"choices":[{"message":{"content":[{"image":"https://image/compat"}]}}]},"usage":{"output_width":1024,"output_height":1024,"output_image_count":1}}`))
+	}))
+	defer s.Close()
+	if _, err := New(Config{BaseURL: s.URL + "/compatible-mode/v1/", APIKey: "secret"}).Generate(context.Background(), provider.ImageRequest{
+		Model:  "qwen-image-3.0",
+		Prompt: "test bailian compatible-mode prefix",
+	}); err != nil {
+		t.Fatalf("Generate with /compatible-mode/v1 BaseURL: %v", err)
+	}
+	if gotPath != "/api/v1/services/aigc/multimodal-generation/generation" {
+		t.Fatalf("gotPath = %q, want /api/v1/services/aigc/multimodal-generation/generation", gotPath)
+	}
+}
+
 func fixturePNG() []byte {
 	var b bytes.Buffer
 	_ = png.Encode(&b, image.NewNRGBA(image.Rect(0, 0, 512, 512)))

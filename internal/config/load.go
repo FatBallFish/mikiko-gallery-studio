@@ -255,6 +255,8 @@ func configFromRuntimeValues(fileEnv map[string]string) Config {
 	cfg.Worker.MetricsAddr = envString(fileEnv, "WORKER_METRICS_ADDR", "")
 	cfg.Worker.AllowLoopbackVideoArtifacts = envBool(fileEnv, "VIDEO_ARTIFACT_ALLOW_LOOPBACK", false)
 	cfg.Worker.VideoArtifactTestCAFile = envString(fileEnv, "VIDEO_ARTIFACT_TEST_CA_FILE", "")
+	cfg.Worker.RequireActiveOnStartup = envBool(fileEnv, "REQUIRE_WORKER_ON_STARTUP", envBool(fileEnv, "WORKER_REQUIRE_ACTIVE_ON_STARTUP", false))
+	cfg.Worker.StartupGracePeriod = envDuration(fileEnv, "WORKER_STARTUP_GRACE_PERIOD", 0)
 	cfg.HTTP.CORSAllowedOrigins = envCSV(fileEnv, "CORS_ALLOWED_ORIGINS")
 
 	cfg.Providers.OpenAI.Enabled = envBool(fileEnv, "OPENAI_ENABLED", false)
@@ -359,6 +361,9 @@ func applyDefaults(cfg *Config) {
 	if strings.TrimSpace(cfg.Billing.CNYPerPoint) == "" {
 		cfg.Billing.CNYPerPoint = "0.3125"
 	}
+	if strings.TrimSpace(cfg.Billing.USDToCNY) == "" {
+		cfg.Billing.USDToCNY = "6.8"
+	}
 	if strings.TrimSpace(cfg.Billing.SignupTrial.Points) == "" {
 		cfg.Billing.SignupTrial.Points = "20.00000"
 	}
@@ -422,6 +427,9 @@ func applyDefaults(cfg *Config) {
 	}
 	if cfg.Worker.MetricsAddr == "" {
 		cfg.Worker.MetricsAddr = "127.0.0.1:9091"
+	}
+	if cfg.Worker.StartupGracePeriod <= 0 {
+		cfg.Worker.StartupGracePeriod = 10 * time.Second
 	}
 	if len(cfg.Billing.AutoBaseResolutionDefaultByGroup) == 0 {
 		cfg.Billing.AutoBaseResolutionDefaultByGroup = map[string]string{"basic": "1k", "plus": "2k", "pro": "4k"}

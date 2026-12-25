@@ -226,3 +226,202 @@ func TestClientRejectsUnknownRoleAndUnverifiedConfig(t *testing.T) {
 		t.Fatal("expected unknown provider option to be rejected")
 	}
 }
+
+func TestClientHappyWanAndWan26PayloadVariants(t *testing.T) {
+	var body map[string]any
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"output":{"task_id":"task-hw"}}`)
+	}))
+	defer server.Close()
+
+	hwClient, err := bailian.NewClient(bailian.Config{
+		BaseURL: server.URL, APIKey: "sk-bailian", ModelCode: "happywan-prime",
+		HTTPClient: server.Client(), Verified: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := videoRequest()
+	req.GenerateAudio = true
+	req.Resolution = "1080p"
+	if _, err := hwClient.Submit(t.Context(), req); err != nil {
+		t.Fatal(err)
+	}
+	params := body["parameters"].(map[string]any)
+	if _, hasPromptExtend := params["prompt_extend"]; hasPromptExtend {
+		t.Fatalf("happywan-prime must not send deprecated prompt_extend: %#v", params)
+	}
+	if params["audio"] != true || params["resolution"] != "1080P" {
+		t.Fatalf("happywan-prime parameters = %#v", params)
+	}
+
+	wan26Client, err := bailian.NewClient(bailian.Config{
+		BaseURL: server.URL, APIKey: "sk-bailian", ModelCode: "wan2.6-t2v",
+		HTTPClient: server.Client(), Verified: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req26 := videoRequest()
+	req26.Resolution = "720p"
+	req26.AspectRatio = "16:9"
+	req26.GenerateAudio = true
+	if _, err := wan26Client.Submit(t.Context(), req26); err != nil {
+		t.Fatal(err)
+	}
+	params26 := body["parameters"].(map[string]any)
+	if params26["size"] != "1280*720" || params26["audio"] != true {
+		t.Fatalf("wan2.6-t2v parameters = %#v", params26)
+	}
+
+	// HappyWan video_edit must enforce ratio="adaptive", duration=-1, reference_task_type="edit", and 4K dynamic_range.
+	editReq := videoRequest()
+	editReq.TaskType = "video_edit"
+	editReq.Resolution = "4k"
+	editReq.AspectRatio = "16:9"
+	editReq.DurationSeconds = 12
+	editReq.ProviderOptions = map[string]any{"dynamic_range": "hdr"}
+	editReq.Inputs = []videoprovider.Input{{AssetID: "clip", Role: "reference_video", URL: "https://93.184.216.34/clip.mp4", MIMEType: "video/mp4"}}
+	if _, err := hwClient.Submit(t.Context(), editReq); err != nil {
+		t.Fatal(err)
+	}
+	editParams := body["parameters"].(map[string]any)
+	if editParams["reference_task_type"] != "edit" || editParams["ratio"] != "adaptive" || editParams["duration"] != float64(-1) || editParams["resolution"] != "4K" || editParams["dynamic_range"] != "hdr" {
+		t.Fatalf("happywan-prime video_edit parameters = %#v", editParams)
+	}
+
+	// Wan 2.7 I2V uses the new media[] protocol (not legacy split img_url/size), maps video_extend to first_clip, and omits ratio.
+	wan27Client, err := bailian.NewClient(bailian.Config{
+		BaseURL: server.URL, APIKey: "sk-bailian", ModelCode: "wan2.7-i2v",
+		HTTPClient: server.Client(), Verified: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	extReq := videoRequest()
+	extReq.TaskType = "video_extend"
+	extReq.Resolution = "720p"
+	extReq.DurationSeconds = 10
+	extReq.Inputs = []videoprovider.Input{{AssetID: "clip", Role: "reference_video", URL: "https://93.184.216.34/clip.mp4", MIMEType: "video/mp4"}}
+	if _, err := wan27Client.Submit(t.Context(), extReq); err != nil {
+		t.Fatal(err)
+	}
+	wan27Media := body["input"].(map[string]any)["media"].([]any)
+	if wan27Media[0].(map[string]any)["type"] != "first_clip" {
+		t.Fatalf("wan2.7-i2v extend media = %#v", wan27Media)
+	}
+	wan27Params := body["parameters"].(map[string]any)
+	if _, hasRatio := wan27Params["ratio"]; hasRatio {
+		t.Fatalf("wan2.7-i2v must omit ratio: %#v", wan27Params)
+	}
+}
+
+func TestClientUploadsInMemoryInputsAsDashScopeOSSWithResolveHeader(t *testing.T) {
+	var uploadedKeys []string
+	var uploadedACL string
+	var lastHeaders http.Header
+	var lastBody map[string]any
+	var serverURL string
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/uploads":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"data":{"policy":"pol","signature":"sig","upload_dir":"dashscope-instant/uid/2026-12-25/abc","upload_host":"`+serverURL+`/oss-upload","oss_access_key_id":"ak","x_oss_object_acl":"private","x_oss_forbid_overwrite":"true"}}`)
+		case r.Method == http.MethodPost && r.URL.Path == "/oss-upload":
+			if err := r.ParseMultipartForm(4 << 20); err != nil {
+				t.Fatalf("parse upload multipart: %v", err)
+			}
+			uploadedKeys = append(uploadedKeys, r.FormValue("key"))
+			uploadedACL = r.FormValue("x-oss-object-acl")
+			w.WriteHeader(http.StatusOK)
+		case r.Method == http.MethodPost && strings.Contains(r.URL.Path, "video-synthesis"):
+			lastHeaders = r.Header.Clone()
+			if err := json.NewDecoder(r.Body).Decode(&lastBody); err != nil {
+				t.Fatalf("decode synthesis body: %v", err)
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"output":{"task_id":"task-oss-resolved"}}`)
+		default:
+			t.Fatalf("unexpected request %s %s", r.Method, r.URL.String())
+		}
+	}))
+	defer server.Close()
+	serverURL = server.URL
+
+	hwClient, err := bailian.NewClient(bailian.Config{
+		BaseURL:    server.URL + "/api/v1",
+		APIKey:     "sk-bailian",
+		ModelCode:  "happywan-prime",
+		HTTPClient: server.Client(),
+		Verified:   true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. HappyWan Prime local image_to_video must upload with lowercase "key", emit oss:// URI, and send X-DashScope-OssResourceResolve: enable.
+	i2vReq := videoRequest()
+	i2vReq.TaskType = "image_to_video"
+	i2vReq.Inputs = []videoprovider.Input{{
+		AssetID:   "shot-01",
+		Role:      "first_frame",
+		ObjectKey: "2026/12/25/shot_01.jpg",
+		MIMEType:  "image/jpeg",
+		Data:      []byte{0xff, 0xd8, 0xff, 0xd9},
+	}}
+	job, err := hwClient.Submit(t.Context(), i2vReq)
+	if err != nil {
+		t.Fatalf("happywan-prime local i2v submit failed: %v", err)
+	}
+	if job.ID != "task-oss-resolved" {
+		t.Fatalf("job = %#v", job)
+	}
+	if len(uploadedKeys) != 1 || uploadedKeys[0] != "dashscope-instant/uid/2026-12-25/abc/shot_01.jpg" || uploadedACL != "private" {
+		t.Fatalf("uploadedKeys=%v acl=%q", uploadedKeys, uploadedACL)
+	}
+	if got := lastHeaders.Get("X-DashScope-OssResourceResolve"); got != "enable" {
+		t.Fatalf("X-DashScope-OssResourceResolve = %q, want enable", got)
+	}
+	if got := lastHeaders.Get("X-DashScope-Async"); got != "enable" {
+		t.Fatalf("X-DashScope-Async = %q, want enable", got)
+	}
+	media := lastBody["input"].(map[string]any)["media"].([]any)
+	firstMedia := media[0].(map[string]any)
+	if firstMedia["type"] != "first_frame" || firstMedia["url"] != "oss://dashscope-instant/uid/2026-12-25/abc/shot_01.jpg" {
+		t.Fatalf("happywan-prime media[0] = %#v", firstMedia)
+	}
+
+	// 2. Legacy Wan 2.6 split payload must also emit oss:// in img_url + X-DashScope-OssResourceResolve: enable.
+	wan26Client, err := bailian.NewClient(bailian.Config{
+		BaseURL:    server.URL + "/api/v1",
+		APIKey:     "sk-bailian",
+		ModelCode:  "wan2.6-i2v",
+		HTTPClient: server.Client(),
+		Verified:   true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := wan26Client.Submit(t.Context(), i2vReq); err != nil {
+		t.Fatalf("wan2.6-i2v local submit failed: %v", err)
+	}
+	if got := lastHeaders.Get("X-DashScope-OssResourceResolve"); got != "enable" {
+		t.Fatalf("wan2.6-i2v X-DashScope-OssResourceResolve = %q, want enable", got)
+	}
+	if imgURL := lastBody["input"].(map[string]any)["img_url"]; imgURL != "oss://dashscope-instant/uid/2026-12-25/abc/shot_01.jpg" {
+		t.Fatalf("wan2.6-i2v img_url = %#v", imgURL)
+	}
+
+	// 3. Pure text_to_video without oss:// resources must not set X-DashScope-OssResourceResolve.
+	if _, err := hwClient.Submit(t.Context(), videoRequest()); err != nil {
+		t.Fatalf("happywan-prime t2v submit failed: %v", err)
+	}
+	if got := lastHeaders.Get("X-DashScope-OssResourceResolve"); got != "" {
+		t.Fatalf("t2v should omit X-DashScope-OssResourceResolve, got %q", got)
+	}
+}

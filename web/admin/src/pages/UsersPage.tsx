@@ -4,6 +4,8 @@ import { adminApi } from '../../../shared/admin-api'
 import { cn } from '../../../shared/classnames'
 import { ActionMenu, AdminTabs, Badge, Drawer, EmptyBlock, ErrorBlock, Field, InlineFeedback, LoadingBlock, MetricStrip, Modal, PageHeader, RefreshIconButton } from '../components'
 import { ColumnDef, DataTable, FilterToolbar, ListPage, Pager } from '../ui/dataTable'
+import { AdminCheckboxChip, AdminInlineActionField, AdminSearchInput, AdminSelect } from '../ui/adminPrimitives'
+import { useBootstrapped } from '../ui/reactbits'
 import { FilterIcon, XIcon } from '../ui/listIcons'
 import { canSaveUserPointAdjustment, newUserPointAdjustmentKey } from './userPointAdjustment'
 import { userDetailLedgerRows } from './userDetailLedgerRows'
@@ -199,8 +201,9 @@ export function UsersPage({ onFeedback }: { onFeedback: (title: string, detail?:
     setAction(next)
   }
 
-  if (loading && !rows.length) return <LoadingBlock label="载入用户列表" />
-  if (error && !rows.length) return <ErrorBlock message={error} onRetry={() => void load()} />
+  const bootstrapped = useBootstrapped(loading)
+  if (!bootstrapped && loading) return <LoadingBlock label="载入用户列表" />
+  if (error && !bootstrapped && !rows.length) return <ErrorBlock message={error} onRetry={() => void load()} />
 
   return (
     <section className="a-page-stack">
@@ -212,16 +215,13 @@ export function UsersPage({ onFeedback }: { onFeedback: (title: string, detail?:
         secondaryActions={<RefreshIconButton label="刷新用户列表" refreshing={loading} onClick={() => void load(appliedFilters, page, pageSize)} />}
       />
       {error ? <InlineFeedback tone="danger" message={`用户列表刷新失败：${error}`} /> : null}
-      {loading && rows.length ? <InlineFeedback tone="neutral" message="正在刷新用户列表，当前数据会保留到新结果返回。" /> : null}
       <MetricStrip metrics={summaryMetrics} />
       <ListPage
-        resultSummary={<><h2>用户列表</h2><p>点击名称查看账户摘要；点击详情打开完整用户抽屉。</p></>}
-        actions={<span className="a-hint">共 {total} 位用户</span>}
         filters={(
           <form onSubmit={(event) => { event.preventDefault(); setPage(1); setAppliedFilters(filters); setReloadKey((value) => value + 1) }}>
             <FilterToolbar
               fields={[
-                { key: 'query', label: '关键词', primary: true, control: <input className="a-input" value={filters.query} onChange={(event) => setFilters({ ...filters, query: event.target.value })} placeholder="用户名 / 邮箱 / 用户 ID" /> },
+                { key: 'query', label: '关键词', primary: true, control: <AdminSearchInput value={filters.query} onValueChange={(query) => setFilters({ ...filters, query })} placeholder="用户名 / 邮箱 / 用户 ID" /> },
                 { key: 'status', label: '用户状态', primary: true, control: <select className="a-select" value={filters.status} onChange={(event) => setFilters({ ...filters, status: event.target.value })} aria-label="状态筛选">{adminUserStatusFilterOptions.map((option) => <option key={option.value || 'all'} value={option.value}>{option.label}</option>)}</select> },
                 { key: 'group', label: '所属分组', primary: true, control: <GroupSelect value={filters.group} groups={groups} includeAll onChange={(value) => setFilters({ ...filters, group: value })} /> },
                 { key: 'sortBy', label: '排序', primary: true, control: <select className="a-select" value={filters.sortBy} onChange={(event) => setFilters({ ...filters, sortBy: event.target.value as UserFilters['sortBy'] })} aria-label="排序字段"><option value="points">积分</option><option value="last_seen_at">最后活跃</option><option value="created_at">创建时间</option></select> },
@@ -775,26 +775,28 @@ function renderActionForm(action: UserAction, groups: UserGroup[], setAction: (a
       <form className="a-form" onSubmit={(event: FormEvent) => event.preventDefault()}>
         <section className="a-form__section">
           <div className="a-form__head"><h3>用户分组</h3><p>分组决定模型可见性与计费倍率，可多选。</p></div>
-          {groups.length ? groups.map((group) => {
-            const id = String(group.id ?? group.code)
-            const checked = action.groupIds.includes(id) || action.groupIds.includes(group.code)
-            return (
-              <label key={id} className="a-switch">
-                <input
-                  type="checkbox"
-                  checked={checked}
-                  onChange={(event) => {
-                    const next = event.target.checked
-                      ? Array.from(new Set([...action.groupIds.filter((item) => item !== group.code), id]))
-                      : action.groupIds.filter((item) => item !== id && item !== group.code)
-                    setAction({ ...action, groupIds: next })
-                  }}
-                />
-                <span className="a-switch__track" />
-                <span>{group.name} · {group.multiplier}x</span>
-              </label>
-            )
-          }) : <p className="a-hint">暂无可选分组。</p>}
+          {groups.length ? (
+            <div className="flex flex-wrap gap-2">
+              {groups.map((group) => {
+                const id = String(group.id ?? group.code)
+                const checked = action.groupIds.includes(id) || action.groupIds.includes(group.code)
+                return (
+                  <AdminCheckboxChip
+                    key={id}
+                    checked={checked}
+                    label={group.name}
+                    meta={`${group.multiplier}x`}
+                    onCheckedChange={(isChecked) => {
+                      const next = isChecked
+                        ? Array.from(new Set([...action.groupIds.filter((item) => item !== group.code), id]))
+                        : action.groupIds.filter((item) => item !== id && item !== group.code)
+                      setAction({ ...action, groupIds: next })
+                    }}
+                  />
+                )
+              })}
+            </div>
+          ) : <p className="a-hint">暂无可选分组。</p>}
         </section>
       </form>
     )
@@ -806,12 +808,12 @@ function renderActionForm(action: UserAction, groups: UserGroup[], setAction: (a
           <div className="a-form__head"><h3>变更</h3><p>正数为增加，负数为扣减。操作会写入积分流水与审计日志。</p></div>
           <Field label="变更积分" hint="调整后余额以服务端结算结果为准。"><input className="a-input" value={action.changePoints} onChange={(event) => setAction({ ...action, changePoints: event.target.value })} placeholder="例如 500 或 -120" inputMode="decimal" /></Field>
           <Field label="原因"><textarea className="a-textarea" value={action.reason} onChange={(event) => setAction({ ...action, reason: event.target.value })} placeholder="例如：补偿 10-21 批次生成失败" /></Field>
-          <Field label="幂等键" hint="相同幂等键的重复请求不会重复调整。">
-            <div className="lr-row">
-              <input className="a-input" value={action.idempotencyKey} onChange={(event) => setAction({ ...action, idempotencyKey: event.target.value })} placeholder="必填" />
-              <button className="a-btn a-btn--sm" type="button" onClick={() => setAction({ ...action, idempotencyKey: newUserPointAdjustmentKey(action.user.id) })}>生成</button>
-            </div>
-          </Field>
+          <AdminInlineActionField
+            label="幂等键"
+            hint="相同幂等键的重复请求不会重复调整。"
+            control={<input className="a-input" value={action.idempotencyKey} onChange={(event) => setAction({ ...action, idempotencyKey: event.target.value })} placeholder="必填" />}
+            action={<button className="a-btn" type="button" onClick={() => setAction({ ...action, idempotencyKey: newUserPointAdjustmentKey(action.user.id) })}>生成</button>}
+          />
         </section>
         <div className="a-banner a-banner--warn"><span>!</span><div><strong style={{ fontSize: 13 }}>扣减不会低于 0</strong><div className="a-hint">若余额不足，系统会将可用余额扣至 0 并记录差额。</div></div></div>
       </form>
@@ -842,7 +844,18 @@ function renderActionForm(action: UserAction, groups: UserGroup[], setAction: (a
 
 function GroupSelect({ value, groups, onChange, includeAll = false, className }: { value: string; groups: UserGroup[]; onChange: (value: string) => void; includeAll?: boolean; className?: string }) {
   const options = groups.length ? groups : [{ code: 'basic', name: 'basic', group_code: 'basic', group_name: 'basic', multiplier: '1.00000', status: 'enabled', created_at: '', updated_at: '' }] as UserGroup[]
-  return <select className={className ?? 'a-select'} value={value} onChange={(event) => onChange(event.target.value)} aria-label="分组筛选">{includeAll ? <option value="">全部分组</option> : null}{options.map((group) => <option key={group.code} value={group.code}>{group.name || group.code}</option>)}</select>
+  return (
+    <AdminSelect
+      className={className === 'a-select' ? undefined : className}
+      value={value}
+      ariaLabel="分组筛选"
+      options={[
+        ...(includeAll ? [{ value: '', label: '全部分组' }] : []),
+        ...options.map((group) => ({ value: group.code, label: group.name || group.code })),
+      ]}
+      onValueChange={onChange}
+    />
+  )
 }
 
 function currentGroupIds(user: AdminUser, groups: UserGroup[]) {
