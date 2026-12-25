@@ -959,6 +959,26 @@ func (r *Resolver) Resolve(req ResolveRequest) (ResolvedRequest, error) {
 	return r.ResolveContext(context.Background(), req)
 }
 
+func (r *Resolver) IsNativeRouteContext(ctx context.Context, routeModelCode string) bool {
+	if r == nil {
+		return false
+	}
+	routeCode := strings.ToLower(strings.TrimSpace(routeModelCode))
+	if routeCode == "" {
+		return false
+	}
+	routing, err := r.runtimeRouting(ctx)
+	if err != nil {
+		return false
+	}
+	for _, item := range routing.RouteModels {
+		if item.Enabled && isImageRouteModel(item) && strings.EqualFold(item.Code, routeCode) {
+			return hasNativeRoute(item, routing)
+		}
+	}
+	return false
+}
+
 func (r *Resolver) ResolveContext(ctx context.Context, req ResolveRequest) (ResolvedRequest, error) {
 	if strings.TrimSpace(req.RouteModelCode) != "" {
 		return r.resolveRouteContext(ctx, req)

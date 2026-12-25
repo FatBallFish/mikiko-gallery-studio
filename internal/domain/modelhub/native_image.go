@@ -95,6 +95,16 @@ func nativeCandidateRequest(c ProviderCandidate, req ResolveRequest) (Normalized
 	if len(cfg.Profile.AspectRatios) == 0 && aspectRatio != "" {
 		return NormalizedGenerationRequest{}, fmt.Errorf("native image requires explicit dimensions or native size tier")
 	}
+	if len(cfg.Profile.AspectRatios) > 0 && aspectRatio != "" && !containsString(cfg.Profile.AspectRatios, aspectRatio) {
+		if reduced := NormalizeRatio(aspectRatio); reduced != "" {
+			for _, official := range cfg.Profile.AspectRatios {
+				if NormalizeRatio(official) == reduced {
+					aspectRatio = official
+					break
+				}
+			}
+		}
+	}
 	if len(cfg.Profile.AspectRatios) > 0 {
 		switch strings.ToUpper(size) {
 		case "", "AUTO":

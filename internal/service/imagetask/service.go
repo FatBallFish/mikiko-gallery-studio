@@ -696,11 +696,13 @@ func (s *Service) TestModelAccount(ctx context.Context, req domainimagetask.Test
 	requestedSize := strings.TrimSpace(req.RequestedSize)
 	var testNativeOperation nativeimage.Operation
 	var testNativeOptions *nativeimage.Options
-	if candidate.AdapterType == nativeimage.AdapterBanana {
+	if modelhub.IsNativeImageCandidate(candidate) {
 		testNativeOperation = nativeimage.OperationGenerate
 		if cfg, cfgErr := modelhub.NativeConfig(candidate); cfgErr == nil && cfg.Profile != nil {
-			requestedBaseResolution = defaultString(requestedBaseResolution, strings.ToLower(firstConfiguredValue(cfg.Profile.SizeModes, "1k")))
-			requestedAspectRatio = defaultString(requestedAspectRatio, firstConfiguredValue(cfg.Profile.AspectRatios, "1:1"))
+			if candidate.AdapterType == nativeimage.AdapterBanana {
+				requestedBaseResolution = defaultString(requestedBaseResolution, strings.ToLower(firstConfiguredValue(cfg.Profile.SizeModes, "1k")))
+				requestedAspectRatio = defaultString(requestedAspectRatio, firstConfiguredValue(cfg.Profile.AspectRatios, "1:1"))
+			}
 			if eff, effErr := nativeimage.EffectiveOptions(*cfg.Profile, cfg.Defaults, nil); effErr == nil {
 				testNativeOptions = eff
 			}
@@ -3326,7 +3328,15 @@ func normalizeCreateRequest(req domainimagetask.CreateRequest) (domainimagetask.
 	if explicitNativeRequest {
 		normalizeInput.Operation, normalizeInput.NativeOptions = req.Operation, req.NativeOptions
 	}
-	normalized, err := modelhub.NormalizeResolveRequest(normalizeInput)
+	var (
+		normalized modelhub.ResolveRequest
+		err        error
+	)
+	if strings.TrimSpace(req.RouteModelCode) != "" && !explicitNativeRequest {
+		normalized, err = modelhub.NormalizePreRouteResolveRequest(normalizeInput)
+	} else {
+		normalized, err = modelhub.NormalizeResolveRequest(normalizeInput)
+	}
 	if err != nil {
 		return req, err
 	}
@@ -3346,7 +3356,9 @@ func normalizeExecuteRequest(req domainimagetask.ExecuteRequest) (domainimagetas
 	if !provider.IsSupportedTaskType(req.TaskType) {
 		return req, errs.BadRequest("unsupported task_type")
 	}
-	normalized, err := modelhub.NormalizeResolveRequest(modelhub.ResolveRequest{
+	normalizeInput := modelhub.ResolveRequest{
+		Operation:         req.Operation,
+		NativeOptions:     req.NativeOptions,
 		SizeMode:          req.SizeMode,
 		AspectRatio:       req.AspectRatio,
 		BaseResolution:    req.BaseResolution,
@@ -3356,7 +3368,16 @@ func normalizeExecuteRequest(req domainimagetask.ExecuteRequest) (domainimagetas
 		OutputCompression: req.OutputCompression,
 		Moderation:        req.Moderation,
 		RequestedSize:     req.RequestedSize,
-	})
+	}
+	var (
+		normalized modelhub.ResolveRequest
+		err        error
+	)
+	if strings.TrimSpace(req.RouteModelCode) != "" && req.Operation == "" && req.NativeOptions == nil {
+		normalized, err = modelhub.NormalizePreRouteResolveRequest(normalizeInput)
+	} else {
+		normalized, err = modelhub.NormalizeResolveRequest(normalizeInput)
+	}
 	if err != nil {
 		return req, err
 	}

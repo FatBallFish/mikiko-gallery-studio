@@ -460,7 +460,7 @@ export function CanvasCreationChecklist({
       return opts?.aspect_ratios?.length ? opts.aspect_ratios : ['16:9', '9:16', '1:1', '4:3']
     }
     return currentImgModel?.aspect_ratios?.length
-      ? currentImgModel.aspect_ratios.slice(0, 8)
+      ? currentImgModel.aspect_ratios
       : ['16:9', '1:1', '9:16', '4:3', '3:4', '3:2', '2:3']
   }, [currentImgModel, currentVidModel, isVideo, vidTaskType])
 
