@@ -394,3 +394,16 @@
      - 在 `ModelAdminStore.deleteModelAccountModel` 事务内同步将关联的未删除 `VideoModelCapability` 与 `VideoModelRateCard` 标记为 `enabled = false, deleted_at = now`。
      - 在 `ModelAdminStore.deleteRouteModel` 事务内同步将关联的未删除 `VideoRouteConfig` 标记为软删除，并清理 `RouteModelGroupMember` 与 `RouteModelVisibilityGroup` 成员关系。
      - 在 `AdminVideoStore.Snapshot` 中先加载未删除的 `ModelAccount` 与 `ModelAccountModel` ID 集合，过滤掉父模型或父账号已软删除的孤儿 `VideoModelCapability` 与 `VideoModelRateCard`；在 `SaveVideoModelRateCard` 中基于全量历史最大 `rate_version` 递增版本号，避免与历史已软删除费率版本冲突。
+
+---
+
+## 31. 单路由跨画质候选分流（Resolution-Partitioned Routing）与线上目录标准化技术方案（2026-12-26）
+
+1. **单路由跨画质候选分流机制（`1K -> Low`、`2K/4K -> Medium/High`）**：
+   - **`visibleRouteModelLimits` 分辨率并集兜底**：在 `internal/domain/modelhub/resolver.go` 中，当同一路由下的各候选模型共享兼容的 `SizeModes / AspectRatios / OutputFormat`，但按画质档位拆分（例如 Low 账号候选声明 `SupportedBaseResolution: ["1k"]`，Medium/High 账号候选声明 `["2k", "4k"]`，交集为空）时，`visibleRouteModelLimits` 自动采用各健康候选的 `SupportedBaseResolution` 并集（`["1k", "2k", "4k"]`）及最大像素边界并集，同时对有交集的普通多候选路由保持原有安全交集语义不变。
+   - **`CandidateSupportsRequest` 与 Worker 执行期 `candidateWithTrustedSizeCapability` 严格画质隔离**：
+     - 在 `CandidateSupportsRequest` 中对 `auto / ratio / pixel` 全模式统一校验 `resolvedBaseResolution` 是否包含于候选的 `SupportedBaseResolution`，杜绝 `auto`（默认 1K）或 `pixel` 模式跨档错配。
+     - 在 `candidateWithTrustedSizeCapability`（Worker 执行已锁定尺寸的任务快照时调用）中，仅当候选未显式限制 `SupportedBaseResolution`（`len == 0`）时才补充 `baseResolution`，严禁把 `2k / 4k` 强行注入仅支持 `1k` 的 Low 候选。
+   - **`ValidateRouteImagePricing` 路由级档位覆盖校验**：在 `internal/service/modeladmin/image_pricing.go` 中，非原生图片路由校验 `OutputTiers` 时改为验证**每一个价格档位至少被该路由下某一个已启用候选支持**（且每个候选均支持所声明的操作类型），从而允许 `1k` 专属候选与 `2k/4k` 专属候选共存于同一统一售价路由模型下。
+2. **线上模型与路由标准化编排**：
+   - 部署后端分流能力后，通过管理端标准 API 完成线上图片（`GPT 图像`、`Gemini Banana`、`即梦 Seedream`、`通义万相`、`通义千问`）与视频（`阿里通义万相` 置顶、`字节即梦 Seedance`、`MiniMax 海螺`）的分组命名、模型名称、成本档位、折扣/加成售价及候选优先级配置，并通过用户端预估与生成接口逐项实测。

@@ -1228,3 +1228,110 @@ func TestResolveRouteBaseResolutionWarnsWhenFallingBackToFirstConfiguredPrice(t 
 		t.Fatalf("expected first-price fallback warning log, got %q", output)
 	}
 }
+
+func TestResolutionPartitionedRouteDispatches1KToLowAnd2K4KToMediumHigh(t *testing.T) {
+	resolver := NewResolver(config.Config{
+		GenerationLimits: config.GenerationLimitsConfig{MaxImageCount: 4, ReferenceImageMaxCount: 8},
+	})
+	snapshot := ModelRoutingSnapshot{
+		Version: "partitioned-v1",
+		RouteModels: []RouteModelConfig{
+			{ID: 1, Code: "gpt-image", Name: "GPT 图像", Visibility: "public", MediaType: "image", Enabled: true},
+		},
+		Prices: []RoutePriceConfig{
+			{RouteModelID: 1, TaskType: "text_to_image", BaseResolution: "1k", BasePoints: "5.00000", Enabled: true},
+			{RouteModelID: 1, TaskType: "text_to_image", BaseResolution: "2k", BasePoints: "23.00000", Enabled: true},
+			{RouteModelID: 1, TaskType: "text_to_image", BaseResolution: "4k", BasePoints: "30.00000", Enabled: true},
+		},
+		ProviderModels: []ProviderCandidate{
+			{
+				AccountModelID: 101, Provider: "low", ModelCode: "gpt-image-2.5-flare",
+				SupportedTaskTypes:      []string{"text_to_image", "image_edit"},
+				SupportedBaseResolution: []string{"1k"},
+				SizeModes:               []string{"auto", "ratio", "pixel"},
+				SupportedAspectRatios:   []string{"1:1", "16:9", "9:16"},
+				SupportsCustomRatio:     true,
+				SupportedPixelSizes:     []string{"1024x1024", "1024x576", "576x1024"},
+				SupportsCustomSize:      true, MinWidth: 256, MaxWidth: 3840, MinHeight: 256, MaxHeight: 3840,
+				Quality: []string{"auto", "high"}, OutputFormat: []string{"png", "jpeg", "webp"}, Moderation: []string{"auto"},
+				MaxImageCount: 4, MaxReferenceImageCount: 8, SupportsImageInput: true,
+			},
+			{
+				AccountModelID: 201, Provider: "high", ModelCode: "gpt-image-2.6-flare",
+				SupportedTaskTypes:      []string{"text_to_image", "image_edit"},
+				SupportedBaseResolution: []string{"2k", "4k"},
+				SizeModes:               []string{"auto", "ratio", "pixel"},
+				SupportedAspectRatios:   []string{"1:1", "16:9", "9:16"},
+				SupportsCustomRatio:     true,
+				SupportedPixelSizes:     []string{"2048x2048", "1536x1024", "1024x1536"},
+				SupportsCustomSize:      true, MinWidth: 256, MaxWidth: 3840, MinHeight: 256, MaxHeight: 3840,
+				Quality: []string{"auto", "high"}, OutputFormat: []string{"png", "jpeg", "webp"}, Moderation: []string{"auto"},
+				MaxImageCount: 4, MaxReferenceImageCount: 8, SupportsImageInput: true,
+			},
+			{
+				AccountModelID: 202, Provider: "medium", ModelCode: "gpt-image-2.6-sunburst",
+				SupportedTaskTypes:      []string{"text_to_image", "image_edit"},
+				SupportedBaseResolution: []string{"2k", "4k"},
+				SizeModes:               []string{"auto", "ratio", "pixel"},
+				SupportedAspectRatios:   []string{"1:1", "16:9", "9:16"},
+				SupportsCustomRatio:     true,
+				SupportedPixelSizes:     []string{"2048x2048", "1536x1024", "1024x1536"},
+				SupportsCustomSize:      true, MinWidth: 256, MaxWidth: 3840, MinHeight: 256, MaxHeight: 3840,
+				Quality: []string{"auto", "high"}, OutputFormat: []string{"png", "jpeg", "webp"}, Moderation: []string{"auto"},
+				MaxImageCount: 4, MaxReferenceImageCount: 8, SupportsImageInput: true,
+			},
+		},
+		Candidates: []RouteCandidateConfig{
+			{RouteModelID: 1, AccountModelID: 101, Priority: 1, Weight: 100, FallbackOrder: 0, Enabled: true},
+			{RouteModelID: 1, AccountModelID: 201, Priority: 2, Weight: 100, FallbackOrder: 0, Enabled: true},
+			{RouteModelID: 1, AccountModelID: 202, Priority: 3, Weight: 100, FallbackOrder: 1, Enabled: true},
+		},
+	}
+	resolver.SetModelRoutingSource(staticRoutingSource{snapshot: snapshot})
+
+	visible, err := resolver.ListVisibleRouteModels(context.Background(), nil, nil)
+	if err != nil {
+		t.Fatalf("ListVisibleRouteModels: %v", err)
+	}
+	if len(visible) != 1 || !reflect.DeepEqual(visible[0].BaseResolution, []string{"1k", "2k", "4k"}) {
+		t.Fatalf("expected unified route to expose [1k 2k 4k], got %+v", visible)
+	}
+
+	// 1K must route exclusively to Low (101), both at preflight and worker execution (TrustedResolvedSize).
+	res1K, err := resolver.ResolveContext(context.Background(), ResolveRequest{
+		RouteModelCode: "gpt-image", TaskType: "text_to_image", SizeMode: "ratio", AspectRatio: "16:9", BaseResolution: "1k",
+	})
+	if err != nil {
+		t.Fatalf("Resolve 1K: %v", err)
+	}
+	if len(res1K.Providers) != 1 || res1K.Providers[0].AccountModelID != 101 {
+		t.Fatalf("expected 1K to route strictly to Low (101), got %+v", res1K.Providers)
+	}
+	res1KWorker, err := resolver.ResolveContext(context.Background(), ResolveRequest{
+		RouteModelCode: "gpt-image", TaskType: "text_to_image", SizeMode: "ratio", AspectRatio: "16:9", BaseResolution: "1k",
+		TrustedResolvedSize: res1K.ResolvedSize,
+	})
+	if err != nil || len(res1KWorker.Providers) != 1 || res1KWorker.Providers[0].AccountModelID != 101 {
+		t.Fatalf("expected worker 1K to route strictly to Low (101), got %+v err=%v", res1KWorker.Providers, err)
+	}
+
+	// 2K and 4K must route exclusively to High/Medium (201, 202), never Low (101), even though Low has priority=1!
+	for _, tier := range []string{"2k", "4k"} {
+		resHi, err := resolver.ResolveContext(context.Background(), ResolveRequest{
+			RouteModelCode: "gpt-image", TaskType: "text_to_image", SizeMode: "ratio", AspectRatio: "16:9", BaseResolution: tier,
+		})
+		if err != nil {
+			t.Fatalf("Resolve %s: %v", tier, err)
+		}
+		if len(resHi.Providers) != 2 || resHi.Providers[0].AccountModelID != 201 || resHi.Providers[1].AccountModelID != 202 {
+			t.Fatalf("expected %s to route strictly to High/Medium [201 202], got %+v", tier, resHi.Providers)
+		}
+		resHiWorker, err := resolver.ResolveContext(context.Background(), ResolveRequest{
+			RouteModelCode: "gpt-image", TaskType: "text_to_image", SizeMode: "ratio", AspectRatio: "16:9", BaseResolution: tier,
+			TrustedResolvedSize: resHi.ResolvedSize,
+		})
+		if err != nil || len(resHiWorker.Providers) != 2 || resHiWorker.Providers[0].AccountModelID != 201 || resHiWorker.Providers[1].AccountModelID != 202 {
+			t.Fatalf("expected worker %s to route strictly to High/Medium [201 202], got %+v err=%v", tier, resHiWorker.Providers, err)
+		}
+	}
+}
