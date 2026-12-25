@@ -268,3 +268,13 @@
    - 右键点击时间轴上的任意视频、图片或音频片段须弹出上下文操作菜单，支持「在播放头分割」「切除左/右半段」「快捷设定/延长时长（如设为 2s/3s/5s/8s、延长 +1s/+2s、恢复原始时长）」「复制并追加」「前后交换顺序」「快捷转场」「静音切换」与「删除此片段」。
 5. **全平台（资源库、详情抽屉、灯箱、画布、剪辑台）音频预览与在线试听**：
    - 修复资产库将音频资产当成图片塞入 `<img>` 导致破损图标且无法试听的问题；资源库新增「音频」筛选与卡片内一键试听，作品详情检视器与全屏灯箱支持原生音频波形播放器（播放/暂停、进度拖拽、时长与音量控制），剪辑台左侧素材库音频条目同样支持试听且绝不渲染破损 `<img>`。
+
+---
+
+## 27. 个人云效（胖球鱼）自动化打包与海外线上环境（mikiko.studio）一键部署流水线（2026-12-25）
+
+1. **云效专属打包与部署流水线**：
+   - 在个人云效实例 `https://fatballfish-cn-hangzhou.devops.aliyuncs.com`（组织：`胖球鱼`）下建立 `FatBallFish/mikiko-gallery-studio`（`main` 分支）专属流水线 `Mikiko创作平台(mikiko.studio)-前后端打包与一键部署`。
+   - 支持全量一键打包部署、仅后端（API + Worker + 数据库迁移）、仅前端（用户端 + 管理端 + 文档站）以及单端独立打包部署和仅打包归档云效 Packages。
+2. **海外生产环境（`159.195.14.17` / `https://mikiko.studio`）平滑升级**：
+   - 复用云效加密变量组 `sub2api-overseas-deploy`（SSH 密钥与连接参数），将编译产物带 SHA-256 校验推送至 `159.195.14.17`，构建包含 `ffmpeg` 的运行时容器镜像（保障线上多轨剪辑台服务端 FFmpeg MP4 合成可用），自动备份 `runtime.env` / `deployment.json`、执行 `mikiko-gallery-studio-db-migrate --reconcile-legacy-setup-binding` 数据库迁移与绑定对齐，无损滚动升级 Docker Compose 应用容器并执行 `/healthz`、`/readyz` 与 `https://mikiko.studio` 线上自检。

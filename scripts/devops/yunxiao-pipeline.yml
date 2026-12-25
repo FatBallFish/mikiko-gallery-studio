@@ -1,0 +1,219 @@
+# Mikiko 创作平台（mikiko-gallery-studio / https://mikiko.studio）前后端分包构建与一键远程部署流水线
+# 实例地址：https://fatballfish-cn-hangzhou.devops.aliyuncs.com（组织：胖球鱼）
+# 目标服务器：159.195.14.17（复用云效加密变量组 sub2api-overseas-deploy，ID: 2555）
+#   - Docker Compose 运行目录：/home/mikiko（项目 app-ecf3634a255b40c4b6f1e21167e4a1e6）
+#   - 服务拓扑：api (8888, 含 db-migrate 与 FFmpeg) + worker (含 FFmpeg) + user-web + admin-web + docs-web + gateway (1080)
+#   - 外部网关：1Panel OpenResty https://mikiko.studio -> http://127.0.0.1:1080
+#
+# 使用方式：
+#   - 全部节点均为 driven: manual，启动流水线 0 核分空耗，按需点击任意按钮执行：
+#     1) [一键全量部署]：一键打包 API + Worker + 三端前端 -> 归档云效 Packages -> SSH 推送组装镜像、迁移数据库并滚动升级线上容器
+#     2) [一键部署-后端 / 前端 / 用户端 / 管理端]：按模块独立打包归档并秒级滚动升级（不触碰 PostgreSQL / Redis / RustFS）
+#     3) [仅打包-全量]：仅构建全量产物并归档至云效 Packages（flow_generic_repo），不触碰线上环境
+
+sources:
+  repo:
+    type: githubApp
+    name: mikiko-gallery-studio
+    endpoint: https://github.com/FatBallFish/mikiko-gallery-studio.git
+    branch: main
+    certificate:
+      type: serviceConnection
+      serviceConnection: abioo5s9pqgikmtj
+    isTrigger: false
+    cloneDepth: 1
+
+stages:
+  release:
+    name: 按需打包与一键部署线上 (mikiko.studio / 159.195.14.17)
+    jobs:
+      deploy_all:
+        name: "[一键全量部署] 全量打包前后端并升级线上 (mikiko.studio)"
+        driven: manual
+        runsOn:
+          group: public/cn-hangzhou
+          container: build-steps-public-registry.cn-beijing.cr.aliyuncs.com/build-steps/alinux3:latest
+        steps:
+          build_all:
+            name: 编译打包全量前后端产物
+            step: Command
+            with:
+              run: |
+                set -e
+                ./scripts/devops/yunxiao-ci.sh build all
+          upload_all:
+            name: 归档全量发布包至云效 Packages
+            step: ArtifactUpload
+            with:
+              type: packages
+              serviceConnection: c5fzjraimf3qb6xf
+              repo: flow_generic_repo
+              artifact: mikiko_studio_release_all
+              version: deploy-${BUILD_NUMBER}
+              filePath:
+                - release/
+          push_all:
+            name: SSH 原子推送组装镜像、数据库迁移并升级线上容器
+            step: Command
+            with:
+              run: |
+                set -e
+                ./scripts/devops/yunxiao-ci.sh deploy all
+
+      deploy_backend:
+        name: "[一键部署-后端] 打包并升级 API + Worker + 数据库迁移"
+        driven: manual
+        runsOn:
+          group: public/cn-hangzhou
+          container: build-steps-public-registry.cn-beijing.cr.aliyuncs.com/build-steps/alinux3:latest
+        steps:
+          build_be:
+            name: 编译打包 API 与 Worker 二进制
+            step: Command
+            with:
+              run: |
+                set -e
+                ./scripts/devops/yunxiao-ci.sh build backend
+          upload_be:
+            name: 归档后端发布包至云效 Packages
+            step: ArtifactUpload
+            with:
+              type: packages
+              serviceConnection: c5fzjraimf3qb6xf
+              repo: flow_generic_repo
+              artifact: mikiko_studio_release_backend
+              version: deploy-${BUILD_NUMBER}
+              filePath:
+                - release/
+          push_be:
+            name: SSH 推送升级 API + Worker 并校验 /readyz
+            step: Command
+            with:
+              run: |
+                set -e
+                ./scripts/devops/yunxiao-ci.sh deploy backend
+
+      deploy_frontend:
+        name: "[一键部署-前端] 打包并升级用户端 + 管理后台 + 开发者文档"
+        driven: manual
+        runsOn:
+          group: public/cn-hangzhou
+          container: build-steps-public-registry.cn-beijing.cr.aliyuncs.com/build-steps/alinux3:latest
+        steps:
+          build_fe:
+            name: 编译打包三端前端静态站点
+            step: Command
+            with:
+              run: |
+                set -e
+                ./scripts/devops/yunxiao-ci.sh build frontend
+          upload_fe:
+            name: 归档三端前端包至云效 Packages
+            step: ArtifactUpload
+            with:
+              type: packages
+              serviceConnection: c5fzjraimf3qb6xf
+              repo: flow_generic_repo
+              artifact: mikiko_studio_release_frontend
+              version: deploy-${BUILD_NUMBER}
+              filePath:
+                - release/
+          push_fe:
+            name: SSH 推送升级前端容器并校验 HTTPS
+            step: Command
+            with:
+              run: |
+                set -e
+                ./scripts/devops/yunxiao-ci.sh deploy frontend
+
+      deploy_user_web:
+        name: "[一键部署-用户端] 仅打包并升级用户端 (mikiko.studio)"
+        driven: manual
+        runsOn:
+          group: public/cn-hangzhou
+          container: build-steps-public-registry.cn-beijing.cr.aliyuncs.com/build-steps/alinux3:latest
+        steps:
+          build_user:
+            name: 编译打包用户端前端
+            step: Command
+            with:
+              run: |
+                set -e
+                ./scripts/devops/yunxiao-ci.sh build user-web
+          upload_user:
+            name: 归档用户端包至云效 Packages
+            step: ArtifactUpload
+            with:
+              type: packages
+              serviceConnection: c5fzjraimf3qb6xf
+              repo: flow_generic_repo
+              artifact: mikiko_studio_release_user_web
+              version: deploy-${BUILD_NUMBER}
+              filePath:
+                - release/
+          push_user:
+            name: SSH 推送升级 user-web 容器
+            step: Command
+            with:
+              run: |
+                set -e
+                ./scripts/devops/yunxiao-ci.sh deploy user-web
+
+      deploy_admin_web:
+        name: "[一键部署-管理端] 仅打包并升级管理后台 (mikiko.studio/admin)"
+        driven: manual
+        runsOn:
+          group: public/cn-hangzhou
+          container: build-steps-public-registry.cn-beijing.cr.aliyuncs.com/build-steps/alinux3:latest
+        steps:
+          build_admin:
+            name: 编译打包管理后台前端
+            step: Command
+            with:
+              run: |
+                set -e
+                ./scripts/devops/yunxiao-ci.sh build admin-web
+          upload_admin:
+            name: 归档管理后台包至云效 Packages
+            step: ArtifactUpload
+            with:
+              type: packages
+              serviceConnection: c5fzjraimf3qb6xf
+              repo: flow_generic_repo
+              artifact: mikiko_studio_release_admin_web
+              version: deploy-${BUILD_NUMBER}
+              filePath:
+                - release/
+          push_admin:
+            name: SSH 推送升级 admin-web 容器
+            step: Command
+            with:
+              run: |
+                set -e
+                ./scripts/devops/yunxiao-ci.sh deploy admin-web
+
+      pack_all:
+        name: "[仅打包-全量] 全量前后端编译并归档至云效 Packages"
+        driven: manual
+        runsOn:
+          group: public/cn-hangzhou
+          container: build-steps-public-registry.cn-beijing.cr.aliyuncs.com/build-steps/alinux3:latest
+        steps:
+          build_only:
+            name: 编译打包全量前后端产物
+            step: Command
+            with:
+              run: |
+                set -e
+                ./scripts/devops/yunxiao-ci.sh build all
+          upload_only:
+            name: 归档全量发布包至云效 Packages
+            step: ArtifactUpload
+            with:
+              type: packages
+              serviceConnection: c5fzjraimf3qb6xf
+              repo: flow_generic_repo
+              artifact: mikiko_studio_all
+              version: build-${BUILD_NUMBER}
+              filePath:
+                - release/
