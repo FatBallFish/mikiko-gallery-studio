@@ -97,6 +97,7 @@ export const API_PATHS = {
     imageAccess: '/api/agent/image/v1/images/{image_id}/access',
     tasks: '/api/agent/image/v1/tasks',
     taskDetail: '/api/agent/image/v1/tasks/{task_id}',
+    taskCancel: '/api/agent/image/v1/tasks/{task_id}:cancel',
     taskEvents: '/api/agent/image/v1/tasks/{task_id}/events',
     taskStream: '/api/agent/image/v1/tasks/events',
     historyTasks: '/api/agent/image/v1/history/tasks',
@@ -315,13 +316,133 @@ export type VideoTask = {
   version?: number; created_at?: string; updated_at?: string; started_at?: string; finished_at?: string
 }
 export type VideoCreateTaskRequest = VideoEstimateRequest & { quote_token: string }
-export type CanvasNodeType = 'image_v2' | 'video_v2' | 'prompt' | 'image' | 'video' | 'audio' | 'image_generation' | 'video_generation' | 'note'
-export type CanvasInputRole = 'prompt' | 'reference' | 'first_frame' | 'last_frame' | 'reference_image' | 'reference_video' | 'reference_audio' | 'result'
+export type CanvasNodeType =
+  | 'image_v2'
+  | 'video_v2'
+  | 'audio_v2'
+  | 'script_v2'
+  | 'clip_editor_v2'
+  | 'prompt'
+  | 'image'
+  | 'video'
+  | 'audio'
+  | 'image_generation'
+  | 'video_generation'
+  | 'note'
+export type CanvasInputRole =
+  | 'prompt'
+  | 'reference'
+  | 'first_frame'
+  | 'last_frame'
+  | 'reference_image'
+  | 'reference_video'
+  | 'reference_audio'
+  | 'result'
+  | 'script_context'
+  | 'clip_track'
+
+export type TextAgentCategory = 'storyboard' | 'prompt' | 'creative' | 'custom'
+export type TextAgentConfig = {
+  code: string
+  name: string
+  category: TextAgentCategory
+  description?: string
+  builtin: boolean
+  primary_model_id: number
+  fallback_model_id: number
+  vendor_compatibility: 'auto' | 'qwen' | 'deepseek' | 'openai'
+  system_prompt: string
+  temperature: number
+  max_output_tokens: number
+  response_format: 'text' | 'json_object'
+  enabled: boolean
+  sort_order: number
+}
+export type TextAgentConfigResponse = {
+  version: number
+  items: TextAgentConfig[]
+}
+export type TextAgentTestResult = {
+  status: string
+  agent_code: string
+  model_id: number
+  model_code: string
+  display_name?: string
+  latency_ms: number
+  input_tokens: number
+  output_tokens: number
+  output_text: string
+}
+export type ScriptPromptTemplate = {
+  id: string
+  name: string
+  badge: string
+  description: string
+  directive: string
+}
+export type StoryboardShot = {
+  id: string
+  shot_number: number
+  duration_sec: number
+  visual_description: string
+  shot_size: string
+  lighting_mood: string
+  dialogue_voiceover: string
+  sound_effects: string
+  camera_movement: string
+  final_prompt: string
+  video_motion_prompt: string
+  mentioned_assets?: string[]
+  keyframe_node_id?: string
+  video_node_id?: string
+}
+export type StoryboardAssetCategory = 'character' | 'scene' | 'prop'
+export type StoryboardAsset = {
+  id: string
+  name: string
+  category: StoryboardAssetCategory
+  description: string
+  asset_id?: string
+  canvas_node_id?: string
+}
+export type ShotAssetBinding = {
+  tag_name: string
+  category: StoryboardAssetCategory | string
+  reference_idx: number
+  asset_id?: string
+  canvas_node_id?: string
+}
+export type SynthesizedShotResult = {
+  shot_id: string
+  shot_number: number
+  final_prompt: string
+  video_motion_prompt: string
+  reference_bindings: ShotAssetBinding[]
+}
+export type DirectorPresetCategory = 'style' | 'palette' | 'composition'
+export type DirectorPreset = {
+  id: string
+  category: DirectorPresetCategory
+  name: string
+  badge?: string
+  description?: string
+  prompt_fragment: string
+  sample_image_url: string
+  swatches?: string[]
+  sort_order: number
+  enabled: boolean
+}
+export type DirectorPresetConfigResponse = {
+  version: number
+  items: DirectorPreset[]
+}
+export type CanvasGroup = { id: string; label: string; background?: string; node_ids: string[] }
 export type CanvasDocument = {
   schema_version: 1
   viewport: { x: number; y: number; zoom: number }
   nodes: Array<{ id: string; type: CanvasNodeType; asset_id?: string; position: { x: number; y: number }; size: { width: number; height: number }; payload?: Record<string, unknown> }>
   edges: Array<{ id: string; source: string; target: string; source_handle?: string; target_handle?: string; input_role: CanvasInputRole; ordinal?: number }>
+  groups?: CanvasGroup[]
 }
 export type CreativeCanvas = {
   id: string; project_id: string; name: string; revision: number; metadata_version: number; document: CanvasDocument
@@ -332,6 +453,7 @@ export type CanvasRun = {
   status: 'submitting' | 'queued' | 'running' | 'saving' | 'succeeded' | 'failed' | 'canceled' | 'attached' | 'unplaced'
   result_asset_ids?: string[]; attached_revision?: number; error_code?: string; error_message?: string
   progress_stage?: string; progress_message?: string
+  started_at?: string; created_at?: string; updated_at?: string
 }
 export type VideoModelTestInput = { role: string; url: string; media_type?: string; ordinal?: number }
 export type VideoModelTestRequest = {
@@ -1176,6 +1298,8 @@ export type ImageTask = NativeImageRequestFields & {
   save_policy?: string
   created_at: string
   updated_at: string
+  started_at?: string
+  finished_at?: string
   failure_reason?: string
   error_code?: string
   error_message?: string

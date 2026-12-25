@@ -6,6 +6,9 @@ export type ProviderModelTone = 'success' | 'warning' | 'danger' | 'neutral'
 const adapterLabels: Record<string, string> = {
   openai_compatible: 'OpenAI 兼容',
   openrouter: 'OpenRouter',
+  qwen_image: 'Qwen 原生图片',
+  seedream_image: 'Seedream 原生图片',
+  gemini_banana: 'Gemini Banana 原生图片',
 }
 
 const authLabels: Record<string, string> = {

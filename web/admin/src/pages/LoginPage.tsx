@@ -98,7 +98,10 @@ export function LoginPage({ onLogin }: { onLogin: (session: AdminSession) => voi
               <input
                 className="a-input"
                 value={email}
-                onChange={(event) => setEmail(event.target.value)}
+                onChange={(event) => {
+                  setEmail(event.target.value)
+                  if (error) setError(null)
+                }}
                 placeholder={adminLoginCopy.emailPlaceholder}
                 autoComplete="username"
                 inputMode="email"
@@ -110,7 +113,10 @@ export function LoginPage({ onLogin }: { onLogin: (session: AdminSession) => voi
               <input
                 className="a-input"
                 value={password}
-                onChange={(event) => setPassword(event.target.value)}
+                onChange={(event) => {
+                  setPassword(event.target.value)
+                  if (error) setError(null)
+                }}
                 type="password"
                 placeholder={adminLoginCopy.passwordPlaceholder}
                 autoComplete="current-password"

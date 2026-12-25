@@ -13,6 +13,7 @@ type Defaults struct {
 	Watermark *bool            `json:"watermark,omitempty"`
 	Qwen      *QwenOptions     `json:"qwen,omitempty"`
 	Seedream  *SeedreamOptions `json:"seedream,omitempty"`
+	Banana    *BananaOptions   `json:"banana,omitempty"`
 }
 
 func (d *Defaults) UnmarshalJSON(data []byte) error {
@@ -46,15 +47,21 @@ func EffectiveOptions(p CapabilityProfile, defaults *Defaults, explicit *Options
 		out.Qwen = &QwenOptions{PromptExtend: &extend, EnableThinking: &thinking}
 	} else if p.Adapter == AdapterSeedream {
 		out.Seedream = &SeedreamOptions{OptimizePromptMode: "standard"}
+	} else if p.Adapter == AdapterBanana {
+		out.Banana = &BananaOptions{
+			ResponseModalities: []string{"TEXT", "IMAGE"},
+			RouteMode:          "auto",
+			AuthMode:           "x-goog-api-key",
+		}
 	}
 	if defaults != nil {
 		if defaults.Seed != nil && (!p.Seed || *defaults.Seed < 0 || *defaults.Seed > 2147483647) {
 			return nil, fmt.Errorf("unsupported or invalid default seed")
 		}
-		if defaults.Qwen != nil && p.Adapter != AdapterQwen || defaults.Seedream != nil && p.Adapter != AdapterSeedream {
+		if defaults.Qwen != nil && p.Adapter != AdapterQwen || defaults.Seedream != nil && p.Adapter != AdapterSeedream || defaults.Banana != nil && p.Adapter != AdapterBanana {
 			return nil, fmt.Errorf("default options do not match model adapter")
 		}
-		mergeOptions(out, &Options{Seed: defaults.Seed, Watermark: defaults.Watermark, Qwen: defaults.Qwen, Seedream: defaults.Seedream})
+		mergeOptions(out, &Options{Seed: defaults.Seed, Watermark: defaults.Watermark, Qwen: defaults.Qwen, Seedream: defaults.Seedream, Banana: defaults.Banana})
 	}
 	mergeOptions(out, explicit)
 	if q := out.Qwen; q != nil {
@@ -70,6 +77,14 @@ func EffectiveOptions(p CapabilityProfile, defaults *Defaults, explicit *Options
 	}
 	if s := out.Seedream; s != nil && (p.Adapter != AdapterSeedream || !contains(p.OptimizePromptModes, s.OptimizePromptMode)) {
 		return nil, fmt.Errorf("unsupported prompt optimization mode")
+	}
+	if b := out.Banana; b != nil {
+		if p.Adapter != AdapterBanana {
+			return nil, fmt.Errorf("default options do not match model adapter")
+		}
+		if err := ValidateBananaOptions(b); err != nil {
+			return nil, err
+		}
 	}
 	return out, nil
 }
@@ -114,6 +129,24 @@ func mergeOptions(out, in *Options) {
 		}
 		if in.Seedream.OptimizePromptMode != "" {
 			out.Seedream.OptimizePromptMode = in.Seedream.OptimizePromptMode
+		}
+	}
+	if in.Banana != nil {
+		if out.Banana == nil {
+			out.Banana = &BananaOptions{}
+		}
+		if in.Banana.Temperature != nil {
+			v := *in.Banana.Temperature
+			out.Banana.Temperature = &v
+		}
+		if len(in.Banana.ResponseModalities) > 0 {
+			out.Banana.ResponseModalities = append([]string(nil), in.Banana.ResponseModalities...)
+		}
+		if in.Banana.RouteMode != "" {
+			out.Banana.RouteMode = in.Banana.RouteMode
+		}
+		if in.Banana.AuthMode != "" {
+			out.Banana.AuthMode = in.Banana.AuthMode
 		}
 	}
 }

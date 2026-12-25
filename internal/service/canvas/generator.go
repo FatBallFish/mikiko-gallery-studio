@@ -18,17 +18,23 @@ import (
 
 	domainbilling "github.com/fatballfish/pic-gallery/internal/domain/billing"
 	domaincanvas "github.com/fatballfish/pic-gallery/internal/domain/canvas"
+	"github.com/fatballfish/pic-gallery/internal/domain/directorpreset"
 	domainimagetask "github.com/fatballfish/pic-gallery/internal/domain/imagetask"
 	"github.com/fatballfish/pic-gallery/internal/domain/nativeimage"
 	"github.com/fatballfish/pic-gallery/internal/domain/prompttemplate"
 	domainvideo "github.com/fatballfish/pic-gallery/internal/domain/video"
 	imagetaskservice "github.com/fatballfish/pic-gallery/internal/service/imagetask"
+	videoroutingservice "github.com/fatballfish/pic-gallery/internal/service/videorouting"
 	videotaskservice "github.com/fatballfish/pic-gallery/internal/service/videotask"
 )
 
 type ImageTaskPort interface {
 	CreateTask(context.Context, domainimagetask.CreateRequest) (domainimagetask.Task, error)
 	GetByID(context.Context, int64, string) (domainimagetask.Task, error)
+}
+
+type ImageTaskCanceler interface {
+	CancelTask(context.Context, int64, string) (domainimagetask.Task, error)
 }
 
 type ImageEstimator interface {
@@ -83,16 +89,47 @@ type ImageMetadataPreflight interface {
 	PreflightMetadata(context.Context, domainimagetask.CreateRequest) (domainbilling.EstimateResult, error)
 }
 
+type DirectorPresetSource interface {
+	GetDirectorPresets(context.Context) ([]directorpreset.Preset, int64, error)
+}
+
+type VideoCapabilitySource interface {
+	Capabilities(ctx context.Context, code string, userGroupCodes []string) (videoroutingservice.CapabilityResponse, error)
+}
+
 type TaskGenerator struct {
-	references     *assetservice.Service
-	media          CanvasMediaAssets
-	images         ImageTaskPort
-	imageEstimator ImageEstimator
-	videos         VideoTaskPort
+	references        *assetservice.Service
+	media             CanvasMediaAssets
+	images            ImageTaskPort
+	imageEstimator    ImageEstimator
+	videos            VideoTaskPort
+	directorPresets   DirectorPresetSource
+	videoCapabilities VideoCapabilitySource
 }
 
 func NewTaskGenerator(images ImageTaskPort, imageEstimator ImageEstimator, videos VideoTaskPort) *TaskGenerator {
 	return &TaskGenerator{images: images, imageEstimator: imageEstimator, videos: videos}
+}
+
+func (g *TaskGenerator) SetDirectorPresetSource(source DirectorPresetSource) {
+	if g != nil {
+		g.directorPresets = source
+	}
+}
+
+func (g *TaskGenerator) SetVideoCapabilitySource(source VideoCapabilitySource) {
+	if g != nil {
+		g.videoCapabilities = source
+	}
+}
+
+func (g *TaskGenerator) loadDirectorPresets(ctx context.Context) []directorpreset.Preset {
+	if g != nil && g.directorPresets != nil {
+		if items, _, err := g.directorPresets.GetDirectorPresets(ctx); err == nil && len(items) > 0 {
+			return items
+		}
+	}
+	return directorpreset.DefaultPresets()
 }
 
 // SetReferenceAssets configures canonical media validation before serving requests.
@@ -105,7 +142,11 @@ func (g *TaskGenerator) SetReferenceAssets(refs *assetservice.Service, media ...
 
 // PrepareCanvasImageRequest validates references without changing IDs or bindings.
 func (g *TaskGenerator) PrepareCanvasImageRequest(ctx context.Context, submission GenerationSubmission) (domainimagetask.CreateRequest, error) {
-	request, err := imageRequest(submission)
+	return g.prepareCanvasImageRequest(ctx, submission, true)
+}
+
+func (g *TaskGenerator) prepareCanvasImageRequest(ctx context.Context, submission GenerationSubmission, requirePrompt bool) (domainimagetask.CreateRequest, error) {
+	request, err := imageRequestWithPresetsOpt(submission, g.loadDirectorPresets(ctx), requirePrompt)
 	if err != nil {
 		return request, err
 	}
@@ -130,7 +171,7 @@ func (g *TaskGenerator) Estimate(ctx context.Context, submission GenerationSubmi
 		if g == nil {
 			return Estimate{}, errors.New("canvas image estimates are unavailable")
 		}
-		request, err := g.PrepareCanvasImageRequest(ctx, submission)
+		request, err := g.prepareCanvasImageRequest(ctx, submission, false)
 		if err != nil {
 			return Estimate{}, err
 		}
@@ -149,10 +190,11 @@ func (g *TaskGenerator) Estimate(ctx context.Context, submission GenerationSubmi
 		if g == nil || g.videos == nil {
 			return Estimate{}, errors.New("canvas video estimates are unavailable")
 		}
-		request, err := videoRequest(submission)
+		request, err := videoRequestWithPresets(submission, g.loadDirectorPresets(ctx))
 		if err != nil {
 			return Estimate{}, err
 		}
+		g.normalizeCanvasVideoRequest(ctx, &request, false)
 		estimate, err := g.videos.Estimate(ctx, request)
 		if err != nil {
 			return Estimate{}, err
@@ -186,11 +228,25 @@ func (g *TaskGenerator) Generate(ctx context.Context, submission GenerationSubmi
 		if g == nil || g.videos == nil {
 			return GenerationTask{}, errors.New("canvas video generation is unavailable")
 		}
-		request, err := videoRequest(submission)
+		request, err := videoRequestWithPresets(submission, g.loadDirectorPresets(ctx))
 		if err != nil {
 			return GenerationTask{}, err
 		}
+		g.normalizeCanvasVideoRequest(ctx, &request, true)
+		if strings.TrimSpace(request.QuoteToken) == "" {
+			est, estErr := g.videos.Estimate(ctx, request)
+			if estErr != nil {
+				return GenerationTask{}, estErr
+			}
+			request.QuoteToken = est.QuoteToken
+		}
 		task, _, err := g.videos.Create(ctx, request)
+		if err != nil && isCanvasVideoQuoteRefreshable(err) {
+			if est, estErr := g.videos.Estimate(ctx, request); estErr == nil && strings.TrimSpace(est.QuoteToken) != "" {
+				request.QuoteToken = est.QuoteToken
+				task, _, err = g.videos.Create(ctx, request)
+			}
+		}
 		if err != nil {
 			return GenerationTask{}, err
 		}
@@ -216,7 +272,15 @@ func (g *TaskGenerator) Status(ctx context.Context, userID int64, kind TaskKind,
 				assets = append(assets, id)
 			}
 		}
-		return TaskStatus{ProgressStage: task.ProgressStage, ProgressMessage: task.ProgressMessage, Status: imageRunStatus(task.Status), ResultAssetIDs: assets, ErrorCode: task.ErrorCode, ErrorMessage: task.ErrorMessage}, nil
+		return TaskStatus{
+			ProgressStage:   task.ProgressStage,
+			ProgressMessage: task.ProgressMessage,
+			Status:          imageRunStatus(task.Status),
+			ResultAssetIDs:  assets,
+			ErrorCode:       task.ErrorCode,
+			ErrorMessage:    task.ErrorMessage,
+			StartedAt:       task.StartedAt,
+		}, nil
 	case TaskKindVideo:
 		if g == nil || g.videos == nil {
 			return TaskStatus{}, errors.New("canvas video generation is unavailable")
@@ -226,12 +290,25 @@ func (g *TaskGenerator) Status(ctx context.Context, userID int64, kind TaskKind,
 			return TaskStatus{}, err
 		}
 		assets := make([]uuid.UUID, 0, len(task.Items))
+		var firstErrorCode, firstErrorMessage string
 		for _, item := range task.Items {
 			if item.ResultAssetID != nil {
 				assets = append(assets, *item.ResultAssetID)
 			}
+			if firstErrorCode == "" && firstErrorMessage == "" && (item.ErrorCode != "" || item.ErrorMessage != "") {
+				firstErrorCode = item.ErrorCode
+				firstErrorMessage = item.ErrorMessage
+			}
 		}
-		return TaskStatus{ProgressStage: task.ProgressStage, ProgressMessage: task.ProgressMessage, Status: videoRunStatus(task.Status), ResultAssetIDs: assets}, nil
+		return TaskStatus{
+			ProgressStage:   task.ProgressStage,
+			ProgressMessage: task.ProgressMessage,
+			Status:          videoRunStatus(task.Status),
+			ResultAssetIDs:  assets,
+			ErrorCode:       firstErrorCode,
+			ErrorMessage:    firstErrorMessage,
+			StartedAt:       task.StartedAt,
+		}, nil
 	default:
 		return TaskStatus{}, fmt.Errorf("unsupported canvas task kind %q", kind)
 	}
@@ -239,7 +316,15 @@ func (g *TaskGenerator) Status(ctx context.Context, userID int64, kind TaskKind,
 
 func (g *TaskGenerator) Cancel(ctx context.Context, userID int64, kind TaskKind, taskID uuid.UUID) error {
 	if kind == TaskKindImage {
-		return errors.New("image task cancellation is not supported")
+		if g == nil || g.images == nil {
+			return errors.New("canvas image generation is unavailable")
+		}
+		canceler, ok := g.images.(ImageTaskCanceler)
+		if !ok {
+			return errors.New("image task cancellation is not supported")
+		}
+		_, err := canceler.CancelTask(ctx, userID, taskID.String())
+		return err
 	}
 	if kind != TaskKindVideo || g == nil || g.videos == nil {
 		return errors.New("canvas video generation is unavailable")
@@ -248,7 +333,40 @@ func (g *TaskGenerator) Cancel(ctx context.Context, userID int64, kind TaskKind,
 	return err
 }
 
+func isCanvasVideoQuoteRefreshable(err error) bool {
+	if err == nil {
+		return false
+	}
+	var appErr *errs.Error
+	if errors.As(err, &appErr) {
+		code := strings.ToUpper(strings.TrimSpace(appErr.Code))
+		if strings.Contains(code, "QUOTE") {
+			return true
+		}
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "quote")
+}
+
 func imageRequest(submission GenerationSubmission) (domainimagetask.CreateRequest, error) {
+	return imageRequestWithPresets(submission, directorpreset.DefaultPresets())
+}
+
+func extractDirectorSelection(payload json.RawMessage) (styleID, paletteID, compID string) {
+	var sel struct {
+		DirectorStyleID   string `json:"director_style_id"`
+		DirectorPaletteID string `json:"director_palette_id"`
+		DirectorCompID    string `json:"director_comp_id"`
+	}
+	_ = json.Unmarshal(generationDraft(payload), &sel)
+	return sel.DirectorStyleID, sel.DirectorPaletteID, sel.DirectorCompID
+}
+
+func imageRequestWithPresets(submission GenerationSubmission, presets []directorpreset.Preset) (domainimagetask.CreateRequest, error) {
+	return imageRequestWithPresetsOpt(submission, presets, true)
+}
+
+func imageRequestWithPresetsOpt(submission GenerationSubmission, presets []directorpreset.Preset, requirePrompt bool) (domainimagetask.CreateRequest, error) {
 	type imageDraft struct {
 		Operation         nativeimage.Operation `json:"operation"`
 		NativeOptions     *nativeimage.Options  `json:"native_options"`
@@ -292,8 +410,10 @@ func imageRequest(submission GenerationSubmission) (domainimagetask.CreateReques
 		return request, err
 	}
 	if prompt.Template != "" {
-		request.Prompt = prompt.Template
-		request.PromptTemplate = prompt.Template
+		styleID, paletteID, compID := extractDirectorSelection(submission.Node.Payload)
+		assembled := directorpreset.AssemblePrompt(prompt.Template, styleID, paletteID, compID, presets)
+		request.Prompt = assembled
+		request.PromptTemplate = assembled
 		request.PromptVariables = make([]domainimagetask.PromptVariableInput, 0, len(prompt.VariableNames))
 		for _, name := range prompt.VariableNames {
 			if strings.TrimSpace(prompt.Variables[name]) == "" {
@@ -309,7 +429,11 @@ func imageRequest(submission GenerationSubmission) (domainimagetask.CreateReques
 		return request, errors.New("image generation node must select a model")
 	}
 	if request.Prompt == "" && request.PromptTemplate == "" && request.Operation != nativeimage.OperationLayerDecomposition {
-		return request, errors.New("image generation node must connect or define a prompt")
+		if requirePrompt {
+			return request, errors.New("image generation node must connect or define a prompt")
+		}
+		request.Prompt = "estimate_placeholder"
+		request.PromptTemplate = "estimate_placeholder"
 	}
 	request.TaskID = uuid.NewString()
 	request.UserID = submission.UserID
@@ -347,6 +471,10 @@ func imageRequest(submission GenerationSubmission) (domainimagetask.CreateReques
 }
 
 func videoRequest(submission GenerationSubmission) (videotaskservice.CreateRequest, error) {
+	return videoRequestWithPresets(submission, directorpreset.DefaultPresets())
+}
+
+func videoRequestWithPresets(submission GenerationSubmission, presets []directorpreset.Preset) (videotaskservice.CreateRequest, error) {
 	var request videotaskservice.CreateRequest
 	if err := json.Unmarshal(generationDraft(submission.Node.Payload), &request); err != nil {
 		return request, fmt.Errorf("decode video generation node: %w", err)
@@ -363,7 +491,8 @@ func videoRequest(submission GenerationSubmission) (videotaskservice.CreateReque
 		return request, err
 	}
 	if prompt.Template != "" {
-		request.PromptTemplate = prompt.Template
+		styleID, paletteID, compID := extractDirectorSelection(submission.Node.Payload)
+		request.PromptTemplate = directorpreset.AssemblePrompt(prompt.Template, styleID, paletteID, compID, presets)
 		request.PromptVariables = make([]videotaskservice.VariableBinding, 0, len(prompt.VariableNames))
 		for _, name := range prompt.VariableNames {
 			if strings.TrimSpace(prompt.Variables[name]) == "" {
@@ -547,6 +676,8 @@ func imageRunStatus(status string) RunStatus {
 		return RunStatusRunning
 	case domainimagetask.StatusSucceeded, domainimagetask.StatusPartialFailed:
 		return RunStatusSucceeded
+	case domainimagetask.StatusCancelled, "canceled":
+		return RunStatusCanceled
 	case domainimagetask.StatusFailed, domainimagetask.StatusRejected, domainimagetask.StatusDeleted:
 		return RunStatusFailed
 	default:
@@ -574,6 +705,7 @@ func videoRunStatus(status domainvideo.TaskStatus) RunStatus {
 }
 
 var _ ImageTaskPort = (*imagetaskservice.Service)(nil)
+var _ ImageTaskCanceler = (*imagetaskservice.Service)(nil)
 var _ VideoTaskPort = (*videotaskservice.Service)(nil)
 
 func canvasReferenceError(err error, index int) error {
@@ -589,4 +721,167 @@ func canvasReferenceError(err error, index int) error {
 		return &copy
 	}
 	return fmt.Errorf("canvas reference_asset_ids[%d]: %w", index, err)
+}
+
+func (g *TaskGenerator) normalizeCanvasVideoRequest(ctx context.Context, request *videotaskservice.CreateRequest, requirePrompt bool) {
+	if g == nil || request == nil {
+		return
+	}
+	if !requirePrompt && strings.TrimSpace(request.PromptTemplate) == "" {
+		request.PromptTemplate = "preview"
+	}
+	if g.videoCapabilities == nil {
+		return
+	}
+
+	capResp, err := g.videoCapabilities.Capabilities(ctx, strings.TrimSpace(request.RouteModelCode), request.UserGroupCodes)
+	if err != nil {
+		return
+	}
+
+	// Only strip inputs when the target video route genuinely supports ONLY text_to_video
+	// (Bailian, Seedance, and MiniMax all natively upload/inline local keyframe images now).
+	if len(request.Inputs) > 0 {
+		hasVisualTaskSupport := false
+		for _, tt := range capResp.TaskTypes {
+			if tt != domainvideo.TaskTypeTextToVideo {
+				hasVisualTaskSupport = true
+				break
+			}
+		}
+		if !hasVisualTaskSupport {
+			for _, combo := range capResp.Combinations {
+				if combo.TaskType != domainvideo.TaskTypeTextToVideo {
+					hasVisualTaskSupport = true
+					break
+				}
+			}
+		}
+		if !hasVisualTaskSupport {
+			request.Inputs = nil
+			request.ReferenceBindings = nil
+			request.TaskType = domainvideo.TaskTypeTextToVideo
+		}
+	}
+
+	if request.OutputCount < 1 {
+		request.OutputCount = 1
+	}
+	if capResp.MaxOutputCount > 0 && request.OutputCount > capResp.MaxOutputCount {
+		request.OutputCount = capResp.MaxOutputCount
+	}
+
+	hasFirst := false
+	hasLast := false
+	hasRefMedia := false
+	for _, in := range request.Inputs {
+		switch in.Role {
+		case domainvideo.InputRoleFirstFrame:
+			hasFirst = true
+		case domainvideo.InputRoleLastFrame:
+			hasLast = true
+		case domainvideo.InputRoleReferenceImage, domainvideo.InputRoleReferenceVideo, domainvideo.InputRoleReferenceAudio:
+			hasRefMedia = true
+		}
+	}
+	supportsTask := func(tt domainvideo.TaskType) bool {
+		for _, candidate := range capResp.TaskTypes {
+			if candidate == tt {
+				return true
+			}
+		}
+		for _, combo := range capResp.Combinations {
+			if combo.TaskType == tt {
+				return true
+			}
+		}
+		return false
+	}
+
+	if len(request.Inputs) == 0 {
+		if request.TaskType != domainvideo.TaskTypeTextToVideo && supportsTask(domainvideo.TaskTypeTextToVideo) {
+			request.TaskType = domainvideo.TaskTypeTextToVideo
+		}
+	} else if hasFirst && hasLast && supportsTask(domainvideo.TaskTypeFirstLastFrameToVideo) {
+		request.TaskType = domainvideo.TaskTypeFirstLastFrameToVideo
+	} else if hasFirst && !hasRefMedia && (request.TaskType == "" || request.TaskType == domainvideo.TaskTypeTextToVideo || request.TaskType == domainvideo.TaskTypeReferenceToVideo) && supportsTask(domainvideo.TaskTypeImageToVideo) {
+		request.TaskType = domainvideo.TaskTypeImageToVideo
+	} else if hasRefMedia && !hasFirst {
+		if supportsTask(domainvideo.TaskTypeReferenceToVideo) {
+			if request.TaskType == "" || request.TaskType == domainvideo.TaskTypeTextToVideo || request.TaskType == domainvideo.TaskTypeImageToVideo || request.TaskType == domainvideo.TaskTypeFirstLastFrameToVideo {
+				request.TaskType = domainvideo.TaskTypeReferenceToVideo
+			}
+		} else if supportsTask(domainvideo.TaskTypeTextToVideo) {
+			request.Inputs = nil
+			request.ReferenceBindings = nil
+			request.TaskType = domainvideo.TaskTypeTextToVideo
+		}
+	}
+
+	if len(capResp.Combinations) == 0 {
+		return
+	}
+
+	candidates := make([]domainvideo.Combination, 0, len(capResp.Combinations))
+	for _, combo := range capResp.Combinations {
+		if combo.TaskType == request.TaskType {
+			candidates = append(candidates, combo)
+		}
+	}
+	if len(candidates) == 0 {
+		candidates = capResp.Combinations
+	}
+
+	reqDur := request.DurationSeconds
+	if reqDur <= 0 {
+		reqDur = 5
+	}
+	reqRes := strings.ToLower(strings.TrimSpace(string(request.Resolution)))
+	reqRatio := strings.ToLower(strings.TrimSpace(string(request.AspectRatio)))
+	reqAudio := strings.ToLower(strings.TrimSpace(string(request.AudioMode)))
+	if reqAudio == "" {
+		reqAudio = string(domainvideo.AudioModeSilent)
+	}
+
+	best := candidates[0]
+	bestScore := -1_000_000_000
+	for _, combo := range candidates {
+		cRes := strings.ToLower(strings.TrimSpace(string(combo.Resolution)))
+		cRatio := strings.ToLower(strings.TrimSpace(string(combo.AspectRatio)))
+		cAudio := strings.ToLower(strings.TrimSpace(string(combo.AudioMode)))
+		if combo.DurationSeconds == reqDur && cRes == reqRes && cRatio == reqRatio && cAudio == reqAudio {
+			best = combo
+			break
+		}
+		score := 0
+		if cRatio == reqRatio {
+			score += 10000
+		}
+		if cRes == reqRes {
+			score += 5000
+		}
+		if cAudio == reqAudio {
+			score += 2000
+		}
+		diff := combo.DurationSeconds - reqDur
+		if diff < 0 {
+			diff = -diff
+		}
+		score -= diff * 100
+		// Tie-breaker: prefer shorter duration when equidistant (e.g., 6s -> 5s, 8s -> 10s)
+		score -= combo.DurationSeconds
+		if score > bestScore {
+			bestScore = score
+			best = combo
+		}
+	}
+
+	if best.TaskType == domainvideo.TaskTypeTextToVideo && len(request.Inputs) > 0 {
+		request.Inputs = nil
+	}
+	request.TaskType = best.TaskType
+	request.DurationSeconds = best.DurationSeconds
+	request.Resolution = best.Resolution
+	request.AspectRatio = best.AspectRatio
+	request.AudioMode = best.AudioMode
 }

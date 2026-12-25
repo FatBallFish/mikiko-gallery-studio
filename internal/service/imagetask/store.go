@@ -57,7 +57,7 @@ func (s *MemoryStore) RepairTerminalPromptTemplates(_ context.Context, limit int
 			continue
 		}
 		switch task.Status {
-		case domainimagetask.StatusSucceeded, domainimagetask.StatusPartialFailed, domainimagetask.StatusFailed, domainimagetask.StatusRejected, domainimagetask.StatusDeleted:
+		case domainimagetask.StatusSucceeded, domainimagetask.StatusPartialFailed, domainimagetask.StatusFailed, domainimagetask.StatusCancelled, domainimagetask.StatusRejected, domainimagetask.StatusDeleted:
 			task.Prompt = task.PromptTemplate
 			task.ExecutionPrompt = task.PromptTemplate
 			s.tasksByID[id] = cloneTask(task)
@@ -820,10 +820,48 @@ func (s *MemoryStore) AcquireNextQueuedTask(_ context.Context, owner string, now
 		task.LeaseOwner = owner
 		expiresAt := now.Add(leaseTTL)
 		task.LeaseExpiresAt = &expiresAt
+		if task.StartedAt == nil {
+			startedAt := now
+			task.StartedAt = &startedAt
+		}
 		s.tasksByID[id] = cloneTask(task)
 		return cloneTask(task), nil
 	}
 	return domainimagetask.Task{}, repoerr.ErrNotFound
+}
+
+func (s *MemoryStore) CancelQueuedTask(_ context.Context, userID int64, taskID string, now time.Time) (domainimagetask.Task, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	task, ok := s.tasksByID[taskID]
+	if !ok || task.UserID != userID {
+		return domainimagetask.Task{}, false, repoerr.ErrNotFound
+	}
+	if task.Status == domainimagetask.StatusCancelled {
+		return cloneTask(task), false, nil
+	}
+	canCancelPreUpstream := task.Status == domainimagetask.StatusQueued ||
+		(task.Status == domainimagetask.StatusRunning &&
+			task.UpstreamStartedAt == nil &&
+			task.UpstreamSucceededAt == nil &&
+			len(task.Results) == 0 &&
+			task.ArtifactRecovery.EncryptedPayload == "")
+	if !canCancelPreUpstream {
+		return domainimagetask.Task{}, false, repoerr.ErrConflict
+	}
+
+	finishedAt := now
+	task.Status = domainimagetask.StatusCancelled
+	task.ProgressStage = domainimagetask.ProgressStageCancelled
+	task.ProgressMessage = "任务已在排队期间取消，预留积分已退回"
+	task.ActualPoints = "0.00000"
+	task.LeaseOwner = ""
+	task.LeaseExpiresAt = nil
+	task.FinishedAt = &finishedAt
+	task.UpdatedAt = now
+	s.tasksByID[taskID] = cloneTask(task)
+	return cloneTask(task), true, nil
 }
 
 func (s *MemoryStore) RenewTaskLease(_ context.Context, taskID, owner string, now time.Time, leaseTTL time.Duration) (domainimagetask.Task, error) {

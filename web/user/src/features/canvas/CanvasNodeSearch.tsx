@@ -3,7 +3,7 @@ import { Search, X } from 'lucide-react'
 import type { CanvasNode } from './core/types'
 
 const labels: Record<CanvasNode['type'], string> = {
-  prompt: '提示词（旧版）', image: '图片框（旧版）', video: '视频（旧版）', audio: '音频', image_generation: '图片生成（旧版）', video_generation: '视频生成（旧版）', note: '便签', image_v2: '图片', video_v2: '视频',
+  prompt: '提示词（旧版）', image: '图片框（旧版）', video: '视频（旧版）', audio: '音频', image_generation: '图片生成（旧版）', video_generation: '视频生成（旧版）', note: '便签', image_v2: '图片', video_v2: '视频', audio_v2: '音频', script_v2: '剧本', clip_editor_v2: '剪辑器',
 }
 
 export function CanvasNodeSearch({ nodes, onSelect, onClose }: { nodes: CanvasNode[]; onSelect: (node: CanvasNode) => void; onClose: () => void }) {

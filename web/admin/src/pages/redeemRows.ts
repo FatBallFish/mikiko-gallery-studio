@@ -49,19 +49,26 @@ export const redeemStatusOptions: RedeemStatusOption[] = [
   { value: 'disabled', label: '已停用' },
 ]
 
+export function isRedeemCodeExhausted(code: Pick<RedeemCode, 'status' | 'max_redemptions' | 'redeemed_count'>) {
+  return normalizeStatus(code.status) === 'available' && code.max_redemptions > 0 && code.redeemed_count >= code.max_redemptions
+}
+
 export function redeemCodeRows(codes: RedeemCode[]): RedeemCodeRowModel[] {
-  return codes.map((code) => ({
-    id: code.id,
-    code: code.code,
-    status: code.status,
-    statusLabel: redeemStatusLabel(code.status),
-    statusTone: redeemStatusTone(code.status),
-    rewardLabel: `${redeemRewardTypeLabel(code.reward_type)} / ${code.reward_value}`,
-    batchLabel: String(code.batch_id),
-    validUntilLabel: redeemDateTimeLabel(code.valid_until),
-    redeemedLabel: `${code.redeemed_count}/${code.max_redemptions}`,
-    statusAction: redeemStatusAction(code.status),
-  }))
+  return codes.map((code) => {
+    const effectiveStatus = isRedeemCodeExhausted(code) ? 'redeemed' : code.status
+    return {
+      id: code.id,
+      code: code.code,
+      status: code.status,
+      statusLabel: redeemStatusLabel(effectiveStatus),
+      statusTone: redeemStatusTone(effectiveStatus),
+      rewardLabel: `${redeemRewardTypeLabel(code.reward_type)} / ${code.reward_value}`,
+      batchLabel: String(code.batch_id),
+      validUntilLabel: redeemDateTimeLabel(code.valid_until),
+      redeemedLabel: `${code.redeemed_count}/${code.max_redemptions}`,
+      statusAction: redeemStatusAction(effectiveStatus),
+    }
+  })
 }
 
 export function redeemStatusLabel(status?: string | null) {

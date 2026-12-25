@@ -1,53 +1,67 @@
-* {
-  box-sizing: border-box;
-}
+/*
+ * Shared base reset — strictly scoped inside `@layer base` so it NEVER
+ * defeats Tailwind CSS v4 `@layer utilities` (`text-white`, `w-auto`, `p-*`, etc.).
+ */
+@layer base {
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
 
-html,
-body,
-#root {
-  min-height: 100%;
-}
+  html,
+  body,
+  #root {
+    min-height: 100%;
+  }
 
-body {
-  margin: 0;
-  min-width: 320px;
-}
+  body {
+    margin: 0;
+    min-width: 320px;
+  }
 
-button {
-  border: 0;
-  cursor: pointer;
-}
+  button {
+    border: 0;
+    cursor: pointer;
+  }
 
-button,
-input,
-textarea,
-select {
-  font: inherit;
-}
+  button,
+  input,
+  textarea,
+  select {
+    font: inherit;
+  }
 
-button:disabled,
-[aria-disabled='true'] {
-  cursor: not-allowed;
-  opacity: 0.58;
-}
+  select {
+    -webkit-appearance: none;
+    -moz-appearance: none;
+    appearance: none;
+  }
 
-a {
-  color: inherit;
-}
+  button:disabled,
+  [aria-disabled="true"] {
+    cursor: not-allowed;
+    opacity: 0.58;
+  }
 
-img {
-  display: block;
-  max-width: 100%;
-}
+  a {
+    color: inherit;
+  }
 
-table {
-  width: 100%;
-  border-collapse: collapse;
-}
+  img {
+    display: block;
+    max-width: 100%;
+  }
 
-:focus-visible {
-  outline: 2px solid var(--pg-focus-ring, #d49d5e);
-  outline-offset: 3px;
+  table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--pg-focus-ring, #f59e0b);
+    outline-offset: 3px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

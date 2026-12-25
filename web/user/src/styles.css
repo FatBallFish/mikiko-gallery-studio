@@ -1,11 +1,11 @@
-@import url('https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,300..700;1,9..144,300..600&family=Manrope:wght@300..800&family=JetBrains+Mono:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Manrope:wght@400..700&family=Noto+Sans+SC:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap');
 @import 'tailwindcss';
 @import '../../shared/base.css';
 @import '../../shared/user-theme.css';
 
 @theme {
-  --font-vault-display: 'Fraunces', 'Songti SC', Georgia, 'Noto Sans SC', serif;
-  --font-vault-body: 'Manrope', 'PingFang SC', 'Noto Sans SC', system-ui, sans-serif;
+  --font-vault-display: 'Space Grotesk', 'Plus Jakarta Sans', 'Noto Sans SC', sans-serif;
+  --font-vault-body: 'Plus Jakarta Sans', 'Noto Sans SC', 'Manrope', system-ui, sans-serif;
   --font-vault-mono: 'JetBrains Mono', 'SFMono-Regular', Consolas, monospace;
 
   --color-vault-bg: oklch(12% 0.015 260);
@@ -190,11 +190,15 @@
 .media-picker-error { color: var(--accent-coral); }
 
 .media-upload-float { display: none; }
-.media-upload-tray { --upload-safe-bottom: env(safe-area-inset-bottom, 0px); --upload-safe-top: env(safe-area-inset-top, 0px); position: fixed; z-index: 70; right: 20px; bottom: 20px; width: min(360px, calc(100vw - 40px)); overflow: hidden; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--surface-solid); box-shadow: var(--shadow-lg); }
-.canvas-editor ~ .media-upload-tray { right: 20px; bottom: 84px; }
-.canvas-editor ~ .media-upload-tray.is-empty:not(.is-expanded) { width: 48px; }
-.canvas-editor ~ .media-upload-tray.is-empty:not(.is-expanded) > header { justify-content: center; padding: 0; }
+.media-upload-tray { --upload-safe-bottom: env(safe-area-inset-bottom, 0px); --upload-safe-top: env(safe-area-inset-top, 0px); position: fixed; z-index: 70; right: 20px; bottom: 20px; width: min(340px, calc(100vw - 40px)); overflow: hidden; border: 1px solid var(--u-border-strong, var(--border-strong)); border-radius: 18px; background: var(--u-popover, var(--surface-solid)); box-shadow: var(--u-popover-shadow, var(--shadow-lg)); transition: width 220ms cubic-bezier(0.22, 1, 0.36, 1), border-radius 220ms ease; }
+.media-upload-tray.is-empty:not(.is-expanded),
+.canvas-editor ~ .media-upload-tray.is-empty:not(.is-expanded) { width: 46px; height: 46px; border-radius: 23px; opacity: 0.88; }
+.media-upload-tray.is-empty:not(.is-expanded):hover { opacity: 1; }
+.media-upload-tray.is-empty:not(.is-expanded) > header,
+.canvas-editor ~ .media-upload-tray.is-empty:not(.is-expanded) > header { justify-content: center; height: 46px; padding: 0; }
+.media-upload-tray.is-empty:not(.is-expanded) .media-upload-title,
 .canvas-editor ~ .media-upload-tray.is-empty:not(.is-expanded) .media-upload-title { display: none; }
+.canvas-editor ~ .media-upload-tray { right: 20px; bottom: 84px; }
 .media-upload-tray > header { display: flex; height: 48px; align-items: center; padding: 0 7px 0 12px; }
 .media-upload-title { display: flex; min-width: 0; flex: 1; align-items: center; gap: 8px; border: 0; background: transparent; color: var(--fg); cursor: pointer; }
 .media-upload-title strong { font-size: 13px; }
@@ -512,28 +516,72 @@ body::before {
   }
 }
 
-button, input, textarea, select { font-family: inherit; }
-button { color: inherit; }
-code, .num { font-family: var(--font-mono); }
+@layer base {
+  button, input, textarea, select { font-family: inherit; }
+  code, .num { font-family: var(--font-mono); }
 
-:is(input, textarea, select) {
-  outline: none;
+  :is(input, textarea, select) {
+    outline: none;
+  }
+
+  :is(input, textarea, select):focus,
+  :is(input, textarea, select):focus-visible {
+    outline: none;
+    border-color: color-mix(in oklch, var(--accent) 62%, var(--border));
+    box-shadow: 0 0 0 1px color-mix(in oklch, var(--accent) 55%, transparent);
+  }
+
+  :is(input, textarea):-webkit-autofill,
+  :is(input, textarea):-webkit-autofill:hover,
+  :is(input, textarea):-webkit-autofill:focus {
+    -webkit-text-fill-color: var(--fg);
+    box-shadow: 0 0 0 1000px var(--bg) inset;
+    caret-color: var(--fg);
+  }
 }
 
-:is(input, textarea, select):focus,
-:is(input, textarea, select):focus-visible {
-  outline: none;
-  border-color: color-mix(in oklch, var(--accent) 62%, var(--border));
-  box-shadow: 0 0 0 1px color-mix(in oklch, var(--accent) 55%, transparent);
+/* Double-Bezel (Doppelrand) Machined Hardware Surfaces & React Bits Animations */
+.bezel-shell {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--u-border, rgba(255, 255, 255, 0.085));
+  border-radius: 24px;
+  padding: 6px;
+  box-shadow: var(--shadow-md);
 }
-
-:is(input, textarea):-webkit-autofill,
-:is(input, textarea):-webkit-autofill:hover,
-:is(input, textarea):-webkit-autofill:focus {
-  -webkit-text-fill-color: var(--fg);
-  box-shadow: 0 0 0 1000px var(--bg) inset;
-  caret-color: var(--fg);
+.bezel-core {
+  background: linear-gradient(180deg, #10131c 0%, #0b0d14 100%);
+  border: 1px solid rgba(255, 255, 255, 0.065);
+  border-radius: 18px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
+html[data-theme="light"] .bezel-shell,
+html[data-theme-mode="light"] .bezel-shell {
+  background: rgba(15, 23, 42, 0.032);
+  border: 1px solid rgba(15, 23, 42, 0.085);
+  box-shadow: 0 20px 48px -18px rgba(15, 23, 42, 0.11);
+}
+html[data-theme="light"] .bezel-core,
+html[data-theme-mode="light"] .bezel-core {
+  background: linear-gradient(180deg, #ffffff 0%, #f9fafd 100%);
+  border: 1px solid rgba(15, 23, 42, 0.065);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 4px 14px -4px rgba(15, 23, 42, 0.06);
+}
+@keyframes prism-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+.animate-prism-spin { animation: prism-spin 6s linear infinite; }
+@keyframes raster-scan {
+  0% { transform: translateY(-100%); }
+  100% { transform: translateY(220%); }
+}
+.animate-raster-scan { animation: raster-scan 2.1s cubic-bezier(0.4, 0, 0.2, 1) infinite; }
+@keyframes marquee-scroll {
+  0% { transform: translateX(0%); }
+  100% { transform: translateX(-50%); }
+}
+.animate-marquee { animation: marquee-scroll 32s linear infinite; }
+.tabular-nums { font-variant-numeric: tabular-nums; }
 
 .redesign-demo-scope :is(input, textarea, select) {
   outline: none;
@@ -548,9 +596,15 @@ code, .num { font-family: var(--font-mono); }
 }
 
 .redesign-demo-scope .redesign-prompt-input:focus,
-.redesign-demo-scope .redesign-prompt-input:focus-visible {
-  box-shadow: none;
-  border-color: transparent;
+.redesign-demo-scope .redesign-prompt-input:focus-visible,
+.studio-borderless-textarea,
+.studio-borderless-textarea:focus,
+.studio-borderless-textarea:focus-visible,
+.redesign-demo-scope .studio-borderless-textarea:focus,
+.redesign-demo-scope .studio-borderless-textarea:focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
+  border-color: transparent !important;
 }
 
 .redesign-demo-scope :is(input, textarea):-webkit-autofill,
@@ -953,19 +1007,23 @@ html[data-theme-mode="dark"] .pg-date-input {
 .model-group-select-subject { flex: none; font-family: var(--font-vault-mono, ui-monospace, monospace); font-size: 10px; font-weight: 700; color: var(--muted); }
 .model-group-select-check { flex: none; color: var(--accent); }
 
+/* Solid opaque frosted popover for ModelGroupSelect — eliminates underlying text bleed! */
 .model-group-select-menu {
   position: absolute;
-  z-index: 70;
+  z-index: 80;
   top: calc(100% + 6px);
   right: 0;
   left: 0;
-  max-height: min(320px, 52vh);
+  max-height: min(340px, 54vh);
   overflow-y: auto;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface);
-  padding: 4px;
-  box-shadow: 0 16px 36px rgba(0, 0, 0, .24);
+  border: 1px solid var(--u-border-strong, var(--border-strong));
+  border-radius: 16px;
+  background: var(--u-popover, var(--bg-elev));
+  padding: 6px;
+  box-shadow: var(--u-popover-shadow, 0 28px 70px rgba(0, 0, 0, 0.85));
+}
+.model-group-select-level {
+  background: var(--u-popover, var(--bg-elev));
 }
 .model-group-select-menu > button { min-height: 48px; border: 0; border-radius: 6px; padding: 7px 8px; }
 .model-group-select-menu > button:hover,
@@ -1791,4 +1849,9 @@ html[data-theme-mode="dark"] .pg-date-input {
   .video-task-detail-section dl { grid-template-columns: 1fr; }
   .video-task-detail-section li { grid-template-columns: minmax(72px, auto) minmax(0, 1fr); }
   .video-task-detail-section li > button { grid-column: 2; justify-self: start; }
+}
+
+/* Hide floating upload orb on checkout route so it never obscures payment CTAs */
+[data-site="user"][data-user-route="checkout"] .media-upload-tray {
+  display: none !important;
 }

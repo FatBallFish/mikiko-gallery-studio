@@ -196,6 +196,72 @@ func (s *Service) ResolveDefaultModel(ctx context.Context) (domaintextmodel.Acco
 	return selection.Account, selection.Model, apiKey, nil
 }
 
+func (s *Service) tryResolveSpecificModel(ctx context.Context, modelID int64) (domaintextmodel.AccountRecord, domaintextmodel.Model, string, bool) {
+	if s == nil || modelID <= 0 {
+		return domaintextmodel.AccountRecord{}, domaintextmodel.Model{}, "", false
+	}
+	model, err := s.store.GetModel(ctx, modelID)
+	if err != nil || !model.Enabled {
+		return domaintextmodel.AccountRecord{}, domaintextmodel.Model{}, "", false
+	}
+	account, err := s.store.GetAccount(ctx, model.AccountID)
+	if err != nil || !account.Enabled {
+		return domaintextmodel.AccountRecord{}, domaintextmodel.Model{}, "", false
+	}
+	apiKey, err := s.decryptAPIKey(account)
+	if err != nil || strings.TrimSpace(apiKey) == "" {
+		return domaintextmodel.AccountRecord{}, domaintextmodel.Model{}, "", false
+	}
+	return account, model, apiKey, true
+}
+
+func (s *Service) ResolveModelForExecution(ctx context.Context, primaryModelID, fallbackModelID int64) (domaintextmodel.AccountRecord, domaintextmodel.Model, string, error) {
+	if acc, mod, key, ok := s.tryResolveSpecificModel(ctx, primaryModelID); ok {
+		return acc, mod, key, nil
+	}
+	if acc, mod, key, ok := s.tryResolveSpecificModel(ctx, fallbackModelID); ok {
+		return acc, mod, key, nil
+	}
+	return s.ResolveDefaultModel(ctx)
+}
+
+func (s *Service) ExecutePrompt(
+	ctx context.Context,
+	primaryModelID int64,
+	fallbackModelID int64,
+	req textprovider.OptimizeRequest,
+) (textprovider.OptimizeResponse, domaintextmodel.Model, error) {
+	if s == nil {
+		return textprovider.OptimizeResponse{}, domaintextmodel.Model{}, errs.New(503, errs.CodeUpstreamUnavailable, "text model service is unavailable")
+	}
+	account, model, apiKey, err := s.ResolveModelForExecution(ctx, primaryModelID, fallbackModelID)
+	if err != nil {
+		return textprovider.OptimizeResponse{}, domaintextmodel.Model{}, err
+	}
+	optimizer, err := s.factory(account, apiKey)
+	if err != nil {
+		return textprovider.OptimizeResponse{}, domaintextmodel.Model{}, errs.New(409, errs.CodeConflict, "text model connection configuration is invalid")
+	}
+	req.Model = model.ModelCode
+	resp, err := optimizer.Optimize(ctx, req)
+	if err != nil {
+		// If primary model failed at runtime and an explicit fallback differs, attempt fallback once.
+		if primaryModelID > 0 && primaryModelID != fallbackModelID {
+			if fbAcc, fbMod, fbKey, ok := s.tryResolveSpecificModel(ctx, fallbackModelID); ok && fbMod.ID != model.ID {
+				if fbOpt, fbFactoryErr := s.factory(fbAcc, fbKey); fbFactoryErr == nil {
+					fbReq := req
+					fbReq.Model = fbMod.ModelCode
+					if fbResp, fbErr := fbOpt.Optimize(ctx, fbReq); fbErr == nil {
+						return fbResp, fbMod, nil
+					}
+				}
+			}
+		}
+		return textprovider.OptimizeResponse{}, model, err
+	}
+	return resp, model, nil
+}
+
 func (s *Service) TestModelConnection(ctx context.Context, modelID int64) (ConnectionTestResult, error) {
 	model, err := s.store.GetModel(ctx, modelID)
 	if err != nil {

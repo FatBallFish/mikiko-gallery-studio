@@ -17,6 +17,7 @@ export function normalizeCanvasDocument(value: unknown): CanvasDocument {
     },
     nodes: Array.isArray(document.nodes) ? document.nodes : [],
     edges: Array.isArray(document.edges) ? document.edges : [],
+    groups: Array.isArray(document.groups) ? document.groups : [],
   } as CanvasDocument
 }
 

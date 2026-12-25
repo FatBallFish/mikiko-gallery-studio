@@ -1,12 +1,14 @@
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react'
 import type { AdminMetric, RouteModel, UserGroup, UserGroupWriteRequest } from '../../../shared/api-types'
 import { adminApi } from '../../../shared/admin-api'
-import { ActionMenu, Badge, Drawer, EmptyBlock, ErrorBlock, Field, InlineFeedback, LoadingBlock, MetricStrip, Modal, PageHeader, RefreshIconButton } from '../components'
+import { ActionMenu, Badge, Button, Drawer, EmptyBlock, ErrorBlock, Field, InlineFeedback, LoadingBlock, MetricStrip, Modal, PageHeader, RefreshIconButton } from '../components'
 import type { ColumnDef } from '../ui/dataTable'
 import { DataTable, FilterToolbar, ListPage } from '../ui/dataTable'
+import { AdminNumberInput, AdminSearchInput, AdminSelect, AdminSwitch } from '../ui/adminPrimitives'
 import { XIcon } from '../ui/listIcons'
 import { userGroupRows, userGroupStatusTone, userGroupSummary } from './userGroupRows'
 import { createLatestListRequestGuard } from './listRefresh'
+import { useBootstrapped } from '../ui/reactbits'
 import './list-redesign.css'
 
 type GroupAction = { row?: UserGroup; draft: UserGroupWriteRequest }
@@ -117,8 +119,9 @@ export function UserGroupsPage({ onFeedback }: { onFeedback: (title: string, det
     }
   }
 
-  if (loading && !groups.length) return <LoadingBlock label="载入分组列表" />
-  if (error && !groups.length) return <ErrorBlock message={error} onRetry={load} />
+  const bootstrapped = useBootstrapped(loading)
+  if (!bootstrapped && loading) return <LoadingBlock label="载入分组列表" />
+  if (error && !bootstrapped && !groups.length) return <ErrorBlock message={error} onRetry={load} />
 
   return (
     <section className="a-page-stack">
@@ -126,30 +129,44 @@ export function UserGroupsPage({ onFeedback }: { onFeedback: (title: string, det
         eyebrow="User Groups"
         title="用户分组"
         description="分组决定路由可见性与计费倍率。成员与可见路由直接展示，编辑在右侧抽屉完成。"
-        primaryAction={<button className="a-btn a-btn--sm a-btn--primary" type="button" onClick={() => openAction({ draft: blankGroupDraft(groups.length + 1) })}>添加用户分组</button>}
+        primaryAction={<Button variant="primary" size="sm" onClick={() => openAction({ draft: blankGroupDraft(groups.length + 1) })}>添加用户分组</Button>}
         secondaryActions={<RefreshIconButton label="刷新用户分组" refreshing={loading} onClick={() => void load()} />}
       />
       {error ? <InlineFeedback tone="danger" message={`用户分组刷新失败：${error}`} /> : null}
-      {loading && groups.length ? <InlineFeedback tone="neutral" message="正在刷新分组列表，当前数据会保留到新结果返回。" /> : null}
       {mutationError && !action && !deleteTarget ? <InlineFeedback tone="danger" message={mutationError} /> : null}
       <MetricStrip metrics={metrics} />
       <ListPage
-        resultSummary={<><h2>分组列表</h2><p>分组代码创建后不可修改；可见路由在路由模型中维护。</p></>}
-        actions={<span className="a-hint">共 {groups.length} 个分组</span>}
         filters={(
           <form onSubmit={(event) => event.preventDefault()}>
             <FilterToolbar
               fields={[
-                { key: 'query', label: '搜索分组', primary: true, minWidth: '220px', maxWidth: '420px', control: <input className="a-input" value={filters.query} onChange={(event) => setFilters({ ...filters, query: event.target.value })} placeholder="分组代码或名称" /> },
-                { key: 'status', label: '状态', primary: true, control: <select className="a-select" value={filters.status} onChange={(event) => setFilters({ ...filters, status: event.target.value })}><option value="">全部状态</option><option value="enabled">启用</option><option value="disabled">停用</option></select> },
+                { key: 'query', label: '搜索分组', primary: true, minWidth: '240px', maxWidth: '420px', control: <AdminSearchInput value={filters.query} onValueChange={(query) => setFilters({ ...filters, query })} placeholder="输入分组代码、名称或描述..." /> },
+                {
+                  key: 'status',
+                  label: '状态',
+                  primary: true,
+                  control: (
+                    <AdminSelect
+                      ariaLabel="用户分组状态"
+                      value={filters.status}
+                      options={[
+                        { value: '', label: '全部状态' },
+                        { value: 'enabled', label: '启用' },
+                        { value: 'disabled', label: '停用' },
+                      ]}
+                      onValueChange={(status) => setFilters({ ...filters, status })}
+                    />
+                  ),
+                },
               ]}
-              actions={<button className="a-btn a-btn--sm a-btn--quiet" type="button" onClick={() => setFilters(initialFilters)}><XIcon className="size-4" /><span>清空</span></button>}
+              actions={<Button variant="ghost" size="sm" onClick={() => setFilters(initialFilters)}><XIcon className="size-4" /><span>清空</span></Button>}
               resultSummary={`共 ${groups.length} 个分组 · 当前显示 ${visibleGroups.length} 个`}
             />
           </form>
         )}
       >
         <DataTable
+          refreshing={loading && groups.length > 0}
           columns={groupColumns(routes, routesLoaded, openAction, (group) => setDeleteTarget(group))}
           rows={visibleGroups}
           rowKey={(group) => String(group.id ?? group.code)}
@@ -214,8 +231,8 @@ function GroupForm({ action, routes, routesLoaded, onChange }: { action: GroupAc
       <section className="a-form__section">
         <div className="a-form__head"><h3><span className="a-form__num">2</span>计费与排序</h3></div>
         <div className="lr-form-pair">
-          <Field label="计费倍率" hint={`按基础价格 × ${action.draft.multiplier || '1'} 计费。`}><input className="a-input" value={action.draft.multiplier} inputMode="decimal" onChange={(event) => onChange({ ...action, draft: { ...action.draft, multiplier: event.target.value } })} /></Field>
-          <Field label="排序值" hint="数值越小越靠前。"><input className="a-input" type="number" value={action.draft.sort_order ?? 0} onChange={(event) => onChange({ ...action, draft: { ...action.draft, sort_order: Number(event.target.value) } })} /></Field>
+          <Field label="计费倍率" hint={`按基础价格 × ${action.draft.multiplier || '1'} 计费。`}><AdminNumberInput mode="decimal" suffix="x" value={action.draft.multiplier} onValueChange={(multiplier) => onChange({ ...action, draft: { ...action.draft, multiplier } })} /></Field>
+          <Field label="排序值" hint="数值越小越靠前。"><AdminNumberInput mode="integer" value={action.draft.sort_order ?? 0} onValueChange={(val) => onChange({ ...action, draft: { ...action.draft, sort_order: Number(val || 0) } })} /></Field>
         </div>
       </section>
       <section className="a-form__section">
@@ -226,11 +243,13 @@ function GroupForm({ action, routes, routesLoaded, onChange }: { action: GroupAc
         {visibleRoutes.length ? (
           <div className="lr-stack--sm">
             {visibleRoutes.map((route) => (
-              <label key={String(route.id)} className="a-switch">
-                <input type="checkbox" checked readOnly disabled />
-                <span className="a-switch__track" />
-                <span>{route.name} · <code className="a-mono">{route.code}</code></span>
-              </label>
+              <AdminSwitch
+                key={String(route.id)}
+                checked
+                disabled
+                onCheckedChange={() => undefined}
+                label={<span>{route.name} · <code className="a-mono">{route.code}</code></span>}
+              />
             ))}
           </div>
         ) : null}
@@ -238,16 +257,16 @@ function GroupForm({ action, routes, routesLoaded, onChange }: { action: GroupAc
       </section>
       <section className="a-form__section">
         <div className="a-form__head"><h3><span className="a-form__num">4</span>状态</h3></div>
-        <label className="a-switch">
-          <input type="checkbox" checked={action.draft.status !== 'disabled'} onChange={(event) => onChange({ ...action, draft: { ...action.draft, status: event.target.checked ? 'enabled' : 'disabled' } })} />
-          <span className="a-switch__track" />
-          <span>启用该分组</span>
-        </label>
-        <label className="a-switch">
-          <input type="checkbox" checked={Boolean(action.draft.is_default)} onChange={(event) => onChange({ ...action, draft: { ...action.draft, is_default: event.target.checked } })} />
-          <span className="a-switch__track" />
-          <span>设为默认分组（新用户自动加入）</span>
-        </label>
+        <AdminSwitch
+          checked={action.draft.status !== 'disabled'}
+          onCheckedChange={(checked) => onChange({ ...action, draft: { ...action.draft, status: checked ? 'enabled' : 'disabled' } })}
+          label="启用该分组"
+        />
+        <AdminSwitch
+          checked={Boolean(action.draft.is_default)}
+          onCheckedChange={(checked) => onChange({ ...action, draft: { ...action.draft, is_default: checked } })}
+          label="设为默认分组（新用户自动加入）"
+        />
       </section>
       <div className="a-banner a-banner--info"><span>i</span><div><strong style={{ fontSize: 13 }}>停用分组不会删除用户</strong><div className="a-hint">成员会保留，但在可见范围调整前无法使用该分组的模型。</div></div></div>
     </form>

@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import * as DialogPrimitive from '@radix-ui/react-dialog'
+import { motion } from 'motion/react'
 import { useToastLifetime } from './ui/useToastLifetime'
 import { createPortal } from 'react-dom'
 import { RefreshCw, CircleCheck, TriangleAlert, CircleX, Info } from 'lucide-react'
@@ -10,6 +12,8 @@ import { filterAdminNavGroups } from './types'
 import type { AdminRouteId, ProtectedAdminRouteId, ToastMessage, ToastTone } from './types'
 import { adminButton, adminFeedback, adminMetric, adminPill, adminShell, adminState, adminType } from './ui/classes'
 import { useAdminLayerMotion } from './ui/adminMotion'
+import { AdminCheckboxChip, AdminInfoPopover, upgradeNativeSelectElement } from './ui/adminPrimitives'
+import { AdminAnimatedValue, AdminBlurHeading, AdminSpotlightCard, AdminStarPill, type SpotlightTone } from './ui/reactbits'
 import {
   AccessAccountsIcon,
   AlertIcon,
@@ -317,7 +321,11 @@ export function AdminLayout({
             <span className="a-cell-entity__avatar">{session.admin_name.slice(0, 1).toUpperCase()}</span>
             <div className="a-side__identity-copy">
               <strong>{session.admin_name}</strong>
-              <span>{session.email || '未绑定邮箱'}</span>
+              {session.email && session.email.trim().toLowerCase() !== session.admin_name.trim().toLowerCase() ? (
+                <span>{session.email}</span>
+              ) : !session.email ? (
+                <span>未绑定邮箱</span>
+              ) : null}
               <span className="a-side__role">{session.role === 'super_admin' ? 'super_admin' : 'operator'}</span>
             </div>
           </div>
@@ -495,10 +503,12 @@ export function PageHeader({
   )
 
   return (
-    <header className="a-page-head">
+    <header className="a-page-head rb-page-head">
       <div className="a-page-head__copy">
-        <span className="a-kicker">{eyebrow ?? 'Mikiko Ops'}</span>
-        <h1>{title}</h1>
+        <span className="a-kicker">
+          <AdminStarPill>{eyebrow ?? 'Mikiko Ops'}</AdminStarPill>
+        </span>
+        <AdminBlurHeading title={title} />
         {resolvedDescription ? <p>{resolvedDescription}</p> : null}
         {meta ? <div>{meta}</div> : null}
       </div>
@@ -541,6 +551,7 @@ export function AdminTabs<T extends string>({
 }) {
   const vertical = orientation === 'vertical'
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([])
+  const tabGroupId = useId()
 
   const moveFocus = (currentIndex: number, key: string) => {
     const enabledIndexes = items.flatMap((item, index) => item.disabled ? [] : [index])
@@ -582,7 +593,14 @@ export function AdminTabs<T extends string>({
               if (moveFocus(index, event.key)) event.preventDefault()
             }}
           >
-            <span>{item.label}</span>
+            {!vertical && active ? (
+              <motion.span
+                layoutId={`admin-tab-pill-${tabGroupId}`}
+                className="rb-tab-pill"
+                transition={{ type: 'spring', stiffness: 440, damping: 34 }}
+              />
+            ) : null}
+            <span className="rb-tab-label">{item.label}</span>
             {item.badge ? <span className="a-tab__count">{item.badge}</span> : null}
             {vertical && item.description ? <span className="a-hint">{item.description}</span> : null}
           </button>
@@ -621,42 +639,51 @@ export function ListFilterBar({
     onAdvancedOpenChange?.(next)
   }
 
+  const renderFilterItem = (field: FilterField) => {
+    const upgraded = upgradeNativeSelectElement(field.control, { ariaLabel: field.label })
+    if (upgraded.isSelect) {
+      return (
+        <div key={field.key} className="a-field">
+          {field.label ? <span>{field.label}</span> : null}
+          {upgraded.control}
+        </div>
+      )
+    }
+    return (
+      <label key={field.key} className="a-field">
+        {field.label ? <span>{field.label}</span> : null}
+        {field.control}
+      </label>
+    )
+  }
+
   return (
-    <section className={cn('a-filters', open && 'is-expanded')}>
-      <div className="a-filters__row">
-        {primaryFields.map((field) => (
-          <label key={field.key} className="a-field">
-            {field.label ? <span>{field.label}</span> : null}
-            {field.control}
-          </label>
-        ))}
+    <section className={cn('a-filters rb-command-bar', open && 'is-expanded')}>
+      <div className="rb-command-bar__main">
+        <div className="a-filters__row rb-command-bar__fields">
+          {primaryFields.map(renderFilterItem)}
+        </div>
+        {(advancedFields.length || actions) ? (
+          <div className="a-filters__actions rb-command-bar__actions">
+            {advancedFields.length ? (
+              <button
+                type="button"
+                className={cn('a-btn a-btn--sm a-btn--quiet rb-more-filter-btn', open && 'is-active')}
+                aria-expanded={open}
+                onClick={() => setOpen(!open)}
+              >
+                {open ? '收起筛选' : `高级筛选 (${advancedFields.length})`}
+              </button>
+            ) : null}
+            {actions}
+          </div>
+        ) : null}
       </div>
-      {advancedFields.length ? (
-        <div className="a-filters__row a-filters__more">
-          {advancedFields.map((field) => (
-            <label key={field.key} className="a-field">
-              {field.label ? <span>{field.label}</span> : null}
-              {field.control}
-            </label>
-          ))}
+      {advancedFields.length && open ? (
+        <div className="a-filters__row a-filters__more rb-command-bar__drawer">
+          {advancedFields.map(renderFilterItem)}
         </div>
       ) : null}
-      <div className="a-filters__foot">
-        <span className="a-filters__result">{primaryFields.length + advancedFields.length} 个筛选条件</span>
-        <div className="a-filters__actions">
-          {advancedFields.length ? (
-            <button
-              type="button"
-              className="a-btn a-btn--sm a-btn--quiet"
-              aria-expanded={open}
-              onClick={() => setOpen(!open)}
-            >
-              {open ? '收起筛选' : `更多筛选 ${advancedFields.length}`}
-            </button>
-          ) : null}
-          {actions}
-        </div>
-      </div>
     </section>
   )
 }
@@ -833,7 +860,7 @@ export function TooltipIconButton({
         <span
           id={tooltipID}
           className={cn(
-            'pointer-events-none fixed z-[200] max-w-[260px] -translate-x-1/2 rounded-md border border-[var(--border)] bg-[var(--fg)] px-2.5 py-1.5 text-center text-xs font-medium text-[var(--surface-solid)] shadow-[var(--pg-shadow-sm)]',
+            'a-radix-popover pointer-events-none fixed z-[260] max-w-[260px] -translate-x-1/2 rounded-lg border border-slate-700/80 bg-[#0f172a] px-2.5 py-1.5 text-center text-xs font-medium text-[#f8fafc] shadow-lg',
             position.placement === 'top' && '-translate-y-full',
           )}
           role="tooltip"
@@ -865,21 +892,32 @@ export function SegmentedControl<T extends string>({
   options: Array<{ value: T; label: string; disabled?: boolean }>
   onChange: (value: T) => void
 }) {
+  const segId = useId()
   return (
     <div role="tablist" className="a-seg">
-      {options.map((option) => (
-        <button
-          key={option.value}
-          type="button"
-          role="tab"
-          aria-selected={value === option.value}
-          disabled={option.disabled}
-          className={cn('a-seg__item', value === option.value && 'is-active')}
-          onClick={() => onChange(option.value)}
-        >
-          {option.label}
-        </button>
-      ))}
+      {options.map((option) => {
+        const active = value === option.value
+        return (
+          <button
+            key={option.value}
+            type="button"
+            role="tab"
+            aria-selected={active}
+            disabled={option.disabled}
+            className={cn('a-seg__item', active && 'is-active')}
+            onClick={() => onChange(option.value)}
+          >
+            {active ? (
+              <motion.span
+                layoutId={`admin-seg-pill-${segId}`}
+                className="rb-seg-pill"
+                transition={{ type: 'spring', stiffness: 460, damping: 34 }}
+              />
+            ) : null}
+            <span className="rb-tab-label">{option.label}</span>
+          </button>
+        )
+      })}
     </div>
   )
 }
@@ -998,7 +1036,7 @@ export function ActionMenu({ actions }: { actions: ActionMenuItem[] }) {
       {open ? createPortal(
         <span
           ref={menuRef}
-          className="fixed z-[120] grid min-w-36 rounded-lg border border-[var(--border)] bg-[var(--surface-solid)] p-1 shadow-[var(--pg-shadow-sm)]"
+          className="a-radix-popover fixed z-[245] grid min-w-36 rounded-lg border border-[var(--border)] bg-[var(--surface-solid)] p-1 shadow-[var(--pg-shadow-sm)]"
           data-theme={theme}
           role="menu"
           style={menuStyle ?? undefined}
@@ -1086,7 +1124,7 @@ export function GroupOptionGrid({
   if (!groups.length) return <div className={cn(checkGridClass, checkGridEmptyClass)}><span>{emptyText}</span></div>
 
   return (
-    <div className={checkGridClass}>
+    <div className="flex max-h-[220px] flex-wrap gap-2 overflow-auto rounded-lg border border-[var(--border)] bg-[var(--surface-solid)] p-2.5">
       {groups.map((group) => {
         const id = String(group.id ?? group.code)
         const checked = selected.includes(id) || selected.includes(group.code)
@@ -1097,11 +1135,13 @@ export function GroupOptionGrid({
         )
 
         return (
-          <label key={id} className={checkOptionClass}>
-            <input type="checkbox" checked={checked} onChange={(event) => onChange(nextSelected(event.target.checked))} />
-            <span className={checkOptionNameClass}>{group.name}</span>
-            <em className={checkOptionMetaClass}>{group.multiplier}x</em>
-          </label>
+          <AdminCheckboxChip
+            key={id}
+            checked={checked}
+            label={group.name}
+            meta={`${group.multiplier}x`}
+            onCheckedChange={(next) => onChange(nextSelected(next))}
+          />
         )
       })}
     </div>
@@ -1121,26 +1161,57 @@ export function Modal({
   footer: React.ReactNode
   onClose: () => void
 }) {
-  const dialogRef = useRef<HTMLElement | null>(null)
   const layerRef = useRef<HTMLDivElement | null>(null)
-  useDialogFocus(onClose, dialogRef)
   useAdminLayerMotion(layerRef)
+  void useDialogFocus
 
   return (
-    <div ref={layerRef} className="a-layer" role="presentation" onMouseDown={onClose}>
-      <div className="a-scrim is-open" aria-hidden="true" />
-      <section ref={dialogRef} tabIndex={-1} data-admin-motion-panel className="a-modal is-open" role="dialog" aria-modal="true" aria-label={title} onMouseDown={(event) => event.stopPropagation()}>
-        <header className="a-modal__head">
-          <div>
-            <h2>{title}</h2>
-            {detail ? <p className="a-hint">{detail}</p> : null}
-          </div>
-          <button type="button" className="a-btn a-btn--sm a-btn--quiet" onClick={onClose}>关闭</button>
-        </header>
-        <div>{children}</div>
-        <footer className="a-modal__foot">{footer}</footer>
-      </section>
-    </div>
+    <DialogPrimitive.Root
+      open
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) onClose()
+      }}
+    >
+      <DialogPrimitive.Portal>
+        <div ref={layerRef} className="a-layer">
+          <DialogPrimitive.Overlay className="a-scrim is-open" />
+          <DialogPrimitive.Content
+            asChild
+            aria-describedby={detail ? undefined : undefined}
+            onInteractOutside={(event) => {
+              const target = event.target as HTMLElement | null
+              if (target?.closest('.a-toast-stack') || target?.closest('[role="menu"]')) {
+                event.preventDefault()
+              }
+            }}
+          >
+            <section
+              data-admin-motion-panel
+              className="a-modal is-open"
+              aria-label={title}
+            >
+              <header className="a-modal__head">
+                <div>
+                  <DialogPrimitive.Title asChild>
+                    <h2>{title}</h2>
+                  </DialogPrimitive.Title>
+                  {detail ? (
+                    <DialogPrimitive.Description asChild>
+                      <p className="a-hint">{detail}</p>
+                    </DialogPrimitive.Description>
+                  ) : null}
+                </div>
+                <DialogPrimitive.Close asChild>
+                  <button type="button" className="a-btn a-btn--sm a-btn--quiet">关闭</button>
+                </DialogPrimitive.Close>
+              </header>
+              <div>{children}</div>
+              <footer className="a-modal__foot">{footer}</footer>
+            </section>
+          </DialogPrimitive.Content>
+        </div>
+      </DialogPrimitive.Portal>
+    </DialogPrimitive.Root>
   )
 }
 
@@ -1163,36 +1234,61 @@ export function Drawer({
   stacked?: boolean
   headerAside?: React.ReactNode
 }) {
-  const dialogRef = useRef<HTMLElement | null>(null)
   const layerRef = useRef<HTMLDivElement | null>(null)
-  useDialogFocus(onClose, dialogRef)
   useAdminLayerMotion(layerRef)
 
   return (
-    <div ref={layerRef} className={cn('a-layer', stacked && 'a-layer--stacked')} role="presentation" onMouseDown={onClose}>
-      {stacked ? null : <div className="a-scrim is-open" aria-hidden="true" />}
-      <aside
-        ref={dialogRef}
-        tabIndex={-1}
-        data-admin-motion-panel
-        className={cn('a-drawer is-open', wide && 'a-drawer--wide', stacked && 'is-stacked')}
-        role="dialog"
-        aria-modal="true"
-        aria-label={title}
-        onMouseDown={(event) => event.stopPropagation()}
-      >
-        <header className="a-drawer__head">
-          <div>
-            <h2>{title}</h2>
-            {description ? <p>{description}</p> : null}
-          </div>
-          {headerAside ? <div className="a-drawer__spacer">{headerAside}</div> : <div className="a-drawer__spacer" />}
-          <button type="button" className="a-icon-btn" aria-label="关闭" onClick={onClose}><XIcon /></button>
-        </header>
-        <section className="a-drawer__body">{children}</section>
-        {footer ? <footer className="a-drawer__foot">{footer}</footer> : null}
-      </aside>
-    </div>
+    <DialogPrimitive.Root
+      open
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) onClose()
+      }}
+    >
+      <DialogPrimitive.Portal>
+        <div ref={layerRef} className={cn('a-layer', stacked && 'a-layer--stacked')}>
+          {stacked ? (
+            <DialogPrimitive.Overlay className="a-scrim a-scrim--stacked is-open" />
+          ) : (
+            <DialogPrimitive.Overlay className="a-scrim is-open" />
+          )}
+          <DialogPrimitive.Content
+            asChild
+            aria-describedby={description ? undefined : undefined}
+            onInteractOutside={(event) => {
+              const target = event.target as HTMLElement | null
+              if (target?.closest('.a-toast-stack') || target?.closest('[role="menu"]')) {
+                event.preventDefault()
+              }
+            }}
+          >
+            <aside
+              data-admin-motion-panel
+              className={cn('a-drawer is-open', wide && 'a-drawer--wide', stacked && 'is-stacked')}
+              aria-label={title}
+            >
+              <header className="a-drawer__head">
+                <div>
+                  <DialogPrimitive.Title asChild>
+                    <h2>{title}</h2>
+                  </DialogPrimitive.Title>
+                  {description ? (
+                    <DialogPrimitive.Description asChild>
+                      <p>{description}</p>
+                    </DialogPrimitive.Description>
+                  ) : null}
+                </div>
+                {headerAside ? <div className="a-drawer__spacer">{headerAside}</div> : <div className="a-drawer__spacer" />}
+                <DialogPrimitive.Close asChild>
+                  <button type="button" className="a-icon-btn" aria-label="关闭"><XIcon /></button>
+                </DialogPrimitive.Close>
+              </header>
+              <section className="a-drawer__body">{children}</section>
+              {footer ? <footer className="a-drawer__foot">{footer}</footer> : null}
+            </aside>
+          </DialogPrimitive.Content>
+        </div>
+      </DialogPrimitive.Portal>
+    </DialogPrimitive.Root>
   )
 }
 
@@ -1213,6 +1309,7 @@ function routeIcon(route: ProtectedAdminRouteId) {
     'access-accounts': <AccessAccountsIcon className={navIconClass} />,
     pricing: <PricingIcon className={navIconClass} />,
     'video-tasks': <CallRecordsIcon className={navIconClass} />,
+    'director-presets': <ReviewIcon className={navIconClass} />,
     'media-policy': <SystemSettingsIcon className={navIconClass} />,
     audit: <AuditIcon className={navIconClass} />,
     'system-users': <SystemUsersIcon className={navIconClass} />,
@@ -1222,69 +1319,41 @@ function routeIcon(route: ProtectedAdminRouteId) {
 }
 
 export function Field({ label, children, error, hint }: { label: string; children: React.ReactNode; error?: string | null; hint?: string }) {
+  const id = useId()
+  const upgraded = upgradeNativeSelectElement(children, {
+    id,
+    ariaLabel: label,
+    ariaInvalid: Boolean(error),
+  })
+  const controlId = React.isValidElement<{ id?: string }>(children) && children.props.id ? children.props.id : id
+  const styledControl = upgraded.isSelect
+    ? upgraded.control
+    : React.isValidElement<{ id?: string; className?: string }>(children) && typeof children.type === 'string'
+      ? children.type === 'input'
+        ? React.cloneElement(children, { id: controlId, className: cn('a-input', children.props.className) })
+        : children.type === 'textarea'
+          ? React.cloneElement(children, { id: controlId, className: cn('a-textarea', children.props.className) })
+          : children
+      : children
+  const isDirectFormInput = upgraded.isSelect || (React.isValidElement(children) && typeof children.type === 'string' && ['input', 'textarea', 'select'].includes(children.type))
   return (
-    <label className="a-field">
-      <span>
-        <span>{label}</span>
+    <div className="a-field">
+      <span className="a-label">
+        {isDirectFormInput ? (
+          <label htmlFor={controlId} className="cursor-pointer text-[12.5px] font-semibold text-[var(--a-ink-2)]">{label}</label>
+        ) : (
+          <span className="text-[12.5px] font-semibold text-[var(--a-ink-2)]">{label}</span>
+        )}
         {hint ? <FieldHint text={hint} /> : null}
       </span>
-      {children}
+      {styledControl}
       {error ? <em className="a-field__error">{error}</em> : null}
-    </label>
+    </div>
   )
 }
 
-function FieldHint({ text }: { text: string }) {
-  const anchorRef = useRef<HTMLSpanElement | null>(null)
-  const [open, setOpen] = useState(false)
-  const [position, setPosition] = useState<{ left: number; top: number; placement: 'top' | 'bottom' }>({ left: 0, top: 0, placement: 'top' })
-
-  useEffect(() => {
-    if (!open) return
-    const update = () => {
-      const rect = anchorRef.current?.getBoundingClientRect()
-      if (!rect) return
-      const placement = rect.top < 72 ? 'bottom' : 'top'
-      const maxWidth = 260
-      const halfWidth = maxWidth / 2
-      setPosition({
-        left: Math.min(window.innerWidth - halfWidth - 12, Math.max(halfWidth + 12, rect.left + rect.width / 2)),
-        top: placement === 'bottom' ? rect.bottom + 8 : rect.top - 8,
-        placement,
-      })
-    }
-    update()
-    window.addEventListener('resize', update)
-    window.addEventListener('scroll', update, true)
-    return () => {
-      window.removeEventListener('resize', update)
-      window.removeEventListener('scroll', update, true)
-    }
-  }, [open])
-
-  return (
-    <>
-      <span
-        ref={anchorRef}
-        className="grid size-[18px] shrink-0 place-items-center rounded-full border border-[var(--line)] text-[11px] text-[var(--blue)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--blue)]"
-        tabIndex={0}
-        aria-label={text}
-        onMouseEnter={() => setOpen(true)}
-        onMouseLeave={() => setOpen(false)}
-        onFocus={() => setOpen(true)}
-        onBlur={() => setOpen(false)}
-      >
-        i
-      </span>
-      {open ? createPortal(
-        <span className={cn(
-          'pointer-events-none fixed z-[200] max-w-[260px] -translate-x-1/2 rounded-lg border border-[var(--line)] bg-[var(--text)] px-3 py-2 text-xs font-medium normal-case tracking-normal text-white shadow-[var(--pg-shadow-lg)]',
-          position.placement === 'top' && '-translate-y-full',
-        )} role="tooltip" data-placement={position.placement} style={{ left: position.left, top: position.top }}>{text}</span>,
-        document.body,
-      ) : null}
-    </>
-  )
+export function FieldHint({ text }: { text: string }) {
+  return <AdminInfoPopover text={text} />
 }
 
 export function ConfirmDrawer({
@@ -1328,14 +1397,30 @@ export function ConfirmDrawer({
 
 export function MetricStrip({ metrics }: { metrics: AdminMetric[] }) {
   return (
-    <section className="a-metrics" aria-label="关键运营指标">
-      {metrics.map((metric) => (
-        <div key={metric.label} className={cn('a-metric', metricToneClass[metric.tone])}>
-          <div className="a-metric__label"><span>{metric.label}</span></div>
-          <div className="a-metric__value">{metric.value}</div>
-          <div className="a-metric__foot">{metric.trend}</div>
-        </div>
-      ))}
+    <section className="a-metrics rb-metrics-bento" aria-label="关键运营指标">
+      {metrics.map((metric) => {
+        const tone = (metric.tone as SpotlightTone | undefined) ?? 'neutral'
+        return (
+          <AdminSpotlightCard
+            key={metric.label}
+            tone={tone}
+            className={cn('a-metric rb-metric-card', metricToneClass[metric.tone])}
+          >
+            <div className="a-metric__label">
+              <span>{metric.label}</span>
+              <i className={cn('rb-metric-orb', `rb-metric-orb--${tone}`)} aria-hidden="true" />
+            </div>
+            <div className="a-metric__value">
+              <AdminAnimatedValue value={metric.value} />
+            </div>
+            {metric.trend ? (
+              <div className="a-metric__foot">
+                <span className="rb-metric-trend">{metric.trend}</span>
+              </div>
+            ) : null}
+          </AdminSpotlightCard>
+        )
+      })}
     </section>
   )
 }

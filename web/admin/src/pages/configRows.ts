@@ -6,12 +6,13 @@ export type ConfigFieldMeta = { label: string; hint: string; type?: ConfigFieldT
 export type ConfigTabMeta = { label: string; detail: string }
 
 export const generalConfigCategories = ['site', 'features', 'public_gallery'] as const
+export const pointConversionConfigKeys = ['cny_per_point', 'usd_to_cny'] as const
 export const forbiddenGeneralConfigCategories = ['auth_security', 'generation_limits', 'moderation', 'payments'] as const
 
 const tabMeta: Record<string, ConfigTabMeta> = {
   auth_security: { label: '认证安全', detail: '登录令牌、刷新 Cookie 和会话安全相关配置。' },
   generation_limits: { label: '生成限制', detail: '控制提示词、参考图和上游单次请求容量的安全上限。' },
-  billing_pricing: { label: '积分计费', detail: '积分汇率、任务倍率、自动质量和参考图附加费用。' },
+  billing_pricing: { label: '积分与汇率换算', detail: '全局积分兑人民币汇率与美元兑人民币基准汇率，供充值结算与路由模型成本换算统一只读引用。' },
   openai_compat: { label: '兼容接口', detail: 'OpenAI 兼容模型名到平台模型分组的映射。' },
   public_gallery: { label: '公开内容', detail: '图片公开申请、广场展示和内容可见性开关。' },
   moderation: { label: '内容审核', detail: '审核供应商和审核开关配置。' },
@@ -26,7 +27,8 @@ const itemMeta: Record<string, ConfigFieldMeta> = {
   reference_image_max_mb: { label: '参考图大小上限 MB', hint: '单张参考图允许上传的最大体积。', type: 'number' },
   reference_image_max_count: { label: '参考图数量上限', hint: '图生图或参考图生成时允许携带的参考图数量。', type: 'number' },
   prompt_max_chars: { label: '提示词字数上限', hint: '用户主提示词允许输入的最大字符数。', type: 'number' },
-  cny_per_point: { label: '人民币积分汇率', hint: '每积分对应的人民币金额，用于成本和充值核算。', type: 'text' },
+  cny_per_point: { label: '人民币积分汇率（CNY / 积分）', hint: '每 1 积分对应的人民币金额（如 0.01 表示 100 积分 = 1 元人民币），用于充值折算与路由售价毛利核算。', type: 'text' },
+  usd_to_cny: { label: '美元兑人民币汇率（CNY / USD）', hint: '每 1 美元对应的人民币金额（默认 6.8，即 1 USD = 6.8 CNY），用于以美元计价的上游模型成本自动换算为人民币。', type: 'text' },
   auto_base_resolution_default_by_group: { label: '自动基础分辨率默认值', hint: '不同模型分组在 auto 基础分辨率下默认解析到的 1K/2K/4K 档位。', type: 'map' },
   task_multipliers: { label: '任务类型倍率', hint: '文生图、图生图、参考图等任务类型的计费倍率。', type: 'map' },
   reference_image_extra: { label: '参考图附加费用', hint: '第一张和后续参考图额外计费系数。', type: 'map' },
@@ -99,7 +101,8 @@ export function configValidateValue(key: string, value: ConfigValue | undefined)
   if (value === undefined || value === null || value === '') return '配置值不能为空'
   if ((key === 'max_image_count' || key === 'reference_image_max_count') && Number(value) > 8) return '数量超过当前安全上限 8，请降低数量或先扩容任务处理能力。'
   if (key.includes('ttl') && Number(value) < 300) return 'Token TTL 低于 300 秒会触发频繁刷新。'
-  if (key.includes('cny_per_point') && Number(value) <= 0) return '积分汇率必须大于 0。'
+  if (key.includes('cny_per_point') && (!Number.isFinite(Number(value)) || Number(value) <= 0)) return '积分汇率必须大于 0。'
+  if (key === 'usd_to_cny' && (!Number.isFinite(Number(value)) || Number(value) <= 0)) return '美元兑人民币汇率必须大于 0。'
   if (key.startsWith('custom_amount_') && key.endsWith('_cny') && Number(value) <= 0) return '金额必须大于 0。'
   if (key === 'signup_trial' && isRecord(value)) {
     if (Number(value.points) < 0) return '体验额度金额不能小于 0。'

@@ -38,10 +38,15 @@ func (s *VideoTaskStore) ClaimDue(ctx context.Context, req worker.ClaimRequest) 
 			return videoClaimResult{}, err
 		}
 		terminalStates := []string{string(domainvideo.ItemStateSucceeded), string(domainvideo.ItemStateFailed), string(domainvideo.ItemStateCancelled)}
-		entities, err := tx.VideoTaskItem.Query().Where(
+		nonQueuedExcluded := append([]string{string(domainvideo.ItemStateQueued)}, terminalStates...)
+		unleasedPredicate := videotaskitem.Or(videotaskitem.LeaseOwnerIsNil(), videotaskitem.LeaseExpiresAtIsNil(), videotaskitem.LeaseExpiresAtLTE(req.Now.UTC()))
+
+		// Pass 1: In-flight items (polling, canceling, artifact persistence) and terminal
+		// items needing settlement are never blocked by concurrency limits.
+		inFlightEntities, err := tx.VideoTaskItem.Query().Where(
 			videotaskitem.Or(
 				videotaskitem.And(
-					videotaskitem.StatusNotIn(terminalStates...),
+					videotaskitem.StatusNotIn(nonQueuedExcluded...),
 					videotaskitem.Or(videotaskitem.NextActionAtIsNil(), videotaskitem.NextActionAtLTE(req.Now.UTC())),
 				),
 				videotaskitem.And(
@@ -50,16 +55,90 @@ func (s *VideoTaskStore) ClaimDue(ctx context.Context, req worker.ClaimRequest) 
 					videotaskitem.HasTaskWith(videotask.SettlementStatusNEQ("finalized")),
 				),
 			),
-			videotaskitem.Or(videotaskitem.LeaseOwnerIsNil(), videotaskitem.LeaseExpiresAtIsNil(), videotaskitem.LeaseExpiresAtLTE(req.Now.UTC())),
+			unleasedPredicate,
 		).Order(repoent.Asc(videotaskitem.FieldNextActionAt), repoent.Asc(videotaskitem.FieldCreatedAt)).Limit(8).All(ctx)
 		if err != nil {
-			return videoClaimResult{}, fmt.Errorf("query due video item: %w", err)
+			return videoClaimResult{}, fmt.Errorf("query due in-flight video item: %w", err)
 		}
-		for _, entity := range entities {
+		for _, entity := range inFlightEntities {
 			expiresAt := req.Now.UTC().Add(req.LeaseTTL)
 			count, updateErr := tx.VideoTaskItem.Update().Where(
 				videotaskitem.IDEQ(entity.ID), videotaskitem.VersionEQ(entity.Version),
-				videotaskitem.Or(videotaskitem.LeaseOwnerIsNil(), videotaskitem.LeaseExpiresAtIsNil(), videotaskitem.LeaseExpiresAtLTE(req.Now.UTC())),
+				unleasedPredicate,
+			).SetLeaseOwner(strings.TrimSpace(req.Owner)).SetLeaseExpiresAt(expiresAt).Save(ctx)
+			if updateErr != nil {
+				return videoClaimResult{}, fmt.Errorf("claim in-flight video item: %w", updateErr)
+			}
+			if count != 1 {
+				continue
+			}
+			claimed, mapErr := loadVideoWorkItem(ctx, tx.Client(), entity.ID)
+			if mapErr != nil {
+				return videoClaimResult{}, mapErr
+			}
+			return videoClaimResult{item: claimed, claimed: true}, nil
+		}
+
+		// Pass 2: Claiming new queued items is gated by platform MaxActiveItems and
+		// per-model-account concurrency_limit so excess tasks wait cleanly in queue
+		// without burning upstream rate limits or generation timeouts.
+		activeInFlightStates := []string{
+			string(domainvideo.ItemStateSubmitting),
+			string(domainvideo.ItemStateReconciling),
+			string(domainvideo.ItemStateProviderQueued),
+			string(domainvideo.ItemStateProviderRunning),
+			string(domainvideo.ItemStateCancelRequested),
+			string(domainvideo.ItemStateArtifactPending),
+			string(domainvideo.ItemStateRecoveryRequired),
+		}
+		activeItems, err := tx.VideoTaskItem.Query().
+			Where(videotaskitem.StatusIn(activeInFlightStates...)).
+			WithTask().
+			All(ctx)
+		if err != nil {
+			return videoClaimResult{}, fmt.Errorf("query active video items: %w", err)
+		}
+		if req.MaxActiveItems > 0 && len(activeItems) >= req.MaxActiveItems {
+			return videoClaimResult{}, nil
+		}
+		activeByAccount := make(map[int64]int, len(activeItems))
+		for _, activeItem := range activeItems {
+			if activeItem.Edges.Task != nil {
+				if accID := int64Snapshot(activeItem.Edges.Task.RoutingSnapshot, "model_account_id"); accID > 0 {
+					activeByAccount[accID]++
+				}
+			}
+		}
+
+		queuedEntities, err := tx.VideoTaskItem.Query().Where(
+			videotaskitem.StatusEQ(string(domainvideo.ItemStateQueued)),
+			videotaskitem.Or(videotaskitem.NextActionAtIsNil(), videotaskitem.NextActionAtLTE(req.Now.UTC())),
+			unleasedPredicate,
+		).WithTask().Order(repoent.Asc(videotaskitem.FieldNextActionAt), repoent.Asc(videotaskitem.FieldCreatedAt)).Limit(16).All(ctx)
+		if err != nil {
+			return videoClaimResult{}, fmt.Errorf("query due queued video item: %w", err)
+		}
+		accountLimits := make(map[int64]int)
+		for _, entity := range queuedEntities {
+			if entity.Edges.Task != nil {
+				if accID := int64Snapshot(entity.Edges.Task.RoutingSnapshot, "model_account_id"); accID > 0 {
+					limit, loaded := accountLimits[accID]
+					if !loaded {
+						acc, accErr := tx.ModelAccount.Query().Where(modelaccount.IDEQ(int(accID)), modelaccount.DeletedAtIsNil()).Only(ctx)
+						if accErr == nil && acc != nil {
+							limit = int(acc.ConcurrencyLimit)
+						}
+						accountLimits[accID] = limit
+					}
+					if limit > 0 && activeByAccount[accID] >= limit {
+						continue
+					}
+				}
+			}
+			expiresAt := req.Now.UTC().Add(req.LeaseTTL)
+			count, updateErr := tx.VideoTaskItem.Update().Where(
+				videotaskitem.IDEQ(entity.ID), videotaskitem.VersionEQ(entity.Version),
+				unleasedPredicate,
 			).SetLeaseOwner(strings.TrimSpace(req.Owner)).SetLeaseExpiresAt(expiresAt).Save(ctx)
 			if updateErr != nil {
 				return videoClaimResult{}, fmt.Errorf("claim video item: %w", updateErr)
@@ -292,10 +371,11 @@ func (s *VideoTaskStore) PrepareAttempt(ctx context.Context, req worker.PrepareA
 				return worker.WorkItem{}, err
 			}
 		}
+		nowUTC := time.Now().UTC()
 		if _, err := tx.VideoTaskAttempt.Create().SetID(attemptID).SetItemID(itemID).SetAttemptNo(attemptNo + 1).
 			SetRouteCandidateID(routeCandidateID).SetAccountModelID(accountModelID).SetModelAccountID(modelAccountID).
 			SetProviderCode(providerCode).SetModelCode(modelCode).SetProviderIdempotencyKey(req.ProviderIdempotencyKey).
-			SetStatus("submitting").SetRequestSnapshot(requestSnapshot).SetCostSnapshot(costSnapshot).SetStartedAt(time.Now().UTC()).Save(ctx); err != nil {
+			SetStatus("submitting").SetRequestSnapshot(requestSnapshot).SetCostSnapshot(costSnapshot).SetStartedAt(nowUTC).Save(ctx); err != nil {
 			return worker.WorkItem{}, fmt.Errorf("create video attempt: %w", err)
 		}
 		count, err := tx.VideoTaskItem.Update().Where(videotaskitem.IDEQ(itemID), videotaskitem.VersionEQ(req.ExpectedVersion), videotaskitem.LeaseOwnerEQ(req.Owner)).
@@ -305,6 +385,15 @@ func (s *VideoTaskStore) PrepareAttempt(ctx context.Context, req worker.PrepareA
 		}
 		if count != 1 {
 			return worker.WorkItem{}, worker.ErrStepConflict
+		}
+		taskUpdate := tx.VideoTask.UpdateOneID(item.TaskID).
+			SetStatus(string(domainvideo.TaskStatusRunning)).
+			SetProgressStage("submitting")
+		if item.Edges.Task.StartedAt == nil {
+			taskUpdate.SetStartedAt(nowUTC)
+		}
+		if _, err := taskUpdate.Save(ctx); err != nil {
+			return worker.WorkItem{}, err
 		}
 		return loadVideoWorkItem(ctx, tx.Client(), itemID)
 	})

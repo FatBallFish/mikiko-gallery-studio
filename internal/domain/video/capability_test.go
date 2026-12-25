@@ -230,3 +230,35 @@ func TestVisibleCapabilityUnionKeepsOnlyRoutableCombinations(t *testing.T) {
 		t.Fatalf("independently visible values must not create a synthetic routable combination: %#v", matched)
 	}
 }
+
+func TestCapabilityResolutionDurationsEnforcesPerResolutionDurationRules(t *testing.T) {
+	capability := Capability{
+		SchemaVersion:      1,
+		ProviderNativeMaxN: 1,
+		TaskTypes: map[TaskType]TaskCapability{
+			TaskTypeTextToVideo: {
+				Durations: DiscreteIntValues(6, 10),
+				ResolutionDurations: map[Resolution]IntValues{
+					Resolution768P:  DiscreteIntValues(6, 10),
+					Resolution1080P: DiscreteIntValues(6),
+				},
+				Resolutions:  []Resolution{Resolution768P, Resolution1080P},
+				AspectRatios: []AspectRatio{AspectRatio16x9},
+				AudioModes:   []AudioMode{AudioModeSilent},
+			},
+		},
+	}
+
+	ok768 := Request{TaskType: TaskTypeTextToVideo, DurationSeconds: 10, Resolution: Resolution768P, AspectRatio: AspectRatio16x9, AudioMode: AudioModeSilent, OutputCount: 1}
+	if res := capability.Match(ok768); !res.Matches {
+		t.Fatalf("768p 10s should match: %#v", res)
+	}
+	bad1080 := Request{TaskType: TaskTypeTextToVideo, DurationSeconds: 10, Resolution: Resolution1080P, AspectRatio: AspectRatio16x9, AudioMode: AudioModeSilent, OutputCount: 1}
+	if res := capability.Match(bad1080); res.Matches || res.FieldErrors[0].Field != "duration_seconds" {
+		t.Fatalf("1080p 10s should be rejected by resolution_durations, got %#v", res)
+	}
+	visible := BuildVisibleCapability([]Candidate{{ID: 1, Enabled: true, Capability: capability}}, TaskTypeTextToVideo)
+	if len(visible.Combinations) != 3 {
+		t.Fatalf("expected 3 combinations (768p@6s, 768p@10s, 1080p@6s), got %d: %#v", len(visible.Combinations), visible.Combinations)
+	}
+}

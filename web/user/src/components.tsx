@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { AnimatePresence, motion } from 'motion/react'
 import { Maximize2 as FullscreenIcon, CircleCheck, TriangleAlert, CircleX, Info } from 'lucide-react'
 import { useToastLifetime } from './ui/useToastLifetime'
 import type { GalleryImage, ImageResult, ImageTaskStatus, ImageTaskType, PublishStatus, MediaAsset, Project } from '../../shared/api-types'
@@ -10,7 +11,8 @@ import { mediaCreationActions } from './features/media/mediaExperience'
 import { pointsExchangeRules, pointsText } from '../../shared/pointsDisplay'
 import { RefreshableMediaImage, useMediaRefreshOnce, type MediaRefreshHandler } from './ui/mediaRefresh'
 import { avatarMenuItems, type AvatarMenuIcon } from './avatarMenu'
-import { siteBrand } from './brand'
+import { PrismBrandMark, siteBrand } from './brand'
+import { PrismSelect } from './ui/radix-primitives'
 import { useProjects } from './ProjectContext'
 import { openDocsEntry } from './docsUrl'
 import { publicEngagementStats } from './publicEngagementModel'
@@ -331,9 +333,20 @@ export function ImageDetailModal({ context = 'owned', title, image, imageUrl, re
   return (
     <>
       <OverlayPortal>
-        <div className="u-backdrop is-open" role="presentation" data-focus-layer onMouseDown={onClose}>
-          <aside
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          transition={{ duration: 0.18 }}
+          className="u-backdrop is-open"
+          role="presentation"
+          data-focus-layer
+          onMouseDown={onClose}
+        >
+          <motion.aside
             ref={drawerRef}
+            initial={{ x: '100%' }}
+            animate={{ x: 0 }}
+            transition={{ type: 'spring', stiffness: 360, damping: 35 }}
             tabIndex={-1}
             role="dialog"
             aria-modal="true"
@@ -375,13 +388,25 @@ export function ImageDetailModal({ context = 'owned', title, image, imageUrl, re
                 } : onDownload}
                 onCopyPrompt={onCopyPrompt}
                 actions={resolvedActions}
-                organization={ownedAsset && asset ? <label className="u-field"><span className="u-label">转移项目</span><select className="u-select" value={asset.project_id} disabled={assetBusy} onChange={(event) => void mutateAsset({ project_id: event.target.value })}>{ownedProjects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}</select></label> : undefined}
+                organization={ownedAsset && asset ? (
+                  <div className="u-field">
+                    <span className="u-label">转移项目</span>
+                    <PrismSelect
+                      ariaLabel="转移项目"
+                      value={asset.project_id}
+                      disabled={assetBusy}
+                      className="w-full"
+                      options={ownedProjects.map((project) => ({ value: project.id, label: project.name }))}
+                      onValueChange={(project_id) => void mutateAsset({ project_id })}
+                    />
+                  </div>
+                ) : undefined}
                 previewSourceLabel={previewSourceLabel}
                 onMediaRefresh={onMediaRefresh}
               />
             </div>
-          </aside>
-        </div>
+          </motion.aside>
+        </motion.div>
       </OverlayPortal>
       {groupOpen && ownedAsset ? <MediaGroupSelectionDialog value={ownedAsset.group_name} projectId={ownedAsset.project_id} onClose={() => setGroupOpen(false)} onSelect={async (group_name) => {
         const updated = await userApi.updateMediaAsset(ownedAsset, { group_name })
@@ -494,58 +519,92 @@ export function PublicImageDetail({ context = 'owned', image, imageUrl, referenc
       </section>
 
       <section className="u-detail__info">
-        <div className="u-detail__info-scroll">
-          <div style={{ display: 'grid', gap: 7 }}>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+        <div className="u-detail__info-scroll space-y-5">
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center gap-1.5">
               <span className="u-chip u-chip--accent">图片</span>
               {!publicContext ? <span className="u-chip u-chip--mono">{image.route_model_code || image.abstract_model || '未知模型'}</span> : null}
               <span className="u-chip u-chip--mono">{statusLabel}</span>
             </div>
-            <h2 className="u-detail__title">{title}</h2>
+            <h2 className="u-detail__title text-base font-bold text-[var(--u-text)]">{title}</h2>
             <div className="u-meta">{formatDate(image.created_at || '')}{!publicContext ? ` · ${image.project?.name || '默认项目'}` : ''}</div>
           </div>
 
-          <div className="u-detail__section">
-            <h4>Prompt</h4>
-            <div className="u-prompt" tabIndex={0} aria-label="Prompt">
-              {prompt || '未记录 Prompt'}
+          <div className="space-y-2 rounded-2xl border border-[var(--u-border)] bg-[var(--u-surface-2)] p-3.5">
+            <div className="flex items-center justify-between">
+              <h4 className="m-0 text-xs font-semibold text-[var(--u-muted)]">创作提示词 (Prompt)</h4>
               {prompt ? (
-                <button className="u-icon-btn u-icon-btn--sm u-prompt__copy" type="button" aria-label="复制 Prompt" onClick={() => onCopyPrompt(prompt)}><Copy size={14} strokeWidth={1.6} aria-hidden="true" /></button>
+                <button
+                  className="inline-flex items-center gap-1 rounded-lg border border-[var(--u-border)] bg-[var(--u-surface)] px-2 py-1 text-[11px] font-medium text-[var(--u-accent-text)] transition-colors hover:border-[var(--u-accent-border)]"
+                  type="button"
+                  aria-label="复制 Prompt"
+                  onClick={() => onCopyPrompt(prompt)}
+                >
+                  <Copy size={12} strokeWidth={1.6} aria-hidden="true" />
+                  <span>复制提示词</span>
+                </button>
               ) : null}
+            </div>
+            <div className="u-prompt" style={{ border: 0, background: 'transparent', padding: 0 }} tabIndex={0} aria-label="Prompt">
+              {prompt || '未记录 Prompt'}
             </div>
           </div>
 
-          <div className="u-detail__section">
-            <h4>生成参数</h4>
-            <dl className="u-facts">
+          <div className="space-y-2">
+            <h4 className="m-0 text-xs font-semibold text-[var(--u-muted)]">生成参数明细</h4>
+            <dl className="grid grid-cols-2 gap-2 m-0">
               {facts.map((fact) => (
-                <div className="u-fact" key={fact.label}><dt>{fact.label}</dt><dd title={String(fact.value)}>{fact.value}</dd></div>
+                <div className="rounded-xl border border-[var(--u-border)] bg-[var(--u-surface-2)] px-3 py-2" key={fact.label}>
+                  <dt className="text-[10.5px] text-[var(--u-muted)]">{fact.label}</dt>
+                  <dd className="m-0 mt-0.5 truncate font-mono text-xs font-semibold text-[var(--u-text)]" title={String(fact.value)}>
+                    {fact.value}
+                  </dd>
+                </div>
               ))}
             </dl>
           </div>
 
           {showPublicStats ? (
-            <div className="u-detail__section">
-              <h4>互动与任务</h4>
-              <div className="u-facts">
+            <div className="space-y-2">
+              <h4 className="m-0 text-xs font-semibold text-[var(--u-muted)]">互动与来源</h4>
+              <div className="grid grid-cols-2 gap-2">
                 {publicEngagementStats(image).map((item) => (
-                  <div className="u-fact" key={item.key}><dt>{item.label}</dt><dd>{item.value}</dd></div>
+                  <div className="rounded-xl border border-[var(--u-border)] bg-[var(--u-surface-2)] px-3 py-2" key={item.key}>
+                    <div className="text-[10.5px] text-[var(--u-muted)]">{item.label}</div>
+                    <div className="mt-0.5 font-mono text-xs font-semibold text-[var(--u-text)]">{item.value}</div>
+                  </div>
                 ))}
-                {!publicContext ? <div className="u-fact"><dt>任务 ID</dt><dd>{('task_id' in image ? image.task_id : undefined) || image.id}</dd></div> : null}
-                <div className="u-fact"><dt>来源</dt><dd>{previewSourceLabel}</dd></div>
+                {!publicContext ? (
+                  <div className="rounded-xl border border-[var(--u-border)] bg-[var(--u-surface-2)] px-3 py-2">
+                    <div className="text-[10.5px] text-[var(--u-muted)]">任务 ID</div>
+                    <div className="mt-0.5 truncate font-mono text-xs font-semibold text-[var(--u-text)]">
+                      {('task_id' in image ? image.task_id : undefined) || image.id}
+                    </div>
+                  </div>
+                ) : null}
+                <div className="rounded-xl border border-[var(--u-border)] bg-[var(--u-surface-2)] px-3 py-2">
+                  <div className="text-[10.5px] text-[var(--u-muted)]">来源</div>
+                  <div className="mt-0.5 text-xs font-semibold text-[var(--u-text)]">{previewSourceLabel}</div>
+                </div>
               </div>
             </div>
           ) : null}
 
           {!publicContext && organization ? <div className="u-detail__section"><h4>组织与归属</h4>{organization}</div> : null}
           {!publicContext && actions.some((action) => action.key !== 'delete') ? (
-            <div className="u-detail__section">
-              <h4>更多操作</h4>
-              <div className="u-actions">
+            <div className="space-y-2">
+              <h4 className="m-0 text-xs font-semibold text-[var(--u-muted)]">快捷创作流转</h4>
+              <div className="grid grid-cols-2 gap-2">
                 {actions.filter((action) => action.key !== 'delete').map((action) => (
-                  <button key={action.key} type="button" className="u-action" onClick={action.onClick} disabled={action.disabled}>
+                  <button
+                    key={action.key}
+                    type="button"
+                    className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border border-[var(--u-border-strong)] bg-[var(--u-surface-2)] px-3 text-xs font-medium text-[var(--u-text)] transition-colors hover:border-[var(--u-accent-border)] hover:text-[var(--u-accent-text)] disabled:opacity-45"
+                    onClick={action.onClick}
+                    disabled={action.disabled}
+                  >
                     {action.icon}
-                    <span>{action.label}</span>
+                    <span className="truncate">{action.label}</span>
                   </button>
                 ))}
               </div>
@@ -553,7 +612,7 @@ export function PublicImageDetail({ context = 'owned', image, imageUrl, referenc
           ) : null}
         </div>
         <div className="u-detail__foot">
-          {onDownload ? <button className="u-btn u-btn--primary u-btn--sm" type="button" onClick={() => onDownload(image)} disabled={!image.url && !image.download_url}>下载原图</button> : null}
+          {onDownload ? <button className="u-btn u-btn--primary u-btn--sm flex-1" type="button" onClick={() => onDownload(image)} disabled={!image.url && !image.download_url}>下载高清原图</button> : null}
           {(publicContext ? [] : actions).filter((action) => action.key === 'delete').map((action) => <button key={action.key} type="button" className="u-btn u-btn--sm u-btn--danger" disabled={action.disabled} onClick={action.onClick}>{action.icon}{action.label}</button>)}
         </div>
       </section>
@@ -719,26 +778,37 @@ export function Shell({ children, scrollMode = 'app' }: { children: React.ReactN
       <div className="u-grain" aria-hidden="true" />
       <div className="u-shell">
         <aside className="u-rail" aria-label={`${siteBrand.name} 用户导航`}>
-          <button className="u-rail__brand" type="button" onClick={() => app.navigate('home')} aria-label={`${siteBrand.name} 首页`}>
-            <img src={siteBrand.logoUrl} alt="" aria-hidden="true" />
+          <button className="u-rail__brand" type="button" onClick={() => app.navigate(app.isAuthenticated ? 'home' : 'landing')} aria-label={`${siteBrand.name} 首页`}>
+            <PrismBrandMark size="md" withWordmark={false} />
           </button>
           <nav className="u-rail__nav" aria-label="主导航">
-            {activeNavIndex >= 0 ? <span className="u-rail__indicator" style={{ transform: `translateY(${activeNavIndex * 55}px)` }} aria-hidden="true" /> : null}
-            {visibleNavItems.map((item) => (
-              <a
-                key={item.route}
-                href={`#/${item.route}`}
-                className={cn('u-rail__link', app.route === item.route && 'is-active')}
-                aria-current={app.route === item.route ? 'page' : undefined}
-                onClick={(event) => {
-                  event.preventDefault()
-                  app.navigate(item.route)
-                }}
-              >
-                {item.icon}
-                <span>{item.label}</span>
-              </a>
-            ))}
+            {visibleNavItems.map((item) => {
+              const isActive = app.route === item.route
+              return (
+                <a
+                  key={item.route}
+                  href={`#/${item.route}`}
+                  className={cn('u-rail__link relative', isActive && 'is-active')}
+                  aria-current={isActive ? 'page' : undefined}
+                  onClick={(event) => {
+                    event.preventDefault()
+                    app.navigate(item.route)
+                  }}
+                >
+                  {isActive ? (
+                    <motion.span
+                      layoutId="prismRailIndicator"
+                      transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                      className="u-rail__indicator"
+                      style={{ top: 0 }}
+                      aria-hidden="true"
+                    />
+                  ) : null}
+                  {item.icon}
+                  <span>{item.label}</span>
+                </a>
+              )
+            })}
           </nav>
           <div className="u-rail__spacer" />
           <div className="u-rail__foot">
@@ -751,56 +821,87 @@ export function Shell({ children, scrollMode = 'app' }: { children: React.ReactN
             >
               {isDark ? <MoonIcon /> : <SunIcon />}
             </button>
-            <button type="button" className="u-icon-btn u-icon-btn--plain" aria-label="退出登录" title="退出登录" onClick={() => void app.logout()}>
-              <LogoutIcon />
-            </button>
+            {app.isAuthenticated ? (
+              <button type="button" className="u-icon-btn u-icon-btn--plain" aria-label="退出登录" title="退出登录" onClick={() => void app.logout()}>
+                <LogoutIcon />
+              </button>
+            ) : null}
           </div>
         </aside>
 
         <main ref={mainScrollRef} className="u-main">
           <header className="u-topbar">
             <div className="u-topbar__context">
-              <button
-                ref={projectButtonRef}
-                className="u-topbar__project"
-                type="button"
-                aria-haspopup="menu"
-                aria-expanded={projectOpen}
-                onClick={toggleProjectMenu}
-              >
-                <FolderKanban size={15} strokeWidth={1.6} aria-hidden="true" />
-                <span>{activeProjectName}</span>
-                <ChevronDown size={14} strokeWidth={1.6} aria-hidden="true" />
-              </button>
+              {app.isAuthenticated ? (
+                <button
+                  ref={projectButtonRef}
+                  className="u-topbar__project"
+                  type="button"
+                  aria-haspopup="menu"
+                  aria-expanded={projectOpen}
+                  onClick={toggleProjectMenu}
+                >
+                  <FolderKanban size={15} strokeWidth={1.6} aria-hidden="true" />
+                  <span>{activeProjectName}</span>
+                  <ChevronDown size={14} strokeWidth={1.6} aria-hidden="true" />
+                </button>
+              ) : (
+                <span className="u-chip u-chip--accent">
+                  <span className="u-dot" aria-hidden="true" />
+                  <span>灵感公开广场</span>
+                </span>
+              )}
             </div>
             <div className="u-topbar__spacer" />
             <div className="u-topbar__actions">
-              <button className="u-icon-btn" type="button" aria-label="通知" title="通知" onClick={() => app.notify('info', '暂无新通知')}>
-                <Bell size={17} strokeWidth={1.6} aria-hidden="true" />
-              </button>
               <button
-                className="u-balance"
+                className="u-icon-btn"
                 type="button"
-                onClick={() => app.navigate('checkout')}
-                title={pointsExchangeRules.join('\n')}
-                aria-label={`可用余额 ${pointsLabel}。${pointsExchangeRules.join('；')}`}
+                aria-label={isDark ? '切换皓白石英亮色' : '切换黑曜石暗色'}
+                title={isDark ? '切换皓白石英亮色' : '切换黑曜石暗色'}
+                onClick={() => void app.setThemePreference({ mode: isDark ? 'light' : 'dark' })}
               >
-                <span className="u-topbar__dot" aria-hidden="true" />
-                <span className="u-balance__label">可用积分</span>
-                <b>{pointsLabel}</b>
-                <span className="u-balance__plus" aria-hidden="true"><Plus size={13} strokeWidth={2} /></span>
+                {isDark ? <SunIcon /> : <MoonIcon />}
               </button>
-              <button
-                ref={menuButtonRef}
-                className="u-avatar"
-                type="button"
-                aria-label="账户菜单"
-                aria-haspopup="menu"
-                aria-expanded={menuOpen}
-                onClick={toggleAccountMenu}
-              >
-                {app.profile?.avatar_initials ?? 'PG'}
-              </button>
+              {app.isAuthenticated ? (
+                <>
+                  <button className="u-icon-btn" type="button" aria-label="通知" title="通知" onClick={() => app.notify('info', '全集群推理节点运行正常，暂无新通知')}>
+                    <Bell size={17} strokeWidth={1.6} aria-hidden="true" />
+                  </button>
+                  <button
+                    className="u-balance"
+                    type="button"
+                    onClick={() => app.navigate('checkout')}
+                    title={pointsExchangeRules.join('\n')}
+                    aria-label={`可用余额 ${pointsLabel}。${pointsExchangeRules.join('；')}`}
+                  >
+                    <span className="u-topbar__dot" aria-hidden="true" />
+                    <span className="u-balance__label">可用积分</span>
+                    <b>{pointsLabel}</b>
+                    <span className="u-balance__plus" aria-hidden="true"><Plus size={13} strokeWidth={2} /></span>
+                  </button>
+                  <button
+                    ref={menuButtonRef}
+                    className="u-avatar"
+                    type="button"
+                    aria-label="账户菜单"
+                    aria-haspopup="menu"
+                    aria-expanded={menuOpen}
+                    onClick={toggleAccountMenu}
+                  >
+                    {app.profile?.avatar_initials ?? 'PG'}
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button className="u-btn u-btn--quiet u-btn--sm" type="button" onClick={() => app.navigate('landing')}>
+                    返回官网
+                  </button>
+                  <button className="u-btn u-btn--primary u-btn--sm" type="button" onClick={() => app.navigate('login', { returnTo: app.route })}>
+                    登录 / 开始创作
+                  </button>
+                </>
+              )}
             </div>
           </header>
 
@@ -825,93 +926,107 @@ export function Shell({ children, scrollMode = 'app' }: { children: React.ReactN
         ))}
       </nav>
 
-      {projectOpen ? (
-        <div
-          ref={projectMenuRef}
-          className="u-account-menu is-open"
-          style={{ top: projectPosition.top, left: projectPosition.left, right: 'auto', width: 280 }}
-          role="menu"
-          aria-label="切换项目"
-        >
-          <div className="u-account-menu__head" style={{ paddingBottom: 8 }}>
-            <div className="u-account-menu__identity">
-              <strong>切换项目</strong>
-              <span>{projects.projects.length} 个项目</span>
+      <AnimatePresence>
+        {projectOpen ? (
+          <motion.div
+            key="project-menu"
+            ref={projectMenuRef}
+            initial={{ opacity: 0, y: -6, scale: 0.97 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -4, scale: 0.97 }}
+            transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+            className="u-account-menu is-open"
+            style={{ top: projectPosition.top, left: projectPosition.left, right: 'auto', width: 280, background: 'var(--u-popover, var(--bg-elev))' }}
+            role="menu"
+            aria-label="切换项目"
+          >
+            <div className="u-account-menu__head" style={{ paddingBottom: 8 }}>
+              <div className="u-account-menu__identity">
+                <strong>切换项目</strong>
+                <span>{projects.projects.length} 个项目</span>
+              </div>
             </div>
-          </div>
-          {projects.projects.length ? projects.projects.map((project) => (
-            <button
-              key={project.id}
-              type="button"
-              role="menuitemradio"
-              aria-checked={project.id === projects.selectedProjectID}
-              className="u-account-menu__item"
-              onClick={() => {
-                projects.selectProject(project.id)
-                setProjectOpen(false)
-              }}
-            >
-              <FolderKanban size={15} strokeWidth={1.6} aria-hidden="true" />
-              <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{project.name}</span>
-              {project.id === projects.selectedProjectID ? <span className="u-dot" style={{ color: 'var(--accent)' }} aria-hidden="true" /> : null}
+            {projects.projects.length ? projects.projects.map((project) => (
+              <button
+                key={project.id}
+                type="button"
+                role="menuitemradio"
+                aria-checked={project.id === projects.selectedProjectID}
+                className="u-account-menu__item"
+                onClick={() => {
+                  projects.selectProject(project.id)
+                  setProjectOpen(false)
+                }}
+              >
+                <FolderKanban size={15} strokeWidth={1.6} aria-hidden="true" />
+                <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{project.name}</span>
+                {project.id === projects.selectedProjectID ? <span className="u-dot" style={{ color: 'var(--accent)' }} aria-hidden="true" /> : null}
+              </button>
+            )) : <div className="u-account-menu__item" style={{ cursor: 'default' }}>{projects.loading ? '正在载入项目…' : '暂无项目'}</div>}
+            <div className="u-account-menu__sep" />
+            <button type="button" role="menuitem" className="u-account-menu__item" onClick={() => { setProjectOpen(false); app.navigate('projects') }}>
+              <Settings size={15} strokeWidth={1.6} aria-hidden="true" />管理项目
             </button>
-          )) : <div className="u-account-menu__item" style={{ cursor: 'default' }}>{projects.loading ? '正在载入项目…' : '暂无项目'}</div>}
-          <div className="u-account-menu__sep" />
-          <button type="button" role="menuitem" className="u-account-menu__item" onClick={() => { setProjectOpen(false); app.navigate('projects') }}>
-            <Settings size={15} strokeWidth={1.6} aria-hidden="true" />管理项目
-          </button>
-        </div>
-      ) : null}
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
 
-      {menuOpen ? (
-        <div
-          ref={menuRef}
-          className="u-account-menu is-open"
-          style={{ top: menuPosition.top, right: menuPosition.right }}
-          role="menu"
-          aria-label="账户菜单"
-        >
-          <div className="u-account-menu__head">
-            <span className="u-avatar">{app.profile?.avatar_initials ?? 'PG'}</span>
-            <div className="u-account-menu__identity">
-              <strong>{app.profile?.display_name ?? 'Guest'}</strong>
-              <span>{app.profile?.email || '未绑定邮箱'}</span>
+      <AnimatePresence>
+        {menuOpen ? (
+          <motion.div
+            key="account-menu"
+            ref={menuRef}
+            initial={{ opacity: 0, y: -6, scale: 0.97 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -4, scale: 0.97 }}
+            transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+            className="u-account-menu is-open"
+            style={{ top: menuPosition.top, right: menuPosition.right, background: 'var(--u-popover, var(--bg-elev))' }}
+            role="menu"
+            aria-label="账户菜单"
+          >
+            <div className="u-account-menu__head">
+              <span className="u-avatar">{app.profile?.avatar_initials ?? 'PG'}</span>
+              <div className="u-account-menu__identity">
+                <strong>{app.profile?.display_name ?? 'Guest'}</strong>
+                <span>{app.profile?.email || '未绑定邮箱'}</span>
+              </div>
             </div>
-          </div>
-          <div className="u-account-menu__balance">
-            <span>可用积分</span>
-            <b>{app.balance ? pointsText(app.balance.available_points) : '...'}</b>
-          </div>
-          {accountMenuItems.map((item) => (
+            <div className="u-account-menu__balance">
+              <span>可用积分</span>
+              <b>{app.balance ? pointsText(app.balance.available_points) : '...'}</b>
+            </div>
+            {accountMenuItems.map((item) => (
+              <button
+                key={item.key}
+                type="button"
+                role="menuitem"
+                data-permission={item.permission}
+                className="u-account-menu__item"
+                style={{ width: '100%', border: 0, background: 'transparent', textAlign: 'left' }}
+                onClick={() => {
+                  setMenuOpen(false)
+                  if (item.external) openDocsEntry('account-menu')
+                  else app.navigate(item.route)
+                }}
+              >
+                {avatarMenuIcon(item.icon)}
+                {item.label}
+              </button>
+            ))}
+            <div className="u-account-menu__sep" />
             <button
-              key={item.key}
               type="button"
               role="menuitem"
-              data-permission={item.permission}
-              className="u-account-menu__item"
+              className="u-account-menu__item u-account-menu__item--danger"
               style={{ width: '100%', border: 0, background: 'transparent', textAlign: 'left' }}
-              onClick={() => {
-                setMenuOpen(false)
-                if (item.external) openDocsEntry('account-menu')
-                else app.navigate(item.route)
-              }}
+              onClick={() => { setMenuOpen(false); void app.logout() }}
             >
-              {avatarMenuIcon(item.icon)}
-              {item.label}
+              <LogoutIcon />退出登录
             </button>
-          ))}
-          <div className="u-account-menu__sep" />
-          <button
-            type="button"
-            role="menuitem"
-            className="u-account-menu__item u-account-menu__item--danger"
-            style={{ width: '100%', border: 0, background: 'transparent', textAlign: 'left' }}
-            onClick={() => { setMenuOpen(false); void app.logout() }}
-          >
-            <LogoutIcon />退出登录
-          </button>
-        </div>
-      ) : null}
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
     </>
   )
 }
@@ -1312,15 +1427,33 @@ export function Modal({ title, children, onClose, className = '', dismissible = 
   useDismissableLayer(true, dismiss, dialogRef)
   return (
     <OverlayPortal>
-      <div className="u-backdrop is-open" role="presentation" data-focus-layer onMouseDown={dismiss}>
-        <section ref={dialogRef} tabIndex={-1} className={cn('u-modal is-open', className)} role="dialog" aria-modal="true" aria-label={title} onMouseDown={(event) => event.stopPropagation()}>
+      <motion.div
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        transition={{ duration: 0.18 }}
+        className="u-backdrop is-open"
+        role="presentation"
+        data-focus-layer onMouseDown={dismiss}
+      >
+        <motion.section
+          ref={dialogRef}
+          tabIndex={-1}
+          initial={{ opacity: 0, scale: 0.96 }}
+          animate={{ opacity: 1, scale: 1 }}
+          transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+          className={cn('u-modal is-open', className)}
+          role="dialog"
+          aria-modal="true"
+          aria-label={title}
+          onMouseDown={(event) => event.stopPropagation()}
+        >
           <div className="u-modal__head">
             <h2>{title}</h2>
             {dismissible ? <IconButton label="关闭" onClick={dismiss}><X size={18} strokeWidth={1.5} aria-hidden="true" /></IconButton> : null}
           </div>
           {children}
-        </section>
-      </div>
+        </motion.section>
+      </motion.div>
     </OverlayPortal>
   )
 }
@@ -1336,35 +1469,53 @@ export function Drawer({ open, title, children, onClose, side = 'right', wide = 
 }) {
   const drawerRef = useRef<HTMLElement | null>(null)
   useDismissableLayer(open, onClose, drawerRef)
-  if (!open) return null
   const width = wide ? 'min(1080px, 96vw)' : 'min(720px, 100vw)'
   const position = side === 'left'
-    ? { inset: '0 auto 0 0', width, borderLeft: 0, borderRight: '1px solid var(--line-2)', transform: 'none' }
+    ? { inset: '0 auto 0 0', width, borderLeft: 0, borderRight: '1px solid var(--line-2)' }
     : side === 'bottom'
-      ? { inset: 'auto 0 0 0', width: '100vw', maxHeight: '88vh', borderTop: '1px solid var(--line-2)', transform: 'none' }
+      ? { inset: 'auto 0 0 0', width: '100vw', maxHeight: '88vh', borderTop: '1px solid var(--line-2)' }
       : { width }
+  const initialSlide = side === 'left' ? { x: '-100%' } : side === 'bottom' ? { y: '100%' } : { x: '100%' }
+  const activeSlide = side === 'bottom' ? { y: 0 } : { x: 0 }
   return (
-    <OverlayPortal>
-      <div className="u-backdrop is-open" role="presentation" data-focus-layer onMouseDown={onClose}>
-        <section
-          ref={drawerRef}
-          tabIndex={-1}
-          role="dialog"
-          aria-modal="true"
-          aria-label={title}
-          className={cn('u-drawer is-open', className)}
-          style={position}
-          onMouseDown={(event) => event.stopPropagation()}
-        >
-          <header className="u-drawer__head">
-            <div className="u-drawer__title"><strong>{title}</strong></div>
-            <div className="u-drawer__spacer" />
-            <IconButton label="关闭" onClick={onClose}><X size={18} strokeWidth={1.5} aria-hidden="true" /></IconButton>
-          </header>
-          <div className="u-drawer__body">{children}</div>
-        </section>
-      </div>
-    </OverlayPortal>
+    <AnimatePresence>
+      {open ? (
+        <OverlayPortal>
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2 }}
+            className="u-backdrop is-open"
+            role="presentation"
+            data-focus-layer
+            onMouseDown={onClose}
+          >
+            <motion.section
+              ref={drawerRef}
+              tabIndex={-1}
+              role="dialog"
+              aria-modal="true"
+              aria-label={title}
+              initial={initialSlide}
+              animate={activeSlide}
+              exit={initialSlide}
+              transition={{ type: 'spring', stiffness: 340, damping: 34 }}
+              className={cn('u-drawer is-open', className)}
+              style={position}
+              onMouseDown={(event) => event.stopPropagation()}
+            >
+              <header className="u-drawer__head">
+                <div className="u-drawer__title"><strong>{title}</strong></div>
+                <div className="u-drawer__spacer" />
+                <IconButton label="关闭" onClick={onClose}><X size={18} strokeWidth={1.5} aria-hidden="true" /></IconButton>
+              </header>
+              <div className="u-drawer__body">{children}</div>
+            </motion.section>
+          </motion.div>
+        </OverlayPortal>
+      ) : null}
+    </AnimatePresence>
   )
 }
 

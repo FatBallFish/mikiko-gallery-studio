@@ -360,3 +360,48 @@ func TestSeedance25Supports1080pPricingPreset(t *testing.T) {
 		t.Fatalf("empty 1080p quote")
 	}
 }
+
+func TestExtendedVendorModelsSupportNativePricing(t *testing.T) {
+	if !seedanceModelSupportsResolution("doubao-seedance-2-6-261215", Resolution4K) {
+		t.Fatal("seedance 2.6 should support 4k")
+	}
+	if seedanceModelSupportsResolution("doubao-seedance-2-6-261215", Resolution480P) {
+		t.Fatal("seedance 2.6 standard does not support 480p")
+	}
+	if !seedanceModelSupportsResolution("doubao-seedance-2-6-flash-261215", Resolution480P) ||
+		!seedanceModelSupportsResolution("doubao-seedance-2-6-flash-261215", Resolution1080P) ||
+		seedanceModelSupportsResolution("doubao-seedance-2-6-flash-261215", Resolution4K) {
+		t.Fatal("seedance 2.6 flash should support 480p/720p/1080p and reject 4k")
+	}
+	if seedanceModelSupportsResolution("doubao-seedance-2-5-flash-261115", Resolution1080P) ||
+		seedanceModelSupportsResolution("doubao-seedance-2-0-fast-260128", Resolution1080P) ||
+		seedanceModelSupportsResolution("doubao-seedance-2-0-mini-260615", Resolution1080P) {
+		t.Fatal("seedance 2.5-flash and 2.0-fast/mini must only allow 480p/720p")
+	}
+	if !seedanceModelSupportsResolution("doubao-seedance-1-5-pro-32k", Resolution1080P) {
+		t.Fatal("seedance 1.5 should support 1080p")
+	}
+	if res, ok := miniMaxPricingResolutions("MiniMax-Hailuo-2.3"); !ok || len(res) == 0 {
+		t.Fatal("MiniMax-Hailuo-2.3 should have pricing resolutions")
+	}
+	if res, ok := miniMaxPricingResolutions("MiniMax-H3"); !ok {
+		t.Fatal("MiniMax-H3 should have pricing resolutions")
+	} else if _, has1080 := res[Resolution1080P]; has1080 {
+		t.Fatal("MiniMax-H3 V2 officially supports 768p/2k only, not 1080p")
+	}
+	for _, model := range []string{"MiniMax-H3-Highspeed", "MiniMax-H3-Lite", "MiniMax-H3-Max"} {
+		res, ok := miniMaxPricingResolutions(model)
+		if !ok {
+			t.Fatalf("%s should have pricing resolutions", model)
+		}
+		if _, has480 := res[Resolution480P]; !has480 {
+			t.Fatalf("%s must support 480p", model)
+		}
+		if _, has768 := res[Resolution768P]; !has768 {
+			t.Fatalf("%s must support 768p", model)
+		}
+		if _, has1080 := res[Resolution1080P]; has1080 {
+			t.Fatalf("%s must not allow 1080p", model)
+		}
+	}
+}

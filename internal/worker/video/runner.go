@@ -67,9 +67,10 @@ type WorkItem struct {
 }
 
 type ClaimRequest struct {
-	Owner    string
-	Now      time.Time
-	LeaseTTL time.Duration
+	Owner          string
+	Now            time.Time
+	LeaseTTL       time.Duration
+	MaxActiveItems int
 }
 
 type PrepareAttemptRequest struct {
@@ -196,6 +197,8 @@ type Options struct {
 	AssetID                    func() string
 	ResolveHostIPs             func(context.Context, string) ([]net.IP, error)
 	ClaimAllowed               func(context.Context) (bool, error)
+	MaxActiveItems             int
+	MaxActiveItemsResolver     func(context.Context) (int, error)
 	Observer                   Observer
 }
 
@@ -254,7 +257,13 @@ func (r *Runner) RunOnce(ctx context.Context) (bool, error) {
 			return false, err
 		}
 	}
-	item, claimed, err := r.store.ClaimDue(ctx, ClaimRequest{Owner: r.options.Owner, Now: now, LeaseTTL: r.options.LeaseTTL})
+	maxActive := r.options.MaxActiveItems
+	if r.options.MaxActiveItemsResolver != nil {
+		if resolved, resolveErr := r.options.MaxActiveItemsResolver(ctx); resolveErr == nil && resolved > 0 {
+			maxActive = resolved
+		}
+	}
+	item, claimed, err := r.store.ClaimDue(ctx, ClaimRequest{Owner: r.options.Owner, Now: now, LeaseTTL: r.options.LeaseTTL, MaxActiveItems: maxActive})
 	if err != nil || !claimed {
 		return claimed, err
 	}
@@ -912,14 +921,32 @@ func (r *Runner) signInputs(ctx context.Context, request providervideo.Request, 
 			return providervideo.Request{}, fmt.Errorf("sign input asset: %w", err)
 		}
 		if !supported {
-			if ref.Driver != "local" || (input.MediaType != "" && input.MediaType != "image") || (providerCode != "minimax" && providerCode != "seedance" && providerCode != "gasic") {
+			mediaKind := strings.ToLower(strings.TrimSpace(input.MediaType))
+			if mediaKind == "" {
+				mediaKind = "image"
+			}
+			isInlineImageProvider := providerCode == "minimax" || providerCode == "seedance" || providerCode == "gasic"
+			isBailianUpload := providerCode == "bailian" && (mediaKind == "image" || mediaKind == "video" || mediaKind == "audio")
+			if ref.Driver != "local" || (!isBailianUpload && !(isInlineImageProvider && mediaKind == "image")) {
 				return providervideo.Request{}, errors.New("input asset requires publicly reachable storage for this media type or provider")
 			}
-			const maxImageBytes int64 = 10 << 20
-			const maxRequestBytes int64 = 20 << 20
-			limit := min(maxImageBytes, maxRequestBytes-inlineBytes)
+			maxItemBytes := int64(10 << 20)
+			maxRequestBytes := int64(20 << 20)
+			if isBailianUpload {
+				// Bailian streams assets out-of-band to DashScope temporary OSS rather than base64-inlining into JSON.
+				maxRequestBytes = 120 << 20
+				switch mediaKind {
+				case "video":
+					maxItemBytes = 100 << 20
+				case "audio":
+					maxItemBytes = 20 << 20
+				default:
+					maxItemBytes = 20 << 20
+				}
+			}
+			limit := min(maxItemBytes, maxRequestBytes-inlineBytes)
 			if limit <= 0 || input.SizeBytes > limit {
-				return providervideo.Request{}, errors.New("local image input exceeds inline byte limit")
+				return providervideo.Request{}, errors.New("local media input exceeds byte limit")
 			}
 			getter, ok := ref.Backend.(storage.BoundedGetter)
 			if !ok {
@@ -927,18 +954,34 @@ func (r *Runner) signInputs(ctx context.Context, request providervideo.Request, 
 			}
 			data, err := getter.GetBounded(ctx, input.ObjectKey, limit)
 			if err != nil {
-				return providervideo.Request{}, fmt.Errorf("read local image input: %w", err)
+				return providervideo.Request{}, fmt.Errorf("read local media input: %w", err)
 			}
 			if len(data) == 0 || int64(len(data)) > limit || (input.SizeBytes > 0 && int64(len(data)) != input.SizeBytes) {
-				return providervideo.Request{}, errors.New("local image input size does not match asset metadata")
+				return providervideo.Request{}, errors.New("local media input size does not match asset metadata")
 			}
 			mimeType := http.DetectContentType(data)
-			if (mimeType != "image/png" && mimeType != "image/jpeg" && mimeType != "image/webp" && mimeType != "image/gif") || input.MIMEType != mimeType {
-				return providervideo.Request{}, errors.New("local image input MIME type does not match asset metadata")
+			declaredMIME := strings.ToLower(strings.TrimSpace(input.MIMEType))
+			switch mediaKind {
+			case "image":
+				if (mimeType != "image/png" && mimeType != "image/jpeg" && mimeType != "image/webp" && mimeType != "image/gif") || declaredMIME != mimeType {
+					return providervideo.Request{}, errors.New("local image input MIME type does not match asset metadata")
+				}
+			case "video":
+				if (declaredMIME != "video/mp4" && declaredMIME != "video/quicktime" && declaredMIME != "video/webm") || (mimeType != declaredMIME && mimeType != "application/octet-stream") {
+					return providervideo.Request{}, errors.New("local video input MIME type does not match asset metadata")
+				}
+			case "audio":
+				validAudio := strings.HasPrefix(declaredMIME, "audio/") && (mimeType == declaredMIME ||
+					mimeType == "application/octet-stream" ||
+					(declaredMIME == "audio/mp3" && mimeType == "audio/mpeg") ||
+					((declaredMIME == "audio/wav" || declaredMIME == "audio/x-wav") && (mimeType == "audio/wave" || mimeType == "audio/x-wav" || mimeType == "audio/wav")))
+				if !validAudio {
+					return providervideo.Request{}, errors.New("local audio input MIME type does not match asset metadata")
+				}
 			}
 			sum := sha256.Sum256(data)
 			if input.SHA256 != "" && !strings.EqualFold(input.SHA256, hex.EncodeToString(sum[:])) {
-				return providervideo.Request{}, errors.New("local image input checksum does not match asset metadata")
+				return providervideo.Request{}, errors.New("local media input checksum does not match asset metadata")
 			}
 			input.Data = data
 			input.URL = ""

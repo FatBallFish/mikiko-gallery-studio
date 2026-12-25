@@ -35,7 +35,7 @@ const prototypeAdmin = readFileSync(new URL('../redesign.css', import.meta.url),
 if (stylesSource.includes('Inter')) {
   throw new Error('admin typography must not depend on Inter')
 }
-for (const requiredFont of ['Fraunces', 'Instrument Sans', 'IBM Plex Mono']) {
+for (const requiredFont of ['Space Grotesk', 'Plus Jakarta Sans', 'JetBrains Mono']) {
   if (!prototypeTokens.includes(requiredFont)) {
     throw new Error(`Command Deck typography must provide ${requiredFont}`)
   }
@@ -45,7 +45,7 @@ for (const sizing of ['font-size: 15px', 'font-size: 30px', 'font-size: 14px', '
     throw new Error(`Command Deck typography must preserve ${sizing}`)
   }
 }
-for (const requiredShellToken of ['--a-side-w: 248px', '--a-top-h: 68px', '--a-accent: #2e4a7d', '--a-bg: #f2f1ec']) {
+for (const requiredShellToken of ['--a-side-w: 248px', '--a-top-h: 64px', '--a-accent: #2563eb', '--a-bg: #f3f5f9']) {
   if (!prototypeTokens.includes(requiredShellToken)) {
     throw new Error(`Command Deck tokens must preserve ${requiredShellToken}`)
   }

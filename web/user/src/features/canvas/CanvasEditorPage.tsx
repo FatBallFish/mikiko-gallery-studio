@@ -68,7 +68,7 @@ type GenerationInputSummary = {
 }
 
 const nodeLabels: Record<CanvasNodeType, string> = {
-  image_v2: '图片', video_v2: '视频', prompt: '提示词', image: '图片框', video: '视频资产', audio: '音频资产', image_generation: '图片生成', video_generation: '视频生成', note: '便签',
+  image_v2: '图片', video_v2: '视频', audio_v2: '音频', script_v2: '剧本', clip_editor_v2: '剪辑器', prompt: '提示词', image: '图片框', video: '视频资产', audio: '音频资产', image_generation: '图片生成', video_generation: '视频生成', note: '便签',
 }
 const activeRunStatuses = new Set(['submitting', 'queued', 'running', 'saving'])
 
@@ -402,15 +402,43 @@ export function CanvasEditorPage({ canvasID, onBack }: Props) {
         state.moveSelected(delta)
       }
     }
-    function keyup(event: KeyboardEvent) {
+    const onKeyUp = (event: KeyboardEvent) => {
       if (event.code === 'Space') { spacePressedRef.current = false; setSpacePressed(false) }
     }
-    window.addEventListener('keydown', keydown)
-    window.addEventListener('keyup', keyup)
-    // Note: no ref reset here — this effect re-registers on every render and
-    // resetting would drop a held Space key mid-interaction.
-    return () => { window.removeEventListener('keydown', keydown); window.removeEventListener('keyup', keyup) }
+    keyboardHandlersRef.current = { keydown, keyup: onKeyUp }
   })
+
+  const keyboardHandlersRef = useRef<{ keydown: (event: KeyboardEvent) => void; keyup: (event: KeyboardEvent) => void } | null>(null)
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => keyboardHandlersRef.current?.keydown(event)
+    const handleKeyUp = (event: KeyboardEvent) => keyboardHandlersRef.current?.keyup(event)
+    window.addEventListener('keydown', handleKeyDown)
+    window.addEventListener('keyup', handleKeyUp)
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown)
+      window.removeEventListener('keyup', handleKeyUp)
+    }
+  }, [])
+
+  useEffect(() => {
+    const element = viewportRef.current
+    if (!element || !store) return undefined
+    const handleNativeWheel = (event: WheelEvent) => {
+      if ((event.target as Element | null)?.closest('[data-canvas-no-zoom]')) return
+      event.preventDefault()
+      event.stopPropagation()
+      const currentViewport = store.getState().command.present.viewport
+      const rect = element.getBoundingClientRect()
+      const x = event.clientX - rect.left
+      const y = event.clientY - rect.top
+      const worldX = (x - currentViewport.x) / currentViewport.zoom
+      const worldY = (y - currentViewport.y) / currentViewport.zoom
+      const zoom = Math.max(0.05, Math.min(3, currentViewport.zoom * Math.exp(-event.deltaY * 0.0015)))
+      store.getState().setViewport({ x: x - worldX * zoom, y: y - worldY * zoom, zoom })
+    }
+    element.addEventListener('wheel', handleNativeWheel, { passive: false })
+    return () => element.removeEventListener('wheel', handleNativeWheel)
+  }, [store])
 
   const reconcileRemote = useCallback((remote: CreativeCanvas, session: NonNullable<typeof remoteSessionRef.current>) => {
     if (remoteSessionRef.current !== session || activeCanvasIDRef.current !== session.canvasID) return false
@@ -940,8 +968,8 @@ export function CanvasEditorPage({ canvasID, onBack }: Props) {
     <input ref={imageUploadInputRef} hidden type="file" accept="image/*,video/*,audio/*" onChange={(event) => queueImageFrameUpload(event.target.files)} />
     <header className="canvas-editor-header">
       <button type="button" title="返回画布列表" onClick={onBack}><ArrowLeft size={18} /></button>
-      <div><span>{projects.projects.find((project) => project.id === canvas.project_id)?.name ?? '项目'}</span><strong>{canvas.name}</strong></div>
-      <span className="canvas-save-state" data-error={Boolean(saveError)}>{saving ? '保存中' : saveError || (state.command.dirty ? '等待保存' : `已保存 · r${state.command.revision}`)}</span>
+      <div><span>{projects.projects.find((project) => project.id === canvas.project_id)?.name ?? '项目'} · 多模态无限分镜画布</span><strong>{canvas.name}</strong></div>
+      <span className="canvas-save-state" data-error={Boolean(saveError)}>{saving ? '云端同步中...' : saveError || (state.command.dirty ? '等待云端同步' : `已自动云端同步 · r${state.command.revision}`)}</span>
       <div className="canvas-header-actions">
         <button type="button" title="搜索节点" onClick={() => setShowSearch(true)}><Search size={17} /></button>
         <button type="button" title="刷新" onClick={() => void loadCanvas()}><RefreshCw size={17} /></button>
@@ -1156,6 +1184,13 @@ export function CanvasEditorPage({ canvasID, onBack }: Props) {
       }}
     >
       <div className="canvas-grid" style={gridStyle(documentState.viewport)} />
+      {!readOnly ? (
+        <div className="canvas-hud-hint" data-canvas-no-zoom aria-hidden="true">
+          <span className="canvas-hud-hint__dot" />
+          <span>拖拽/空格平移 · 滚轮锚定缩放 · 右键空白处唤出屏幕级节点菜单</span>
+          <b>{Math.round(documentState.viewport.zoom * 100)}%</b>
+        </div>
+      ) : null}
       <div className="canvas-world" data-canvas-world style={{ transform: `translate(${documentState.viewport.x}px, ${documentState.viewport.y}px) scale(${documentState.viewport.zoom})` }}>
         {(documentState.groups ?? []).map((group) => {
           const bounds = canvasGroupBounds(documentState, group)
@@ -1166,12 +1201,19 @@ export function CanvasEditorPage({ canvasID, onBack }: Props) {
           </div>
         })}
         <svg className="canvas-edges" aria-label="画布连接">
+          <defs>
+            <linearGradient id="canvasEdgePulseGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stopColor="#F59E0B" stopOpacity="0.88" />
+              <stop offset="100%" stopColor="#06B6D4" stopOpacity="0.92" />
+            </linearGradient>
+          </defs>
           {documentState.edges.map((edge) => {
             const source = nodeByID.get(edge.source); const target = nodeByID.get(edge.target)
             if (!source || !target) return null
             const path = canvasConnectionGeometry(source, target, canvasHandle(edge.source_handle), canvasHandle(edge.target_handle, 'left')).path
             return <g key={edge.id} data-selected={selectedEdgeSet.has(edge.id)}>
               <path className="canvas-edge-visible" d={path} vectorEffect="non-scaling-stroke" />
+              <path className="canvas-edge-pulse" d={path} vectorEffect="non-scaling-stroke" />
               {!readOnly ? <path className="canvas-edge-hit" data-canvas-edge-hit d={path} vectorEffect="non-scaling-stroke" onPointerDown={(event) => { event.stopPropagation(); store.getState().selectEdges([edge.id]) }} /> : null}
             </g>
           })}
@@ -1256,13 +1298,19 @@ export function CanvasEditorPage({ canvasID, onBack }: Props) {
           }} />
         })}
         {selection ? <div className="canvas-selection-box" style={rectStyle(normalizedRect(selection.start, selection.current))} /> : null}
-        {nodeMenu ? <div className="canvas-node-menu" data-canvas-no-zoom style={{ left: nodeMenu.point.x, top: nodeMenu.point.y }} role="menu" aria-label={nodeMenu.sourceID ? '添加兼容节点' : '添加节点'}>
-          {nodeMenu.options.map((option, index) => {
-          const duplicated = nodeMenu.options.some((other, otherIndex) => otherIndex !== index && other.type === option.type)
-          return <button key={`${option.type}-${option.role ?? ''}`} type="button" role="menuitem" onClick={() => chooseNodeMenuOption(option)}>{nodeTypeIcon(option.type)}<span>{nodeLabels[option.type]}{duplicated ? `（${canvasEdgeRoleLabel(option.role)}）` : ''}</span></button>
-        })}
-        </div> : null}
       </div>
+      {nodeMenu ? (() => {
+        const menuLeft = Math.max(12, Math.min(Math.max(12, viewportSize.width - 210), nodeMenu.point.x * documentState.viewport.zoom + documentState.viewport.x))
+        const menuTop = Math.max(12, Math.min(Math.max(12, viewportSize.height - 296), nodeMenu.point.y * documentState.viewport.zoom + documentState.viewport.y))
+        return (
+          <div className="canvas-node-menu" data-canvas-no-zoom style={{ left: menuLeft, top: menuTop }} role="menu" aria-label={nodeMenu.sourceID ? '添加兼容节点' : '添加节点'}>
+            {nodeMenu.options.map((option, index) => {
+              const duplicated = nodeMenu.options.some((other, otherIndex) => otherIndex !== index && other.type === option.type)
+              return <button key={`${option.type}-${option.role ?? ''}`} type="button" role="menuitem" onClick={() => chooseNodeMenuOption(option)}>{nodeTypeIcon(option.type)}<span>{nodeLabels[option.type]}{duplicated ? `（${canvasEdgeRoleLabel(option.role)}）` : ''}</span></button>
+            })}
+          </div>
+        )
+      })() : null}
       {referencePick ? <div className="canvas-reference-pick" data-canvas-no-zoom role="status">选择画布上的{canvasEdgeRoleLabel(referencePick.role)}素材 <button type="button" onClick={() => setReferencePick(null)}>取消 (Escape)</button></div> : null}
       {!readOnly && !referencePick && state.selectedIDs.length === 1 ? (() => {
         const node = transientNodes.find((item) => item.id === state.selectedIDs[0])
@@ -1279,7 +1327,7 @@ export function CanvasEditorPage({ canvasID, onBack }: Props) {
           const asset = canvasReferenceAsset(source, media)
           return [{ id: edge.id, alias: String(source.payload?.name ?? asset.name), title: media?.asset.name ?? String(source.payload?.title ?? source.payload?.name ?? source.id), asset, role: edge.input_role }]
         })
-        return <div ref={observeConsole} className="canvas-console-anchor" data-canvas-no-zoom style={{ ...canvasConsoleBounds(viewportSize, { x: node.position.x * documentState.viewport.zoom + documentState.viewport.x, y: (node.position.y + node.size.height) * documentState.viewport.zoom + documentState.viewport.y + 20 }, Math.min(consoleHeight, Math.max(0, viewportSize.height - 160))), maxHeight: Math.max(0, viewportSize.height - 160) }}>
+        return <div ref={observeConsole} className="canvas-console-anchor" data-canvas-no-zoom style={{ ...canvasConsoleBounds({ width: viewportSize.width, height: Math.max(220, viewportSize.height - 76) }, { x: node.position.x * documentState.viewport.zoom + documentState.viewport.x, y: (node.position.y + node.size.height) * documentState.viewport.zoom + documentState.viewport.y + 20 }, Math.min(consoleHeight, Math.max(0, viewportSize.height - 160))), maxHeight: Math.max(0, viewportSize.height - 160) }}>
           <CanvasGenerationConsole key={node.id} node={{ ...node, type: node.type as 'image_v2' | 'video_v2' }} draft={asObject(node.payload?.draft)} imageCapability={imageCapability} videoCapability={videoCapability} references={references} estimate={{ estimated_points: estimate?.points, display_points: estimate?.points, valid: valid && !errors.length, sufficient, error: errors[0] || estimate?.error || (valid && !sufficient ? '积分不足，请充值后重试' : undefined) }} run={adaptCanvasRun(runs.find((run) => run.node_id === node.id))} busy={busyNodeID === node.id || runs.some((run) => run.node_id === node.id && activeRunStatuses.has(run.status))} estimating={estimate?.status === 'waiting' || estimate?.status === 'loading'} accessToken={app.session?.token} onPatchDraft={(patch) => store.getState().updateNode(node.id, (current) => ({ ...current, payload: { ...current.payload, draft: { ...asObject(current.payload?.draft), ...patch, quote_token: undefined } } }))} onRestoreReference={async (assetID, originalID) => {
             const sourceID = markedSources.current.get(assetID) ?? store.getState().command.present.edges.filter((edge) => edge.target === node.id).map((edge) => edge.source).find((id) => store.getState().command.present.nodes.some((item) => item.id === id && item.asset_id === assetID))
             const source = store.getState().command.present.nodes.find((item) => item.id === sourceID && item.asset_id === assetID)
@@ -1330,9 +1378,25 @@ export function CanvasEditorPage({ canvasID, onBack }: Props) {
         </div>
       })() : null}
       <div className="canvas-zoom-controls" data-canvas-no-zoom>
-        <button type="button" title="缩小" onClick={() => store.getState().setViewport({ ...documentState.viewport, zoom: Math.max(0.05, documentState.viewport.zoom / 1.2) })}><ZoomOut size={17} /></button>
+        <button type="button" title="缩小" onClick={() => {
+          const vp = documentState.viewport
+          const cx = viewportSize.width / 2
+          const cy = viewportSize.height / 2
+          const worldX = (cx - vp.x) / vp.zoom
+          const worldY = (cy - vp.y) / vp.zoom
+          const nextZoom = Math.max(0.05, vp.zoom / 1.2)
+          store.getState().setViewport({ x: cx - worldX * nextZoom, y: cy - worldY * nextZoom, zoom: nextZoom })
+        }}><ZoomOut size={17} /></button>
         <span>{Math.round(documentState.viewport.zoom * 100)}%</span>
-        <button type="button" title="放大" onClick={() => store.getState().setViewport({ ...documentState.viewport, zoom: Math.min(3, documentState.viewport.zoom * 1.2) })}><ZoomIn size={17} /></button>
+        <button type="button" title="放大" onClick={() => {
+          const vp = documentState.viewport
+          const cx = viewportSize.width / 2
+          const cy = viewportSize.height / 2
+          const worldX = (cx - vp.x) / vp.zoom
+          const worldY = (cy - vp.y) / vp.zoom
+          const nextZoom = Math.min(3, vp.zoom * 1.2)
+          store.getState().setViewport({ x: cx - worldX * nextZoom, y: cy - worldY * nextZoom, zoom: nextZoom })
+        }}><ZoomIn size={17} /></button>
         <button type="button" title="适应视图" onClick={() => fitNodes()}><Focus size={17} /></button>
       </div>
       {!readOnly ? <div className="canvas-command-controls" data-canvas-no-zoom>

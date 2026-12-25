@@ -45,7 +45,7 @@ export function systemSettingsTabFromHash(hash: string): SystemSettingsTab {
 export const systemSettingsSections: Record<SystemSettingsTab, SystemSettingsSection[]> = {
   general: [],
   'point-conversion': [
-    { id: 'rate', label: '人民币积分汇率', description: '每积分对应的人民币金额' },
+    { id: 'rate', label: '积分与美元汇率', description: '每积分对应人民币金额及美元兑人民币汇率' },
   ],
   'attachment-policy': [
     { id: 'image', label: '图片附件', description: '当前生效的上传校验' },

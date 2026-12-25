@@ -2,13 +2,17 @@ package adminconfig
 
 import (
 	"context"
+	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/fatballfish/pic-gallery/internal/config"
 	domainadminconfig "github.com/fatballfish/pic-gallery/internal/domain/adminconfig"
+	"github.com/fatballfish/pic-gallery/internal/domain/directorpreset"
+	"github.com/fatballfish/pic-gallery/internal/domain/textagent"
 	"github.com/fatballfish/pic-gallery/pkg/errs"
 )
 
@@ -158,6 +162,17 @@ func (s *Service) UpdateTab(ctx context.Context, req domainadminconfig.UpdateTab
 			return domainadminconfig.Tab{}, errs.BadRequest(err.Error())
 		}
 	}
+	if req.TabKey == "billing_pricing" {
+		for _, item := range req.Items {
+			if item.ConfigKey == "cny_per_point" || item.ConfigKey == "usd_to_cny" {
+				raw := strings.TrimSpace(fmt.Sprintf("%v", item.ConfigValue["value"]))
+				parsed, parseErr := strconv.ParseFloat(raw, 64)
+				if parseErr != nil || !(parsed > 0) {
+					return domainadminconfig.Tab{}, errs.BadRequest(fmt.Sprintf("%s must be a positive number", item.ConfigKey))
+				}
+			}
+		}
+	}
 
 	nextVersion := current.Version + 1
 	if err := s.store.SaveByCategory(ctx, req.TabKey, nextVersion, req.UpdatedBy, req.Items); err != nil {
@@ -264,7 +279,8 @@ func defaultDefinitions(cfg config.Config) []tabDefinition {
 			Key:  "billing_pricing",
 			Name: "Billing & Pricing",
 			Items: []domainadminconfig.Item{
-				valueItem("billing_pricing", "cny_per_point", cfg.Billing.CNYPerPoint),
+				valueItem("billing_pricing", "cny_per_point", defaultString(cfg.Billing.CNYPerPoint, "0.3125")),
+				valueItem("billing_pricing", "usd_to_cny", defaultString(cfg.Billing.USDToCNY, "6.8")),
 				valueItem("billing_pricing", "auto_base_resolution_default_by_group", cloneMap(cfg.Billing.AutoBaseResolutionDefaultByGroup)),
 				valueItem("billing_pricing", "task_multipliers", cloneMap(cfg.Billing.TaskMultipliers)),
 				valueItem("billing_pricing", "reference_image_extra", map[string]any{
@@ -343,7 +359,121 @@ func defaultDefinitions(cfg config.Config) []tabDefinition {
 				valueItem("payments", "scheduler_state", map[string]any{}),
 			},
 		},
+		{
+			Key:  directorpreset.TabKey,
+			Name: "Visual Director Presets",
+			Items: []domainadminconfig.Item{
+				{
+					ConfigCategory: directorpreset.TabKey,
+					ConfigKey:      directorpreset.ItemsKey,
+					ConfigValue:    directorpreset.EncodeToConfigValue(directorpreset.DefaultPresets()),
+					Scope:          directorpreset.GlobalScope,
+				},
+			},
+		},
+		{
+			Key:  textagent.TabKey,
+			Name: "Text LLM Agents & Scenario Routing",
+			Items: []domainadminconfig.Item{
+				{
+					ConfigCategory: textagent.TabKey,
+					ConfigKey:      textagent.ItemsKey,
+					ConfigValue:    textagent.EncodeToConfigValue(textagent.DefaultAgents()),
+					Scope:          textagent.GlobalScope,
+				},
+			},
+		},
 	}
+}
+
+func (s *Service) GetDirectorPresets(ctx context.Context) ([]directorpreset.Preset, int64, error) {
+	if s == nil {
+		return directorpreset.DefaultPresets(), 1, nil
+	}
+	tab, err := s.GetTab(ctx, directorpreset.TabKey)
+	if err != nil {
+		return directorpreset.DefaultPresets(), 1, nil
+	}
+	for _, item := range tab.Items {
+		if item.ConfigKey == directorpreset.ItemsKey {
+			return directorpreset.DecodeFromConfigValue(item.ConfigValue), tab.Version, nil
+		}
+	}
+	return directorpreset.DefaultPresets(), tab.Version, nil
+}
+
+func (s *Service) UpdateDirectorPresets(ctx context.Context, version int64, presets []directorpreset.Preset, updatedBy int64) ([]directorpreset.Preset, int64, error) {
+	normalized, err := directorpreset.ValidateAndNormalize(presets)
+	if err != nil {
+		return nil, 0, errs.BadRequest(err.Error())
+	}
+	updated, err := s.UpdateTab(ctx, domainadminconfig.UpdateTabRequest{
+		TabKey:    directorpreset.TabKey,
+		Version:   version,
+		UpdatedBy: updatedBy,
+		Items: []domainadminconfig.Item{
+			{
+				ConfigCategory: directorpreset.TabKey,
+				ConfigKey:      directorpreset.ItemsKey,
+				ConfigValue:    directorpreset.EncodeToConfigValue(normalized),
+				Scope:          directorpreset.GlobalScope,
+			},
+		},
+	})
+	if err != nil {
+		return nil, 0, err
+	}
+	for _, item := range updated.Items {
+		if item.ConfigKey == directorpreset.ItemsKey {
+			return directorpreset.DecodeFromConfigValue(item.ConfigValue), updated.Version, nil
+		}
+	}
+	return normalized, updated.Version, nil
+}
+
+func (s *Service) GetTextAgents(ctx context.Context) ([]textagent.AgentConfig, int64, error) {
+	if s == nil {
+		return textagent.DefaultAgents(), 1, nil
+	}
+	tab, err := s.GetTab(ctx, textagent.TabKey)
+	if err != nil {
+		return textagent.DefaultAgents(), 1, nil
+	}
+	for _, item := range tab.Items {
+		if item.ConfigKey == textagent.ItemsKey {
+			return textagent.DecodeFromConfigValue(item.ConfigValue), tab.Version, nil
+		}
+	}
+	return textagent.DefaultAgents(), tab.Version, nil
+}
+
+func (s *Service) UpdateTextAgents(ctx context.Context, version int64, agents []textagent.AgentConfig, updatedBy int64) ([]textagent.AgentConfig, int64, error) {
+	normalized, err := textagent.ValidateAndNormalize(agents)
+	if err != nil {
+		return nil, 0, errs.BadRequest(err.Error())
+	}
+	updated, err := s.UpdateTab(ctx, domainadminconfig.UpdateTabRequest{
+		TabKey:    textagent.TabKey,
+		Version:   version,
+		UpdatedBy: updatedBy,
+		Items: []domainadminconfig.Item{
+			{
+				ConfigCategory: textagent.TabKey,
+				ConfigKey:      textagent.ItemsKey,
+				ConfigValue:    textagent.EncodeToConfigValue(normalized),
+				Scope:          textagent.GlobalScope,
+			},
+		},
+	})
+	if err != nil {
+		return nil, 0, err
+	}
+	for _, item := range updated.Items {
+		if item.ConfigKey == textagent.ItemsKey {
+			return textagent.DecodeFromConfigValue(item.ConfigValue), updated.Version, nil
+		}
+	}
+	return normalized, updated.Version, nil
 }
 
 func defaultInt(value, fallback int) int {

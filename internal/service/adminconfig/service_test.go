@@ -40,6 +40,7 @@ func TestListTabsReturnsDefaultRuntimeConfig(t *testing.T) {
 	}
 
 	found := false
+	foundUSD := false
 	for _, item := range billingTab.Items {
 		if item.ConfigKey == "cny_per_point" {
 			if got := item.ConfigValue["value"]; got != "0.3125" {
@@ -47,9 +48,18 @@ func TestListTabsReturnsDefaultRuntimeConfig(t *testing.T) {
 			}
 			found = true
 		}
+		if item.ConfigKey == "usd_to_cny" {
+			if got := item.ConfigValue["value"]; got != "6.8" {
+				t.Fatalf("unexpected usd_to_cny value %#v", item.ConfigValue)
+			}
+			foundUSD = true
+		}
 	}
 	if !found {
 		t.Fatalf("expected cny_per_point item in billing tab")
+	}
+	if !foundUSD {
+		t.Fatalf("expected usd_to_cny item in billing tab")
 	}
 	assertTabMissing(t, tabs, "routing_models")
 	assertTabMissing(t, tabs, "docs")
@@ -58,6 +68,7 @@ func TestListTabsReturnsDefaultRuntimeConfig(t *testing.T) {
 		"cny_per_point",
 		"reference_image_extra",
 		"task_multipliers",
+		"usd_to_cny",
 	})
 	assertTabKeys(t, tabs, "openai_compat", []string{"openai_compat_model_map"})
 	assertTabKeys(t, tabs, "generation_limits", []string{

@@ -7445,6 +7445,9 @@ components:
           enum:
             - image_v2
             - video_v2
+            - audio_v2
+            - script_v2
+            - clip_editor_v2
             - prompt
             - image
             - video
@@ -7533,6 +7536,8 @@ components:
             - reference_video
             - reference_audio
             - result
+            - script_context
+            - clip_track
         ordinal:
           type: integer
           minimum: 0

@@ -38,12 +38,17 @@ func DefaultPolicy() Policy {
 		AllowedFormats: map[MediaType][]string{
 			MediaTypeImage: {"jpg", "jpeg", "png", "webp"},
 			MediaTypeVideo: {"mp4"},
-			MediaTypeAudio: {"mp3", "m4a", "wav"},
+			MediaTypeAudio: {"mp3", "m4a", "wav", "aac", "ogg", "webm"},
 		},
 		AllowedMIMETypes: map[MediaType][]string{
 			MediaTypeImage: {"image/jpeg", "image/png", "image/webp"},
 			MediaTypeVideo: {"video/mp4"},
-			MediaTypeAudio: {"audio/mpeg", "audio/mp4", "audio/x-m4a", "audio/wav", "audio/x-wav"},
+			MediaTypeAudio: {
+				"audio/mpeg", "audio/mp3",
+				"audio/mp4", "audio/x-m4a", "audio/m4a", "audio/aac",
+				"audio/wav", "audio/x-wav", "audio/wave", "audio/vnd.wave",
+				"audio/ogg", "audio/webm",
+			},
 		},
 		AllowedVideoCodecs:       []string{"h264", "avc", "avc1", "h265", "hevc"},
 		AllowedVideoAudioCodecs:  []string{"aac", "mp3"},

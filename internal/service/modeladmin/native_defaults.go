@@ -40,6 +40,9 @@ func validateNativeDefaults(extra map[string]any, adapter, model string) error {
 		if adapter == nativeimage.AdapterSeedream {
 			model = "doubao-seedream-5-0-pro-260628"
 		}
+		if adapter == nativeimage.AdapterBanana {
+			model = "gemini-3.1-flash-image"
+		}
 	}
 	profile, ok := nativeimage.ProfileForModel(model)
 	if !ok || profile.Adapter != adapter {

@@ -130,15 +130,15 @@ func rejectInactiveUser(user domainauth.User) *errs.Error {
 func (s *Service) oidcCreateUserLocked(email string, identity OIDCLoginInput) domainauth.User {
 	now := time.Now()
 	user := domainauth.User{
-		Email:         email,
-		Nickname:      oidcNickname(identity, email),
-		Status:        "active",
-		GroupCode:     "basic",
-		GroupCodes:    []string{"basic"},
+		Email:           email,
+		Nickname:        oidcNickname(identity, email),
+		Status:          "active",
+		GroupCode:       "basic",
+		GroupCodes:      []string{"basic"},
 		GroupMultiplier: s.userMultiplierFor("basic"),
-		DefaultLocale: "zh-CN",
-		Theme:         "system",
-		CreatedAt:     now,
+		DefaultLocale:   "zh-CN",
+		Theme:           "system",
+		CreatedAt:       now,
 	}
 	if identity.EmailVerified {
 		user.EmailVerifiedAt = &now

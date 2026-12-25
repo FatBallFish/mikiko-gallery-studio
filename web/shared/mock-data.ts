@@ -128,6 +128,7 @@ export const initialConfig: ConfigItem[] = [
   { tab: 'Generation Limits', key: 'max_image_count', value: '{"value":4}', draft_value: '{"value":4}', state: 'active', version: 7, description: '模型未单独配置时的单次上游请求容量' },
   { tab: 'Generation Limits', key: 'reference_image_max_count', value: '{"value":3}', draft_value: '{"value":3}', state: 'active', version: 4, description: '参考图最大数量' },
   { tab: 'Billing & Pricing', key: 'cny_per_point', value: '{"value":"0.31250"}', draft_value: '{"value":"0.31250"}', state: 'active', version: 9, description: '人民币兑换积分比例' },
+  { tab: 'Billing & Pricing', key: 'usd_to_cny', value: '{"value":"6.8"}', draft_value: '{"value":"6.8"}', state: 'active', version: 9, description: '美元兑人民币汇率' },
   { tab: 'Billing & Pricing', key: 'task_multipliers', value: '{"value":{"text_to_image":"1.00000","image_edit":"1.25000"}}', draft_value: '{"value":{"text_to_image":"1.00000","image_edit":"1.25000"}}', state: 'active', version: 9, description: '任务类型倍率' },
   { tab: 'OpenAI Compatibility', key: 'openai_compat_model_map', value: '{"value":{"gpt-image-2":"plus"}}', draft_value: '{"value":{"gpt-image-2":"plus"}}', state: 'active', version: 3, description: 'OpenAI 兼容模型 ID 到路由模型 code 的映射' },
   { tab: 'Auth & Security', key: 'access_token_ttl_sec', value: '{"value":600}', draft_value: '{"value":600}', state: 'active', version: 2, description: 'Access Token 有效期' },

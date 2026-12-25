@@ -93,7 +93,7 @@ func estimateNative(req domainbilling.EstimateRequest, resolved modelhub.Resolve
 		} else {
 			switch strings.ToUpper(resolved.ResolvedSize) {
 			case "1K":
-				if cfg.Profile.Adapter == nativeimage.AdapterQwen {
+				if cfg.Profile.Adapter == nativeimage.AdapterQwen || cfg.Profile.Adapter == nativeimage.AdapterBanana {
 					pixels = 1024 * 1024
 				} else {
 					pixels = 1280 * 960
@@ -102,6 +102,8 @@ func estimateNative(req domainbilling.EstimateRequest, resolved modelhub.Resolve
 				pixels = 1536 * 1024
 			case "2K":
 				pixels = 2048 * 2048
+			case "4K":
+				pixels = 4096 * 4096
 			}
 		}
 		if pixels > n.ReservedPixels {

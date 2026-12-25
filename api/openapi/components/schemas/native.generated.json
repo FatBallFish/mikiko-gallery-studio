@@ -1285,6 +1285,12 @@
         "fallback_count": {
           "type": "integer"
         },
+        "finished_at": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
         "gross_margin": {
           "type": "string"
         },
@@ -1353,6 +1359,36 @@
               "type": [
                 "null",
                 "array"
+              ]
+            },
+            "banana": {
+              "additionalProperties": false,
+              "properties": {
+                "auth_mode": {
+                  "type": "string"
+                },
+                "response_modalities": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": [
+                    "null",
+                    "array"
+                  ]
+                },
+                "route_mode": {
+                  "type": "string"
+                },
+                "temperature": {
+                  "type": [
+                    "null",
+                    "number"
+                  ]
+                }
+              },
+              "type": [
+                "null",
+                "object"
               ]
             },
             "negative_prompt": {
@@ -1693,6 +1729,12 @@
         },
         "size_mode": {
           "type": "string"
+        },
+        "started_at": {
+          "type": [
+            "null",
+            "string"
+          ]
         },
         "status": {
           "type": "string"
@@ -3871,6 +3913,12 @@
         "fallback_count": {
           "type": "integer"
         },
+        "finished_at": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
         "gross_margin": {
           "type": "string"
         },
@@ -3939,6 +3987,36 @@
               "type": [
                 "null",
                 "array"
+              ]
+            },
+            "banana": {
+              "additionalProperties": false,
+              "properties": {
+                "auth_mode": {
+                  "type": "string"
+                },
+                "response_modalities": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": [
+                    "null",
+                    "array"
+                  ]
+                },
+                "route_mode": {
+                  "type": "string"
+                },
+                "temperature": {
+                  "type": [
+                    "null",
+                    "number"
+                  ]
+                }
+              },
+              "type": [
+                "null",
+                "object"
               ]
             },
             "negative_prompt": {
@@ -4279,6 +4357,12 @@
         },
         "size_mode": {
           "type": "string"
+        },
+        "started_at": {
+          "type": [
+            "null",
+            "string"
+          ]
         },
         "status": {
           "type": "string"
@@ -5509,6 +5593,15 @@
                         "adapter": {
                           "type": "string"
                         },
+                        "aspect_ratios": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": [
+                            "null",
+                            "array"
+                          ]
+                        },
                         "input_formats": {
                           "items": {
                             "type": "string"
@@ -5768,6 +5861,15 @@
                 "properties": {
                   "adapter": {
                     "type": "string"
+                  },
+                  "aspect_ratios": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "null",
+                      "array"
+                    ]
                   },
                   "input_formats": {
                     "items": {
@@ -6398,6 +6500,12 @@
               "fallback_count": {
                 "type": "integer"
               },
+              "finished_at": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
               "gross_margin": {
                 "type": "string"
               },
@@ -6466,6 +6574,36 @@
                     "type": [
                       "null",
                       "array"
+                    ]
+                  },
+                  "banana": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "auth_mode": {
+                        "type": "string"
+                      },
+                      "response_modalities": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": [
+                          "null",
+                          "array"
+                        ]
+                      },
+                      "route_mode": {
+                        "type": "string"
+                      },
+                      "temperature": {
+                        "type": [
+                          "null",
+                          "number"
+                        ]
+                      }
+                    },
+                    "type": [
+                      "null",
+                      "object"
                     ]
                   },
                   "negative_prompt": {
@@ -6806,6 +6944,12 @@
               },
               "size_mode": {
                 "type": "string"
+              },
+              "started_at": {
+                "type": [
+                  "null",
+                  "string"
+                ]
               },
               "status": {
                 "type": "string"

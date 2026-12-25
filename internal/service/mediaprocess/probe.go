@@ -154,7 +154,7 @@ func normalizeProbeFormat(names []string, inputPath string) (container, format s
 			return imageFormat, imageFormat
 		case "jpeg_pipe":
 			return "jpg", "jpg"
-		case "mp3", "wav", "webp", "png", "gif", "jpeg", "jpg", "bmp", "tiff", "heic", "heif":
+		case "mp3", "wav", "aac", "ogg", "webm", "webp", "png", "gif", "jpeg", "jpg", "bmp", "tiff", "heic", "heif":
 			if name == "jpeg" {
 				name = "jpg"
 			}

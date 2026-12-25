@@ -3,6 +3,7 @@ import { Copy, Edit, FilePlus2, Film, Image as ImageIcon, MoreHorizontal, Refres
 import type { CreativeCanvas } from '../../../../shared/api-types'
 import { userApi } from '../../../../shared/user-api'
 import { EmptyState, ErrorState, Modal, useApp } from '../../components'
+import { SpotlightCard } from '../../ui/reactbits'
 import { ProjectSelector, useProjects } from '../../ProjectContext'
 import { errorMessage } from '../../useApiResource'
 import './canvas.css'
@@ -166,11 +167,16 @@ export function CanvasListPage({ onOpen }: { onOpen: (canvasID: string) => void 
 
       <div className="cv-templates" aria-label="新建画布">
         {templates.map((item) => (
-          <button key={item.template} className="cv-template" type="button" disabled={!projects.selectedProjectID || busy.startsWith('create:')} onClick={() => void create(item.template)}>
-            <i aria-hidden="true">{item.icon}</i>
-            <div><strong>{item.title}</strong><span>{item.detail}</span></div>
-            <Sparkles size={14} strokeWidth={1.5} aria-hidden="true" />
-          </button>
+          <SpotlightCard
+            key={item.template}
+            spotlightColor={item.template === 'image_to_video' ? 'var(--u-spotlight-cyan)' : 'var(--u-spotlight)'}
+          >
+            <button className="cv-template !w-full !border-0 !bg-transparent" type="button" disabled={!projects.selectedProjectID || busy.startsWith('create:')} onClick={() => void create(item.template)}>
+              <i aria-hidden="true">{item.icon}</i>
+              <div className="flex-1"><strong>{item.title}</strong><span>{item.detail}</span></div>
+              <Sparkles size={14} strokeWidth={1.5} className="text-[var(--u-accent-text)]" aria-hidden="true" />
+            </button>
+          </SpotlightCard>
         ))}
       </div>
 
@@ -198,28 +204,30 @@ export function CanvasListPage({ onOpen }: { onOpen: (canvasID: string) => void 
       {items.length ? (
         <div className="u-grid u-grid--projects" aria-busy={loading}>
           {items.map((item) => (
-            <div className="acct-canvas-card" key={item.id}>
-              <article className="u-card">
-                <button className="cv-card__preview canvas-list-preview" type="button" onClick={() => onOpen(item.id)} aria-label={`打开 ${item.name}`}>
-                  <CanvasPreview item={item} />
-                </button>
-                <div className="cv-card__foot">
-                  <button className="acct-canvas-title" type="button" onClick={() => onOpen(item.id)}>
-                    <strong>{item.name}</strong>
-                    <span className="u-meta">
-                      {item.node_count} 个节点 · {item.running_task_count ? `${item.running_task_count} 个任务运行中` : formatUpdated(item.updated_at)}
-                    </span>
+            <div className="acct-canvas-card relative" key={item.id}>
+              <SpotlightCard>
+                <article className="u-card !border-0 !bg-transparent">
+                  <button className="cv-card__preview canvas-list-preview" type="button" onClick={() => onOpen(item.id)} aria-label={`打开 ${item.name}`}>
+                    <CanvasPreview item={item} />
                   </button>
-                  <div style={{ display: 'flex', gap: 5, flex: 'none' }}>
-                    <button className="u-icon-btn" type="button" aria-label="重命名" title="重命名" disabled={busy === item.id} onClick={() => openRename(item)}>
-                      <Edit size={15} strokeWidth={1.6} aria-hidden="true" />
+                  <div className="cv-card__foot">
+                    <button className="acct-canvas-title text-left" type="button" onClick={() => onOpen(item.id)}>
+                      <strong className="block text-sm font-semibold text-[var(--u-text)]">{item.name}</strong>
+                      <span className="u-meta">
+                        {item.node_count} 个节点 · {item.running_task_count ? `${item.running_task_count} 个任务运行中` : formatUpdated(item.updated_at)}
+                      </span>
                     </button>
-                    <button className="u-icon-btn" type="button" aria-label="更多操作" title="更多操作" aria-haspopup="menu" aria-expanded={menuID === item.id} onClick={() => setMenuID((current) => current === item.id ? '' : item.id)}>
-                      <MoreHorizontal size={16} strokeWidth={1.6} aria-hidden="true" />
-                    </button>
+                    <div style={{ display: 'flex', gap: 5, flex: 'none' }}>
+                      <button className="u-icon-btn" type="button" aria-label="重命名" title="重命名" disabled={busy === item.id} onClick={() => openRename(item)}>
+                        <Edit size={15} strokeWidth={1.6} aria-hidden="true" />
+                      </button>
+                      <button className="u-icon-btn" type="button" aria-label="更多操作" title="更多操作" aria-haspopup="menu" aria-expanded={menuID === item.id} onClick={() => setMenuID((current) => current === item.id ? '' : item.id)}>
+                        <MoreHorizontal size={16} strokeWidth={1.6} aria-hidden="true" />
+                      </button>
+                    </div>
                   </div>
-                </div>
-              </article>
+                </article>
+              </SpotlightCard>
               {menuID === item.id ? (
                 <>
                   <div className="acct-canvas-menu-backdrop" aria-hidden="true" onClick={() => setMenuID('')} />

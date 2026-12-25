@@ -1,4 +1,8 @@
 import { RouteImagePricingFields } from './RouteImagePricingFields'
+import { AdminCollapsibleSection, AdminNumberInput, AdminSearchInput, AdminSelect } from '../ui/adminPrimitives'
+import { AdminSpotlightCard } from '../ui/reactbits'
+import { RouteProfitCalculatorPanel } from './RouteProfitCalculatorPanel'
+import { modelIconSrc } from '../../../shared/modelIcons'
 import { routeImageCapabilities, routeImagePricingErrors, routeImagePricingAvailability, confirmPricingTransition, legacyRoutePriceErrors, type RouteImageCapabilities } from './routeImagePricing'
 import type { ImagePricingConfig } from '../../../shared/api-types'
 import { adminNativeImageProfile } from './adminModelMedia'
@@ -15,6 +19,7 @@ import type {
   ModelAccountModel,
   RouteModel,
   RouteModelCandidate,
+  RouteModelGroupRecord,
   RouteModelMediaType,
   RouteModelPrice,
   RouteModelVisibility,
@@ -23,7 +28,7 @@ import type {
 import { cn } from '../../../shared/classnames'
 import { ApiError } from '../../../shared/http-client'
 import { adminApi } from '../../../shared/admin-api'
-import { Trash2 } from 'lucide-react'
+import { Calculator, Layers, Plus, Trash2 } from 'lucide-react'
 import {
   AdminTabs,
   Badge,
@@ -99,9 +104,9 @@ const imageTaskOptions: Array<{ value: ImageTaskType; label: string }> = [
 const imageTaskLabel = (task: string) => imageTaskOptions.find((option) => option.value === task)?.label ?? task
 const baseResolutionOrder = ['1K', '2K', '4K']
 const roundingOptions = ['1', '5', '10']
-const videoResolutionOptions = ['480p', '720p', '768p', '1080p', '2k']
+const videoResolutionOptions = ['480p', '720p', '768p', '1080p', '2k', '4k']
 const videoRatioOptions = ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9', 'adaptive']
-const videoDurationOptions = ['4', '5', '8', '10', '12', '15']
+const videoDurationOptions = ['2', '3', '4', '5', '6', '8', '10', '12', '15', '20', '30', '45']
 
 const routingClasses = {
   actionRow: 'flex flex-wrap items-center gap-2',
@@ -148,10 +153,13 @@ function MediaRoutingPanel({ media, onFeedback }: { media: RouteModelMediaType; 
   const [candidateDialog, setCandidateDialog] = useState<CandidateDialog | null>(null)
   const [selectedRouteId, setSelectedRouteId] = useState('')
   const [query, setQuery] = useState('')
+  const [activeGroupFilter, setActiveGroupFilter] = useState('all')
+  const [routeModelGroups, setRouteModelGroups] = useState<RouteModelGroupRecord[]>([])
   const [saving, setSaving] = useState(false)
   const [mutationError, setMutationError] = useState<string | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null)
   const [deleting, setDeleting] = useState(false)
+  const [hasLoadedOnce, setHasLoadedOnce] = useState(false)
   const requestGuard = useRef(createLatestListRequestGuard()).current
 
   const load = async (preferredRouteId?: string) => {
@@ -178,6 +186,7 @@ function MediaRoutingPanel({ media, onFeedback }: { media: RouteModelMediaType; 
       setCandidates(Object.fromEntries(candidatePairs))
       setPrices(nextPrices.filter((price) => mediaRouteIDs.has(String(price.route_model_id))))
       setVideoSnapshot(nextVideoSnapshot)
+      setHasLoadedOnce(true)
       setSelectedRouteId((current) => {
         const preferred = preferredRouteId || current
         return mediaRoutes.some((route) => String(route.id) === preferred) ? preferred : String(mediaRoutes[0]?.id ?? '')
@@ -192,6 +201,10 @@ function MediaRoutingPanel({ media, onFeedback }: { media: RouteModelMediaType; 
   }
 
   useEffect(() => {
+    setRouteEditor(null)
+    setCandidateDialog(null)
+    setQuery('')
+    setActiveGroupFilter('all')
     void load()
     return () => requestGuard.invalidate()
   }, [media])
@@ -204,7 +217,7 @@ function MediaRoutingPanel({ media, onFeedback }: { media: RouteModelMediaType; 
       route,
       candidates: effectiveRouteCandidates(candidates[String(route.id)] ?? route.candidates ?? [], accountModels, modelAccounts),
       prices: prices.filter((price) => String(price.route_model_id) === String(route.id)),
-      imageCapability: routeImageCapabilities(candidates[String(route.id)] ?? route.candidates ?? [], accountModels, modelAccounts),
+      imageCapability: route.media_type === 'image' ? routeImageCapabilities(candidates[String(route.id)] ?? route.candidates ?? [], accountModels, modelAccounts) : undefined,
       videoConfig: videoSnapshot?.routes.find((item) => String(item.route_model_id) === String(route.id)),
       videoImpacts: videoSnapshot?.impacts ?? [],
     }).state !== 'ready').length,
@@ -217,14 +230,25 @@ function MediaRoutingPanel({ media, onFeedback }: { media: RouteModelMediaType; 
   ], [media, routes.length, totals, videoSnapshot?.routes.length])
   const visibleRoutes = useMemo(() => {
     const keyword = query.trim().toLowerCase()
-    if (!keyword) return routes
-    return routes.filter((row) => [
-      row.name,
-      row.code,
-      row.description,
-      routeGroupNames(row.group_ids, groups),
-    ].filter(Boolean).some((value) => String(value).toLowerCase().includes(keyword)))
-  }, [groups, query, routes])
+    const groupedIds = new Set<string>()
+    routeModelGroups.forEach((g) => (g.route_model_ids ?? []).forEach((rid) => groupedIds.add(String(rid))))
+    const activeGroup = activeGroupFilter !== 'all' && activeGroupFilter !== 'ungrouped'
+      ? routeModelGroups.find((g) => String(g.id) === activeGroupFilter)
+      : undefined
+    const activeGroupMemberIds = activeGroup ? new Set((activeGroup.route_model_ids ?? []).map(String)) : null
+
+    return routes.filter((row) => {
+      if (activeGroupFilter === 'ungrouped' && groupedIds.has(String(row.id))) return false
+      if (activeGroupMemberIds && !activeGroupMemberIds.has(String(row.id))) return false
+      if (!keyword) return true
+      return [
+        row.name,
+        row.code,
+        row.description,
+        routeGroupNames(row.group_ids, groups),
+      ].filter(Boolean).some((value) => String(value).toLowerCase().includes(keyword))
+    })
+  }, [activeGroupFilter, groups, query, routeModelGroups, routes])
   useEffect(() => {
     if (visibleRoutes.length && !visibleRoutes.some((route) => String(route.id) === selectedRouteId)) {
       setSelectedRouteId(String(visibleRoutes[0].id))
@@ -439,51 +463,75 @@ function MediaRoutingPanel({ media, onFeedback }: { media: RouteModelMediaType; 
     }
   }
 
-  if (loading && !routes.length) return <LoadingBlock label="载入模型路由" />
-  if (error && !routes.length) return <ErrorBlock message={error} onRetry={load} />
+  if (loading && !hasLoadedOnce && !routes.length) return <LoadingBlock label="载入模型路由" />
+  if (error && !hasLoadedOnce && !routes.length) return <ErrorBlock message={error} onRetry={load} />
 
   return (
-    <section className="a-page-stack">
+    <section className="a-page-stack relative">
       <PageHeader
         eyebrow="Model Routing"
         title="路由模型"
         description={media === 'video'
-          ? '视频路由使用候选厂商原生费率、分辨率映射与最低任务积分；销售价由系统推导，不允许手工填写每秒售价。'
-          : '图片路由按生成、编辑、拆层操作统一维护销售价格，支持按张与平台像素 Token；可配置范围由有效候选能力决定，缺价会阻断。'}
-        primaryAction={<Button variant="primary" size="sm" onClick={openNewRoute}>{media === 'video' ? '新增视频路由' : '新增图片路由'}</Button>}
+          ? '左侧按展示分组快速定位虚拟路由，右侧聚焦完成「候选真实模型绑定」与「原生费率 / 实时毛利测算」。'
+          : '左侧按展示分组快速定位虚拟路由，右侧聚焦完成「候选真实模型绑定」与「统一定价 / 实时毛利测算」。'}
+        primaryAction={<Button variant="primary" size="sm" onClick={openNewRoute}><Plus className="size-4" />{media === 'video' ? '新增视频路由' : '新增图片路由'}</Button>}
         secondaryActions={<RefreshIconButton label="刷新路由模型" refreshing={loading} onClick={() => void load()} />}
       />
       <AdminMediaTabs route="routing" value={media} />
       {media === 'video' ? <VideoConfigurationImpact context="routing" /> : null}
-      <RouteModelGroupsPanel media={media} routes={routes} onFeedback={onFeedback} onChanged={() => void load()} />
       {error ? <InlineFeedback tone="danger" message={`路由模型刷新失败：${error}`} /> : null}
+      {notice ? <span className="sr-only" role="status">{notice}</span> : null}
+
       <MetricStrip metrics={summaryMetrics} />
+
       <FilterToolbar
+        leadingSlot={(
+          <RouteModelGroupsPanel
+            media={media}
+            routes={routes}
+            activeGroupFilter={activeGroupFilter}
+            onGroupFilterChange={setActiveGroupFilter}
+            onGroupsLoaded={setRouteModelGroups}
+            onFeedback={onFeedback}
+            onChanged={() => void load()}
+          />
+        )}
         fields={[{
           key: 'query',
-          label: '搜索路由',
+          label: '筛选路由',
           primary: true,
           minWidth: '240px',
           maxWidth: '420px',
-          control: <input value={query} onChange={(event) => setQuery(event.target.value)} className="a-input" placeholder="名称、代码或分组" aria-label="搜索路由名称或代码" />,
+          control: (
+            <AdminSearchInput
+              value={query}
+              onValueChange={setQuery}
+              placeholder="输入路由名称、代码或可见分组..."
+              ariaLabel="搜索路由名称或代码"
+            />
+          ),
         }]}
-        resultSummary={`共 ${routes.length} 个路由 · 当前显示 ${visibleRoutes.length} 个`}
+        actions={
+          (query || activeGroupFilter !== 'all') ? (
+            <Button variant="ghost" size="sm" onClick={() => { setQuery(''); setActiveGroupFilter('all') }}>
+              重置筛选
+            </Button>
+          ) : undefined
+        }
+        resultSummary={`共 ${routes.length} 条路由 · 当前显示 ${visibleRoutes.length} 条`}
       />
-      <InlineFeedback tone={totals.blocked ? 'warning' : 'success'} message={notice} />
+
       {!routes.length ? <EmptyBlock title="暂无路由模型" detail="创建路由模型后继续配置候选真实模型、可见范围和价格。" action={<Button variant="primary" size="sm" onClick={openNewRoute}>{media === 'video' ? '新增视频路由' : '新增图片路由'}</Button>} /> : null}
-      {routes.length && !visibleRoutes.length ? <EmptyBlock title="未找到路由模型" detail="换一个名称、代码或分组关键词再试。" /> : null}
+      {routes.length && !visibleRoutes.length ? <EmptyBlock title="当前筛选下暂无路由模型" detail="可切换上方展示分组胶囊，或清空搜索关键词。" action={<Button variant="secondary" size="sm" onClick={() => { setQuery(''); setActiveGroupFilter('all') }}>显示全部路由</Button>} /> : null}
       {visibleRoutes.length ? (
         <div className="rt-layout" data-admin-routing-workspace>
-          <section className="a-panel a-panel--flush">
-            <div className="a-panel__head" style={{ padding: '13px 15px' }}>
-              <div><h2 style={{ fontSize: 13 }}>{media === 'video' ? '视频路由列表' : '图片路由列表'}</h2></div>
-              <span className="a-hint">{visibleRoutes.length}</span>
-            </div>
-            <div style={{ padding: '11px 13px', borderBottom: '1px solid var(--a-line)' }}>
-              <div className="a-search">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
-                <input className="a-input a-input--sm" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索名称 / 代码 / 分组" />
+          <section className="a-panel a-panel--flush rt-nav-panel">
+            <div className="a-panel__head rt-nav-panel__head">
+              <div>
+                <h2>{media === 'video' ? '视频路由目录' : '图片路由目录'}</h2>
+                <p>点击选择需要配置的虚拟路由模型</p>
               </div>
+              <span className="a-badge">{visibleRoutes.length}</span>
             </div>
             <div className="rt-list">
               {visibleRoutes.map((route) => {
@@ -492,27 +540,44 @@ function MediaRoutingPanel({ media, onFeedback }: { media: RouteModelMediaType; 
                   route,
                   candidates: effectiveRouteCandidates(routeCandidateList, accountModels, modelAccounts),
                   prices: prices.filter((price) => String(price.route_model_id) === String(route.id)),
-                  imageCapability: routeImageCapabilities(routeCandidateList, accountModels, modelAccounts),
-            videoConfig: videoSnapshot?.routes.find((item) => String(item.route_model_id) === String(route.id)),
+                  imageCapability: route.media_type === 'image' ? routeImageCapabilities(routeCandidateList, accountModels, modelAccounts) : undefined,
+                  videoConfig: videoSnapshot?.routes.find((item) => String(item.route_model_id) === String(route.id)),
                   videoImpacts: videoSnapshot?.impacts ?? [],
                 })
                 const active = String(route.id) === selectedRouteId
+                const readyOk = readiness.state === 'ready'
                 return (
-                  <button key={String(route.id)} className={cn('rt-item', active && 'is-active')} type="button" aria-pressed={active} onClick={() => setSelectedRouteId(String(route.id))}>
-                    <span className="rt-item__head"><strong>{route.name}</strong><RouteBadge badge={readiness} /></span>
-                    <span>{route.code} · {routeCandidateList.length} 个候选</span>
+                  <button
+                    key={String(route.id)}
+                    className={cn('rt-item rt-nav-card', active && 'is-active')}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setSelectedRouteId(String(route.id))}
+                  >
+                    <span className="rt-nav-card__icon">
+                      <img src={modelIconSrc(route.icon_key, route.icon_svg)} alt="" width={20} height={20} />
+                    </span>
+                    <span className="rt-nav-card__copy">
+                      <span className="rt-item__head">
+                        <strong>{route.name}</strong>
+                        <i
+                          className={cn('rt-nav-card__dot', readyOk ? 'is-ready' : 'is-warn')}
+                          title={readiness.label}
+                        />
+                      </span>
+                      <span className="rt-nav-card__meta">
+                        <code>{route.code}</code> · {routeCandidateList.length} 候选 · {routeVisibilityBadge(route.visibility).label}
+                      </span>
+                    </span>
                   </button>
                 )
               })}
-            </div>
-            <div className="a-pager" style={{ padding: '10px 13px' }}>
-              <span className="a-pager__info">共 {visibleRoutes.length} 条路由</span>
-              <span className="a-pager__btn is-active">1</span>
             </div>
           </section>
           {selectedRoute ? (
             <RouteDetailWorkspace
               route={selectedRoute}
+              routeModelGroups={routeModelGroups}
               groups={groups}
               candidates={routeCandidates}
               prices={routePrices}
@@ -521,6 +586,23 @@ function MediaRoutingPanel({ media, onFeedback }: { media: RouteModelMediaType; 
               videoConfig={routeVideoConfig}
               videoImpacts={media === 'video' ? videoSnapshot?.impacts ?? [] : []}
               rateCards={videoSnapshot?.rate_cards ?? []}
+              onQuickApplyImagePricing={async (recommended) => {
+                await adminApi.updateRouteModel(selectedRoute.id, {
+                  code: selectedRoute.code,
+                  name: selectedRoute.name,
+                  description: selectedRoute.description ?? '',
+                  visibility: selectedRoute.visibility,
+                  media_type: selectedRoute.media_type,
+                  enabled: selectedRoute.enabled,
+                  sort_order: selectedRoute.sort_order,
+                  group_ids: selectedRoute.group_ids ?? [],
+                  icon_key: selectedRoute.icon_key ?? '',
+                  icon_svg: selectedRoute.icon_svg ?? '',
+                  image_pricing: recommended,
+                })
+                onFeedback('建议图片售价已保存生效', selectedRoute.name)
+                await load(String(selectedRoute.id))
+              }}
               onEditRoute={(tab) => openEditRoute(selectedRoute, tab)}
               onAddCandidate={() => { setMutationError(null); setCandidateDialog(newCandidateDialog(selectedRoute, eligibleAccountModels)) }}
               onEditCandidate={(candidate) => { setMutationError(null); setCandidateDialog(editCandidateDialog(selectedRoute, candidate)) }}
@@ -572,7 +654,7 @@ function MediaRoutingPanel({ media, onFeedback }: { media: RouteModelMediaType; 
                 <LedgerField label="可见范围"><select className="a-select" value={routeEditor.visibility} onChange={(event) => setRouteEditor({ ...routeEditor, visibility: event.target.value, groupIds: event.target.value === 'groups' ? routeEditor.groupIds : [] })}>{routeVisibilityOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></LedgerField>
                 {routeEditor.visibility === 'groups' ? <LedgerField label="可见分组" error={editorErrors.groups}><GroupOptionGrid selected={routeEditor.groupIds} groups={groups} onChange={(groupIds) => setRouteEditor({ ...routeEditor, groupIds })} /></LedgerField> : null}
                 <div className="a-form__pair">
-                  <LedgerField label="排序值" error={editorErrors.sortOrder} hint="数值越小展示越靠前。"><input className="a-input" type="number" value={routeEditor.sortOrder} onChange={(event) => setRouteEditor({ ...routeEditor, sortOrder: event.target.value })} /></LedgerField>
+                  <LedgerField label="排序值" error={editorErrors.sortOrder} hint="数值越小展示越靠前。"><AdminNumberInput mode="integer" value={routeEditor.sortOrder} onValueChange={(sortOrder) => setRouteEditor({ ...routeEditor, sortOrder })} /></LedgerField>
                   <LedgerField label="启用状态"><select className="a-select" value={routeEditor.enabled ? 'enabled' : 'disabled'} onChange={(event) => setRouteEditor({ ...routeEditor, enabled: event.target.value === 'enabled' })}>{routeEnabledOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></LedgerField>
                 </div>
               </FormSection>
@@ -591,48 +673,85 @@ function MediaRoutingPanel({ media, onFeedback }: { media: RouteModelMediaType; 
 
           {routeEditor.tab === 'pricing' ? (
             <form className="a-form" onSubmit={(event) => event.preventDefault()}>
+              <div className="p-4 pb-0">
+                <RouteProfitCalculatorPanel
+                  route={routeEditor.row ?? ({ media_type: 'image' } as RouteModel)}
+                  candidates={routeEditor.row ? candidates[String(routeEditor.row.id)] ?? routeEditor.row.candidates ?? [] : []}
+                  accountModels={accountModels}
+                  modelAccounts={modelAccounts}
+                  imagePricing={routeEditor.imagePricing}
+                  legacyPrices={routeEditor.priceRows.map((r) => ({
+                    id: r.id ?? r.key,
+                    route_model_id: Number(routeEditor.row?.id ?? 0),
+                    task_type: r.taskType,
+                    base_resolution: r.baseResolution,
+                    base_points: r.basePoints,
+                    reference_multiplier: r.referenceMultiplier,
+                    enabled: r.enabled,
+                  }))}
+                  onApplyRecommendedImagePricing={(recommended) => setRouteEditor({ ...routeEditor, imagePricing: recommended })}
+                />
+              </div>
               <RouteImagePricingFields value={routeEditor.imagePricing} capability={routeImageCapabilities(routeEditor.row ? candidates[String(routeEditor.row.id)] ?? routeEditor.row.candidates ?? [] : [], accountModels, modelAccounts)} onChange={(imagePricing) => setRouteEditor({ ...routeEditor, imagePricing })} />
-              <FormSection title="传统图片路由价格（兼容）" description="图片价格按路由 + 任务类型 + 基础分辨率维护；参考图倍率只影响含参考图的图片编辑任务。">
-                <div className="a-banner a-banner--info">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 11v5M12 7.5h.01" /></svg>
-                  <div><strong style={{ fontSize: 13 }}>缺价组合会在提交前阻断</strong><div className="a-hint">价格保存后立即用于用户端估价；历史流水不会回溯重算。</div></div>
-                </div>
-                {routeEditor.priceRows.length ? (
-                  <div className="rt-price-wrap">
-                    <table className="rt-price-table">
-                      <thead><tr><th>任务类型</th><th>基础分辨率</th><th className="is-num">基础积分</th><th className="is-num">参考图倍率</th><th>状态</th><th className="is-actions">操作</th></tr></thead>
-                      <tbody>
-                        {routeEditor.priceRows.map((row, index) => {
-                          const missing = !row.basePoints.trim()
-                          const capability = routeImageCapabilities(routeEditor.row ? candidates[String(routeEditor.row.id)] ?? [] : [], accountModels, modelAccounts)
-                          const compatible = !capability.hasNative && capability.resolutions.includes(row.baseResolution) && capability.operations.includes(row.taskType === 'text_to_image' ? 'generate' : 'edit')
-                          return (
-                            <tr key={row.key}>
-                              <td>{imageTaskLabel(row.taskType)}</td>
-                              <td className="a-mono">{row.baseResolution}{!compatible ? <small className="a-field__error">候选不支持；仅保留旧配置，可删除</small> : null}</td>
-                              <td className="is-num"><input className="a-input cfg-table-input" inputMode="decimal" disabled={!compatible} value={row.basePoints} placeholder="8.00000" onChange={(event) => setRouteEditor({ ...routeEditor, priceRows: updatePriceRow(routeEditor.priceRows, index, { basePoints: event.target.value }) })} /></td>
-                              <td className="is-num"><input className="a-input cfg-table-input" inputMode="decimal" disabled={!compatible} value={row.referenceMultiplier} placeholder="1.00000" onChange={(event) => setRouteEditor({ ...routeEditor, priceRows: updatePriceRow(routeEditor.priceRows, index, { referenceMultiplier: event.target.value }) })} /></td>
-                              <td>
-                                <select className="a-select a-select--sm" disabled={!compatible} value={row.enabled ? 'enabled' : 'disabled'} onChange={(event) => setRouteEditor({ ...routeEditor, priceRows: updatePriceRow(routeEditor.priceRows, index, { enabled: event.target.value === 'enabled' }) })}>
-                                  <option value="enabled">启用</option>
-                                  <option value="disabled">停用</option>
-                                </select>
-                                {missing ? <span className="a-badge a-badge--warn" style={{ marginLeft: 6 }}><i />缺价格</span> : null}
-                              </td>
-                              <td className="is-actions">
-                                <TooltipIconButton label={`删除 ${imageTaskLabel(row.taskType)} ${row.baseResolution} 价格`} disabled={saving} onClick={() => void deletePriceRow(row)}><Trash2 /></TooltipIconButton>
-                              </td>
-                            </tr>
-                          )
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                ) : (
-                  <div className="cfg-empty-inline">{routeImageCapabilities(routeEditor.row ? candidates[String(routeEditor.row.id)] ?? routeEditor.row.candidates ?? [] : [], accountModels, modelAccounts).hasNative ? '此原生路由使用上方统一售价，不提供传统分辨率价格。' : '当前路由尚未绑定图片候选。绑定候选后，系统会按候选模型的任务类型与基础分辨率生成价格组合；未绑定候选时可以先保存路由。'}</div>
-                )}
-                {routeEditorPriceError(routeEditor, media, accountModels) ? <InlineFeedback tone="warning" message={routeEditorPriceError(routeEditor, media, accountModels) ?? ''} /> : null}
-              </FormSection>
+              {(!routeImageCapabilities(routeEditor.row ? candidates[String(routeEditor.row.id)] ?? routeEditor.row.candidates ?? [] : [], accountModels, modelAccounts).hasNative && (!routeEditor.imagePricing || routeEditor.priceRows.some((r) => r.id))) ? (
+                <FormSection title="传统图片路由价格（兼容）" description="已开启上方统一图片售价时无需维护此兼容表；仅在未启用统一售价的老路由上作为兜底。">
+                  <AdminCollapsibleSection
+                    title="展开传统按分辨率积分兼容表"
+                    summary={routeEditor.imagePricing ? '当前已启用统一图片售价规则，此表无需填写' : `当前共 ${routeEditor.priceRows.length} 条传统分辨率价格规则`}
+                    defaultOpen={!routeEditor.imagePricing}
+                  >
+                    <div className="a-banner a-banner--info">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 11v5M12 7.5h.01" /></svg>
+                      <div><strong style={{ fontSize: 13 }}>缺价组合会在提交前阻断</strong><div className="a-hint">价格保存后立即用于用户端估价；历史流水不会回溯重算。</div></div>
+                    </div>
+                    {routeEditor.priceRows.length ? (
+                      <div className="rt-price-wrap">
+                        <table className="rt-price-table">
+                          <thead><tr><th>任务类型</th><th>基础分辨率</th><th className="is-num">基础积分</th><th className="is-num">参考图倍率</th><th>状态</th><th className="is-actions">操作</th></tr></thead>
+                          <tbody>
+                            {routeEditor.priceRows.map((row, index) => {
+                              const missing = !row.basePoints.trim()
+                              const capability = routeImageCapabilities(routeEditor.row ? candidates[String(routeEditor.row.id)] ?? [] : [], accountModels, modelAccounts)
+                              const compatible = !capability.hasNative && capability.resolutions.includes(row.baseResolution) && capability.operations.includes(row.taskType === 'text_to_image' ? 'generate' : 'edit')
+                              return (
+                                <tr key={row.key}>
+                                  <td>{imageTaskLabel(row.taskType)}</td>
+                                  <td className="a-mono">{row.baseResolution}{!compatible ? <small className="a-field__error">候选不支持；仅保留旧配置，可删除</small> : null}</td>
+                                  <td className="is-num"><input className="a-input cfg-table-input" inputMode="decimal" disabled={!compatible} value={row.basePoints} placeholder="8.00000" onChange={(event) => setRouteEditor({ ...routeEditor, priceRows: updatePriceRow(routeEditor.priceRows, index, { basePoints: event.target.value }) })} /></td>
+                                  <td className="is-num"><input className="a-input cfg-table-input" inputMode="decimal" disabled={!compatible} value={row.referenceMultiplier} placeholder="1.00000" onChange={(event) => setRouteEditor({ ...routeEditor, priceRows: updatePriceRow(routeEditor.priceRows, index, { referenceMultiplier: event.target.value }) })} /></td>
+                                  <td>
+                                    <div className="inline-flex items-center gap-1.5">
+                                      <AdminSelect
+                                        size="sm"
+                                        className="w-[96px]"
+                                        ariaLabel={`${imageTaskLabel(row.taskType)} ${row.baseResolution} 状态`}
+                                        disabled={!compatible}
+                                        value={row.enabled ? 'enabled' : 'disabled'}
+                                        options={[
+                                          { value: 'enabled', label: '启用' },
+                                          { value: 'disabled', label: '停用' },
+                                        ]}
+                                        onValueChange={(next) => setRouteEditor({ ...routeEditor, priceRows: updatePriceRow(routeEditor.priceRows, index, { enabled: next === 'enabled' }) })}
+                                      />
+                                      {missing ? <span className="a-badge a-badge--warn"><i />缺价格</span> : null}
+                                    </div>
+                                  </td>
+                                  <td className="is-actions">
+                                    <TooltipIconButton label={`删除 ${imageTaskLabel(row.taskType)} ${row.baseResolution} 价格`} disabled={saving} onClick={() => void deletePriceRow(row)}><Trash2 /></TooltipIconButton>
+                                  </td>
+                                </tr>
+                              )
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    ) : (
+                      <div className="cfg-empty-inline">当前路由尚未绑定非原生候选模型。</div>
+                    )}
+                    {routeEditorPriceError(routeEditor, media, accountModels) ? <InlineFeedback tone="warning" message={routeEditorPriceError(routeEditor, media, accountModels) ?? ''} /> : null}
+                  </AdminCollapsibleSection>
+                </FormSection>
+              ) : null}
             </form>
           ) : null}
 
@@ -644,7 +763,7 @@ function MediaRoutingPanel({ media, onFeedback }: { media: RouteModelMediaType; 
                   <LedgerField label="状态"><select className="a-select" value={routeEditor.videoEnabled ? 'enabled' : 'disabled'} onChange={(event) => setRouteEditor({ ...routeEditor, videoEnabled: event.target.value === 'enabled' })}><option value="enabled">启用</option><option value="disabled">停用</option></select></LedgerField>
                 </div>
                 <div className="a-form__pair">
-                  <LedgerField label="最低任务积分" error={editorErrors.minimumTaskPoints}><input className="a-input" inputMode="decimal" value={routeEditor.minimumTaskPoints} onChange={(event) => setRouteEditor({ ...routeEditor, minimumTaskPoints: event.target.value, quote: undefined })} placeholder="10.00000" /></LedgerField>
+                  <LedgerField label="最低任务积分" error={editorErrors.minimumTaskPoints}><AdminNumberInput mode="decimal" value={routeEditor.minimumTaskPoints} onValueChange={(minimumTaskPoints) => setRouteEditor({ ...routeEditor, minimumTaskPoints, quote: undefined })} placeholder="10.00000" /></LedgerField>
                   <LedgerField label="积分取整步长" error={editorErrors.roundingStepPoints}><select className="a-select" value={routeEditor.roundingStepPoints} onChange={(event) => setRouteEditor({ ...routeEditor, roundingStepPoints: event.target.value, quote: undefined })}>{roundingOptions.map((value) => <option key={value} value={value}>{value}</option>)}</select></LedgerField>
                 </div>
               </FormSection>
@@ -677,9 +796,18 @@ function MediaRoutingPanel({ media, onFeedback }: { media: RouteModelMediaType; 
                   </table>
                 </div>
                 <div className="a-row-actions">
-                  <select className="a-select a-select--sm" value={routeEditor.defaults.resolution} onChange={(event) => setRouteEditor({ ...routeEditor, defaults: { ...routeEditor.defaults, resolution: event.target.value }, quote: undefined })}>
-                    {routeCandidates.length ? <option value="">选择候选后添加映射</option> : <option value="">暂无候选</option>}
-                  </select>
+                  <AdminSelect
+                    size="sm"
+                    className="w-[200px]"
+                    ariaLabel="候选分辨率映射默认档位"
+                    value={routeEditor.defaults.resolution}
+                    options={[
+                      routeCandidates.length
+                        ? { value: '', label: '选择候选后添加映射' }
+                        : { value: '', label: '暂无候选' },
+                    ]}
+                    onValueChange={(next) => setRouteEditor({ ...routeEditor, defaults: { ...routeEditor.defaults, resolution: next }, quote: undefined })}
+                  />
                   <Button variant="secondary" size="sm" disabled={!routeCandidates.length} onClick={() => setRouteEditor({ ...routeEditor, mappings: [...routeEditor.mappings, newMappingRow(routeCandidates, routeEditor.mappings)], quote: undefined })}>添加映射</Button>
                 </div>
                 {routeEditorMappingError(routeEditor, routeCandidates) ? <InlineFeedback tone="danger" message={routeEditorMappingError(routeEditor, routeCandidates) ?? ''} /> : null}
@@ -689,6 +817,18 @@ function MediaRoutingPanel({ media, onFeedback }: { media: RouteModelMediaType; 
 
           {routeEditor.tab === 'quote' ? (
             <div className="cfg-tab-panel">
+              <RouteProfitCalculatorPanel
+                route={routeEditor.row ?? ({ media_type: 'video' } as RouteModel)}
+                candidates={routeCandidates}
+                accountModels={accountModels}
+                modelAccounts={modelAccounts}
+                videoConfig={routeVideoConfig}
+                minimumTaskPointsOverride={routeEditor.minimumTaskPoints}
+                roundingStepPointsOverride={routeEditor.roundingStepPoints}
+                videoMappingsOverride={routeEditor.mappings}
+                rateCards={videoSnapshot?.rate_cards ?? []}
+                onApplyRecommendedVideoMinPoints={(minPts) => setRouteEditor({ ...routeEditor, minimumTaskPoints: minPts, quote: undefined })}
+              />
               <div className="a-banner a-banner--info">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 11v5M12 7.5h.01" /></svg>
                 <div><strong style={{ fontSize: 13 }}>视频销售价来自候选厂商原生费率</strong><div className="a-hint">系统按可用候选中的最高人民币成本，经全局汇率换算为积分，再应用最低任务积分与取整步长；这里不手工填写每秒售价。</div></div>
@@ -777,14 +917,30 @@ function MediaRoutingPanel({ media, onFeedback }: { media: RouteModelMediaType; 
         >
           {mutationError ? <InlineFeedback tone="danger" message={mutationError} /> : null}
           <form className="a-form" onSubmit={(event) => event.preventDefault()}>
-            <FormSection title="候选模型" description={media === 'video' ? '只列出已验证且启用的视频真实模型。' : '只列出图片真实模型（文生图 / 图片编辑）。'}>
-              <LedgerField label="真实模型" required><select className="a-select" value={candidateDialog.accountModelId} onChange={(event) => setCandidateDialog({ ...candidateDialog, accountModelId: event.target.value })}>{eligibleAccountModels.map((model) => <option key={String(model.id)} value={String(model.id)}>{model.account_name ? `${model.account_name} / ` : ''}{model.model_code}</option>)}</select></LedgerField>
-              <div className="a-form__pair">
-                <LedgerField label={routingFieldLabels.priority} hint={routingFieldHints.priority}><input className="a-input" type="number" min="1" value={candidateDialog.priority} onChange={(event) => setCandidateDialog({ ...candidateDialog, priority: event.target.value })} /></LedgerField>
-                <LedgerField label={routingFieldLabels.weight} hint={routingFieldHints.weight}><input className="a-input" type="number" min="0" value={candidateDialog.weight} onChange={(event) => setCandidateDialog({ ...candidateDialog, weight: event.target.value })} /></LedgerField>
-              </div>
-              <LedgerField label={routingFieldLabels.fallbackOrder} hint={routingFieldHints.fallbackOrder}><input className="a-input" type="number" min="1" value={candidateDialog.fallbackOrder} onChange={(event) => setCandidateDialog({ ...candidateDialog, fallbackOrder: event.target.value })} /></LedgerField>
+            <FormSection title="候选真实模型绑定" description={media === 'video' ? '选择已验证且启用的视频真实模型，保存即可立即生效。' : '选择已接入的图片真实模型，保存即可立即生效。'}>
+              <LedgerField label="真实模型" required>
+                <AdminSelect
+                  ariaLabel="选择真实模型"
+                  value={candidateDialog.accountModelId}
+                  options={eligibleAccountModels.map((model) => ({
+                    value: String(model.id),
+                    label: `${model.account_name ? `${model.account_name} / ` : ''}${model.display_name || model.model_code}`,
+                    description: model.model_code,
+                  }))}
+                  onValueChange={(accountModelId) => setCandidateDialog({ ...candidateDialog, accountModelId })}
+                />
+              </LedgerField>
               <SwitchField label="启用该候选" checked={candidateDialog.enabled} onChange={(enabled) => setCandidateDialog({ ...candidateDialog, enabled })} />
+              <AdminCollapsibleSection
+                title="高级主备调度与权重（默认已最优）"
+                summary={`优先级 ${candidateDialog.priority} · 权重 ${candidateDialog.weight} · 兜底顺序 ${candidateDialog.fallbackOrder}`}
+              >
+                <div className="a-form__pair">
+                  <LedgerField label={routingFieldLabels.priority} hint={routingFieldHints.priority}><AdminNumberInput mode="integer" value={candidateDialog.priority} onValueChange={(priority) => setCandidateDialog({ ...candidateDialog, priority })} /></LedgerField>
+                  <LedgerField label={routingFieldLabels.weight} hint={routingFieldHints.weight}><AdminNumberInput mode="integer" value={candidateDialog.weight} onValueChange={(weight) => setCandidateDialog({ ...candidateDialog, weight })} /></LedgerField>
+                </div>
+                <LedgerField label={routingFieldLabels.fallbackOrder} hint={routingFieldHints.fallbackOrder}><AdminNumberInput mode="integer" value={candidateDialog.fallbackOrder} onValueChange={(fallbackOrder) => setCandidateDialog({ ...candidateDialog, fallbackOrder })} /></LedgerField>
+              </AdminCollapsibleSection>
             </FormSection>
           </form>
         </Drawer>
@@ -811,6 +967,7 @@ function RouteBadge({ badge }: { badge: { label: string; tone: 'success' | 'warn
 
 function RouteDetailWorkspace({
   route,
+  routeModelGroups,
   groups,
   candidates: routeCandidates,
   prices: routePrices,
@@ -819,6 +976,7 @@ function RouteDetailWorkspace({
   videoConfig,
   videoImpacts,
   rateCards,
+  onQuickApplyImagePricing,
   onEditRoute,
   onAddCandidate,
   onEditCandidate,
@@ -826,6 +984,7 @@ function RouteDetailWorkspace({
   onDeleteCandidate,
 }: {
   route: RouteModel
+  routeModelGroups: RouteModelGroupRecord[]
   groups: UserGroup[]
   candidates: RouteModelCandidate[]
   prices: RouteModelPrice[]
@@ -834,88 +993,196 @@ function RouteDetailWorkspace({
   videoConfig?: AdminVideoRouteConfig
   videoImpacts: AdminVideoConfiguration['impacts']
   rateCards: AdminVideoRateCard[]
+  onQuickApplyImagePricing?: (recommended: ImagePricingConfig) => Promise<void>
   onEditRoute: (tab?: RouteEditorTab) => void
   onAddCandidate: () => void
   onEditCandidate: (candidate: RouteModelCandidate) => void
   onDeleteRoute: () => void
   onDeleteCandidate: (candidate: RouteModelCandidate) => void
 }) {
+  const [workspaceTab, setWorkspaceTab] = useState<'candidates' | 'pricing'>('candidates')
   const readiness = routeReadinessForMedia({
     route,
     candidates: effectiveRouteCandidates(routeCandidates, accountModels, modelAccounts),
     prices: routePrices,
-    imageCapability: routeImageCapabilities(routeCandidates, accountModels, modelAccounts),
+    imageCapability: route.media_type === 'image' ? routeImageCapabilities(routeCandidates, accountModels, modelAccounts) : undefined,
     videoConfig,
     videoImpacts,
   })
   const enabledPrices = routePrices.filter((price) => price.enabled)
+  const memberDisplayGroups = routeModelGroups.filter((g) =>
+    (g.route_model_ids ?? []).some((id) => String(id) === String(route.id)),
+  )
+  const pricingSummaryLabel = route.media_type === 'video'
+    ? (videoConfig?.enabled ? `原生费率 · 最低 ${Number(videoConfig.minimum_task_points).toFixed(0)} 积分` : '视频报价待启用')
+    : route.image_pricing
+      ? `统一售价 · ${route.image_pricing.rules.length} 类操作`
+      : `${enabledPrices.length} 条传统价格`
+
   return (
-    <section style={{ display: 'grid', gap: 16 }}>
-      <div className="a-panel a-panel--pad">
-        <div className="a-section-title" style={{ marginBottom: 14 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-            <h2 style={{ fontSize: 17 }}>{route.name}</h2>
-            <span className="a-tag">{route.code}</span>
-            <RouteBadge badge={readiness} />
+    <section className="rt-workspace-stack">
+      <AdminSpotlightCard
+        tone={readiness.state === 'ready' ? 'good' : 'warn'}
+        className="a-panel a-panel--flush"
+        innerClassName="p-5 grid gap-4"
+      >
+        <div className="rt-hero">
+          <div className="rt-hero__identity">
+            <span className="rt-hero__icon">
+              <img src={modelIconSrc(route.icon_key, route.icon_svg)} alt="" width={26} height={26} />
+            </span>
+            <div className="rt-hero__copy">
+              <div className="rt-hero__title-row">
+                <h2>{route.name}</h2>
+                <code className="a-tag">{route.code}</code>
+                <RouteBadge badge={readiness} />
+              </div>
+              <div className="rt-hero__pills">
+                <span className="a-badge">{route.media_type === 'video' ? '视频虚拟路由' : '图片虚拟路由'}</span>
+                <span className="a-badge">{routeVisibilityBadge(route.visibility).label}{route.visibility === 'groups' ? ` · ${routeGroupNames(route.group_ids, groups)}` : ''}</span>
+                <span className="a-badge">展示分组：{memberDisplayGroups.length ? memberDisplayGroups.map((g) => g.name).join(' / ') : '未归组'}</span>
+                <span className="a-badge a-badge--accent">{pricingSummaryLabel}</span>
+              </div>
+            </div>
           </div>
+
           <div className="a-row-actions">
-            <button className="a-row-btn" type="button" onClick={() => onEditRoute('base')}>编辑{route.media_type === 'video' ? '视频' : '图片'}路由</button>
-            <button className="a-btn a-btn--sm a-btn--primary" type="button" onClick={onAddCandidate}>配置候选</button>
+            <button className="a-row-btn" type="button" onClick={() => onEditRoute('base')}>基础设置</button>
+            {route.media_type === 'image' ? (
+              <button className="a-row-btn" type="button" onClick={() => onEditRoute('pricing')}>配置价格</button>
+            ) : (
+              <>
+                <button className="a-row-btn" type="button" onClick={() => onEditRoute('params')}>视频参数</button>
+                <button className="a-row-btn" type="button" onClick={() => onEditRoute('quote')}>报价试算</button>
+              </>
+            )}
+            <button className="a-btn a-btn--sm a-btn--primary" type="button" onClick={onAddCandidate}><Plus className="size-3.5" />配置候选</button>
+            <button className="rt-candidate-delete" type="button" title={`删除路由 ${route.code}`} aria-label={`删除路由 ${route.code}`} onClick={onDeleteRoute}><Trash2 className="size-4" /></button>
           </div>
         </div>
-        <div className="a-grid rt-metrics" style={{ gridTemplateColumns: 'repeat(4,minmax(0,1fr))', gap: 10 }}>
-          <div className="a-panel" style={{ boxShadow: 'none', padding: 12 }}><div className="a-hint" style={{ fontSize: 11 }}>创作类型</div><strong style={{ fontSize: 13 }}>{route.media_type === 'video' ? '视频' : '图片'}</strong></div>
-          <div className="a-panel" style={{ boxShadow: 'none', padding: 12 }}><div className="a-hint" style={{ fontSize: 11 }}>可见范围</div><strong style={{ fontSize: 13 }}>{routeVisibilityBadge(route.visibility).label} · {routeGroupNames(route.group_ids, groups)}</strong></div>
-          <div className="a-panel" style={{ boxShadow: 'none', padding: 12 }}><div className="a-hint" style={{ fontSize: 11 }}>候选模型</div><strong style={{ fontSize: 13 }}>{routeCandidateSummary(routeCandidates)}</strong></div>
-          <div className="a-panel" style={{ boxShadow: 'none', padding: 12 }}><div className="a-hint" style={{ fontSize: 11 }}>{route.media_type === 'video' ? '报价方式' : '价格配置'}</div><strong style={{ fontSize: 13 }}>{route.media_type === 'video' ? (videoConfig?.enabled ? `原生费率 · 最低 ${videoConfig.minimum_task_points} 积分` : '尚未启用') : route.image_pricing ? `${route.image_pricing.rules.length} 个统一售价操作` : `${enabledPrices.length} 个传统价格`}</strong></div>
-        </div>
+
         {route.media_type === 'image' && route.image_pricing ? (() => {
           const status = routeImagePricingAvailability(route.image_pricing, routeImageCapabilities(routeCandidates, accountModels, modelAccounts))
-          return <div className="a-hint"><p>已开放操作：{status.available.map((op) => ({ generate: '图片生成', edit: '参考图编辑', layer_decomposition: '图层拆分' })[op]).join(' / ') || '暂无'}</p>{status.warnings.map((warning) => <p key={warning}>{warning}</p>)}</div>
+          return (
+            <div className="rt-hero__ops">
+              <span>已开放能力：{status.available.map((op) => ({ generate: '文生图', edit: '参考图编辑', layer_decomposition: '图层拆分' })[op]).join(' · ') || '暂无'}</span>
+              {status.warnings.map((warning) => <span key={warning} className="text-[var(--a-warn)]">{warning}</span>)}
+            </div>
+          )
         })() : null}
-        {route.media_type === 'image' && readiness.state === 'missing_price' ? <div className="a-hint">{(route.image_pricing ? routeImagePricingErrors(route.image_pricing, routeImageCapabilities(routeCandidates, accountModels, modelAccounts)) : legacyRoutePriceErrors(routePrices, routeImageCapabilities(routeCandidates, accountModels, modelAccounts))).join(' ')}</div> : null}
-        {readiness.state !== 'ready' ? <div style={{ marginTop: 12 }}><InlineFeedback tone={readiness.tone === 'danger' ? 'danger' : 'warning'} message={routeReadinessMessage(route, readiness.state)} /></div> : null}
-        <div className="a-row-actions" style={{ marginTop: 12 }}>
-          {route.media_type === 'image' ? <button className="a-btn a-btn--sm" type="button" onClick={() => onEditRoute('pricing')}>配置图片价格</button> : <><button className="a-btn a-btn--sm" type="button" onClick={() => onEditRoute('params')}>配置视频参数</button><button className="a-btn a-btn--sm" type="button" onClick={() => onEditRoute('quote')}>查看视频报价</button></>}
-          <button className="a-btn a-btn--sm" type="button" aria-label={`删除路由 ${route.code}`} onClick={onDeleteRoute}><Trash2 className="size-4" />删除路由</button>
-        </div>
-      </div>
-      <div className="a-panel a-panel--flush">
-        <div className="a-panel__head"><div><h2>候选模型</h2><p>{route.media_type === 'video' ? '候选只包含已验证且启用的视频真实模型；按优先级与权重调度。' : '候选只包含图片真实模型；按优先级与权重调度。'}</p></div><button className="a-row-btn" type="button" onClick={onAddCandidate}>添加候选</button></div>
-        {routeCandidates.length ? (
-          <div className="a-table-wrap">
-            <table className="a-table rt-candidates-table" style={{ minWidth: 860 }}>
-              <thead><tr><th>真实账号 / 模型</th><th>能力</th><th className="is-num">{routingFieldLabels.priority}</th><th className="is-num">{routingFieldLabels.weight}</th><th className="is-num">{routingFieldLabels.fallbackOrder}</th><th>状态</th><th className="is-actions rt-candidate-actions-cell">操作</th></tr></thead>
-              <tbody>
-                {routeCandidates.map((candidate) => {
-                  const model = accountModels.find((item) => String(item.id) === String(candidate.account_model_id))
-                  const account = modelAccounts.find((item) => String(item.id) === String(model?.account_id))
-                  const effective = candidate.enabled && Boolean(model?.enabled) && Boolean(account && account.status === 'enabled')
-                  return (
-                    <tr key={String(candidate.id)}>
-                      <td><span className="a-cell-stack"><strong>{candidate.account_name || '未命名账号'} / {model?.display_name || model?.model_code || candidate.model_code || '未知模型'}</strong><span>{model?.model_code || candidate.model_code || routeCandidateLabel(candidate)}</span></span></td>
-                      <td>{candidateCapabilitySummary(route.media_type === 'video' ? model : model)}</td>
-                      <td className="is-num a-num">{candidate.priority}</td>
-                      <td className="is-num a-num">{candidate.weight}</td>
-                      <td className="is-num a-num">{candidate.fallback_order}</td>
-                      <td><Badge tone={effective ? 'success' : 'warning'}>{effective ? '可路由' : candidate.enabled ? '底层不可用' : '候选停用'}</Badge></td>
-                      <td className="is-actions rt-candidate-actions-cell"><span className="rt-candidate-actions"><button className="a-row-btn" type="button" onClick={() => onEditCandidate(candidate)}>编辑</button><button className="rt-candidate-delete" type="button" title={`删除候选 ${candidate.model_code || candidate.id}`} aria-label={`删除候选 ${candidate.model_code || candidate.id}`} onClick={() => onDeleteCandidate(candidate)}><Trash2 aria-hidden="true" /></button></span></td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <div className="p-4"><EmptyBlock title="暂无候选真实模型" detail={route.media_type === 'video' ? '绑定已验证且启用的视频真实模型后才能参与路由与报价。' : '绑定图片真实模型后才能参与路由与估价。'} action={<Button variant="primary" size="sm" onClick={onAddCandidate}>添加候选</Button>} /></div>
-        )}
-        {route.media_type === 'video' ? (
-          <div style={{ padding: '12px 16px', borderTop: '1px solid var(--a-line)' }}>
-            <div className="a-section-title" style={{ marginBottom: 8 }}><div><strong style={{ fontSize: 13 }}>候选分辨率映射</strong></div><button className="a-row-btn" type="button" onClick={() => onEditRoute('params')}>配置映射</button></div>
-            {videoConfig ? <span className="a-hint">已配置 {Object.values(videoConfig.candidate_parameter_mappings ?? {}).reduce((sum, item) => sum + Object.keys(item.resolutions ?? {}).length, 0)} 条映射 · 最大输出 {videoConfig.max_output_count} 个</span> : <span className="a-hint">尚未配置视频参数与候选分辨率映射。</span>}
+
+        {route.media_type === 'image' && readiness.state === 'missing_price' ? (
+          <div className="a-hint">
+            {(route.image_pricing
+              ? routeImagePricingErrors(route.image_pricing, routeImageCapabilities(routeCandidates, accountModels, modelAccounts))
+              : legacyRoutePriceErrors(routePrices, routeImageCapabilities(routeCandidates, accountModels, modelAccounts))).join(' ')}
           </div>
         ) : null}
+
+        {readiness.state !== 'ready' ? (
+          <InlineFeedback tone={readiness.tone === 'danger' ? 'danger' : 'warning'} message={routeReadinessMessage(route, readiness.state)} />
+        ) : null}
+      </AdminSpotlightCard>
+
+      <div className="rt-subbar">
+        <AdminTabs<'candidates' | 'pricing'>
+          ariaLabel="路由详情配置视角"
+          value={workspaceTab}
+          onChange={setWorkspaceTab}
+          items={[
+            {
+              id: 'candidates',
+              label: '候选真实模型与调度',
+              badge: String(routeCandidates.length),
+            },
+            {
+              id: 'pricing',
+              label: '定价规则与实时成本毛利测算',
+            },
+          ]}
+        />
+        <div className="a-row-actions">
+          {workspaceTab === 'candidates' ? (
+            <Button variant="secondary" size="sm" onClick={onAddCandidate}>
+              <Layers className="size-3.5" />
+              添加候选模型
+            </Button>
+          ) : (
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={() => onEditRoute(route.media_type === 'image' ? 'pricing' : 'quote')}
+            >
+              <Calculator className="size-3.5" />
+              {route.media_type === 'image' ? '编辑统一售价规则' : '打开视频报价与参数'}
+            </Button>
+          )}
+        </div>
       </div>
+
+      {workspaceTab === 'candidates' ? (
+        <div className="a-panel a-panel--flush">
+          <div className="a-panel__head">
+            <div>
+              <h2>绑定的真实上游模型（{routeCandidateSummary(routeCandidates)}）</h2>
+              <p>{route.media_type === 'video' ? '自动在已验证且启用的视频真实模型间按优先级与权重调度。' : '自动在已启用的图片真实模型间按优先级与权重调度并容灾兜底。'}</p>
+            </div>
+            <button className="a-row-btn a-row-btn--primary" type="button" onClick={onAddCandidate}><Plus className="size-3.5" />添加候选</button>
+          </div>
+          {routeCandidates.length ? (
+            <div className="a-table-wrap">
+              <table className="a-table rt-candidates-table" style={{ minWidth: 820 }}>
+                <thead><tr><th>真实账号 / 模型</th><th>能力摘要</th><th className="is-num">{routingFieldLabels.priority}</th><th className="is-num">{routingFieldLabels.weight}</th><th className="is-num">{routingFieldLabels.fallbackOrder}</th><th>状态</th><th className="is-actions rt-candidate-actions-cell">操作</th></tr></thead>
+                <tbody>
+                  {routeCandidates.map((candidate) => {
+                    const model = accountModels.find((item) => String(item.id) === String(candidate.account_model_id))
+                    const account = modelAccounts.find((item) => String(item.id) === String(model?.account_id))
+                    const effective = candidate.enabled && Boolean(model?.enabled) && Boolean(account && account.status === 'enabled')
+                    return (
+                      <tr key={String(candidate.id)}>
+                        <td><span className="a-cell-stack"><strong>{candidate.account_name || '未命名账号'} / {model?.display_name || model?.model_code || candidate.model_code || '未知模型'}</strong><span>{model?.model_code || candidate.model_code || routeCandidateLabel(candidate)}</span></span></td>
+                        <td>{candidateCapabilitySummary(model)}</td>
+                        <td className="is-num a-num">{candidate.priority}</td>
+                        <td className="is-num a-num">{candidate.weight}</td>
+                        <td className="is-num a-num">{candidate.fallback_order}</td>
+                        <td><Badge tone={effective ? 'success' : 'warning'}>{effective ? '可路由' : candidate.enabled ? '底层不可用' : '候选停用'}</Badge></td>
+                        <td className="is-actions rt-candidate-actions-cell"><span className="rt-candidate-actions"><button className="a-row-btn" type="button" onClick={() => onEditCandidate(candidate)}>编辑</button><button className="rt-candidate-delete" type="button" title={`删除候选 ${candidate.model_code || candidate.id}`} aria-label={`删除候选 ${candidate.model_code || candidate.id}`} onClick={() => onDeleteCandidate(candidate)}><Trash2 aria-hidden="true" /></button></span></td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <div className="p-4"><EmptyBlock variant="inline" title="暂无候选真实模型" detail={route.media_type === 'video' ? '绑定已验证且启用的视频真实模型后才能参与路由与报价。' : '绑定图片真实模型后才能参与路由与估价。'} action={<Button variant="primary" size="sm" onClick={onAddCandidate}>添加候选</Button>} /></div>
+          )}
+          {route.media_type === 'video' ? (
+            <div className="rt-mapping-foot">
+              <div>
+                <strong>候选分辨率映射</strong>
+                <span className="a-hint">
+                  {videoConfig
+                    ? ` · 已配置 ${Object.values(videoConfig.candidate_parameter_mappings ?? {}).reduce((sum, item) => sum + Object.keys(item.resolutions ?? {}).length, 0)} 条分辨率映射 · 单次最大输出 ${videoConfig.max_output_count} 个`
+                    : ' · 尚未配置视频参数与候选分辨率映射'}
+                </span>
+              </div>
+              <button className="a-row-btn" type="button" onClick={() => onEditRoute('params')}>配置视频参数与映射</button>
+            </div>
+          ) : null}
+        </div>
+      ) : (
+        <RouteProfitCalculatorPanel
+          route={route}
+          candidates={routeCandidates}
+          accountModels={accountModels}
+          modelAccounts={modelAccounts}
+          imagePricing={route.image_pricing}
+          legacyPrices={routePrices}
+          videoConfig={videoConfig}
+          rateCards={rateCards}
+          onApplyRecommendedImagePricing={onQuickApplyImagePricing ? (rec) => { void onQuickApplyImagePricing(rec) } : undefined}
+        />
+      )}
     </section>
   )
 }
@@ -1274,7 +1541,11 @@ function routeReadinessForMedia({
 function candidateCapabilitySummary(model?: ModelAccountModel) {
   if (!model) return '能力配置不可用'
   const native = adminNativeImageProfile(model)
-  if (native) { const config = model.extra?.native_image as { pricing?: { layer_pricing_confirmed?: boolean } } | undefined; return `${native.model} · ${native.operations.join(' / ')} · 参考图≤${native.max_reference_images} · ${native.min_pixels}–${native.max_pixels}像素 · ${native.layer_decomposition ? `最多${native.max_layers ?? '未配'}层 / ${(native.layer_size_modes ?? []).join('/')} · ` : ''}${native.layer_decomposition ? config?.pricing?.layer_pricing_confirmed ? '拆层成本已确认（销售见路由）' : '拆层成本待确认' : '普通出图'}` }
+  if (native) {
+    const config = model.extra?.native_image as { pricing?: { layer_pricing_confirmed?: boolean } } | undefined
+    const pixelRangeLabel = native.min_pixels !== undefined ? `${native.min_pixels}–${native.max_pixels}像素` : `≤${native.max_pixels}像素`
+    return `${native.model} · ${native.operations.join(' / ')} · 参考图≤${native.max_reference_images} · ${pixelRangeLabel} · ${native.layer_decomposition ? `最多${native.max_layers ?? '未配'}层 / ${(native.layer_size_modes ?? []).join('/')} · ` : ''}${native.layer_decomposition ? config?.pricing?.layer_pricing_confirmed ? '拆层成本已确认（销售见路由）' : '拆层成本待确认' : '普通出图'}`
+  }
   const tasks = model.task_types ?? []
   const resolutions = model.base_resolution ?? []
   const formats = model.output_format ?? []

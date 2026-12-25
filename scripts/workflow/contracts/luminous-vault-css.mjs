@@ -1,10 +1,12 @@
 import { readFileSync } from 'node:fs'
 
-// The production skin now consumes the approved prototype design system:
-// tokens from prototypes/redesign/assets/tokens.css, component classes from
-// user.css/admin.css, and a small alias bridge for legacy feature code.
+// Design-system CSS contract for Mikiko Unified Architecture:
+// User Portal: Obsidian Prism (Dark) & Alabaster Quartz (Light)
+// Admin Portal: Titanium Command Ledger (Light & Graphite Dark)
+// Enforces `@layer base` isolation so Tailwind v4 `@layer utilities` always win.
 
 const root = new URL('../../../', import.meta.url)
+const baseCss = readFileSync(new URL('web/shared/base.css', root), 'utf8')
 const tokensCss = readFileSync(new URL('web/shared/redesign-theme.css', root), 'utf8')
 const userCss = readFileSync(new URL('web/user/src/redesign.css', root), 'utf8')
 const userBridge = readFileSync(new URL('web/user/src/redesign-bridge.css', root), 'utf8')
@@ -44,6 +46,10 @@ function expectContains(source, needle, scope) {
   if (!source.includes(needle)) throw new Error(`${scope} is missing ${needle}`)
 }
 
+// Guardrail: base resets MUST live inside `@layer base`
+expectContains(baseCss, '@layer base', 'shared base.css')
+expectContains(tokensCss, '@layer base', 'shared redesign-theme.css')
+
 const sharedRoot = declarations(block(tokensCss, ':root'))
 for (const [name, expected] of Object.entries({
   '--r-xs': '6px',
@@ -54,34 +60,38 @@ for (const [name, expected] of Object.entries({
   '--t-fast': '140ms',
   '--t-base': '220ms',
   '--t-slow': '420ms',
-})) expectValue(sharedRoot, name, expected, 'prototype tokens')
+})) expectValue(sharedRoot, name, expected, 'shared design tokens')
 
 const userDark = declarations(block(tokensCss, '[data-site="user"]'))
 for (const [name, expected] of Object.entries({
-  '--bg': '#08090d',
-  '--ink': '#f5f0e7',
-  '--accent': '#d9a86a',
+  '--bg': '#06070b',
+  '--ink': '#f4f5f8',
+  '--accent': '#f59e0b',
+  '--u-bg': '#06070b',
+  '--u-text': '#f4f5f8',
   '--rail-w': '92px',
   '--top-h': '72px',
   '--content-max': '1640px',
-})) expectValue(userDark, name, expected, 'user dark theme')
+})) expectValue(userDark, name, expected, 'user Obsidian Prism dark theme')
 
 const userLight = declarations(block(tokensCss, '[data-site="user"][data-theme="light"]'))
 for (const [name, expected] of Object.entries({
-  '--bg': '#f5f3ee',
-  '--ink': '#221d16',
-  '--accent': '#a86f2c',
-})) expectValue(userLight, name, expected, 'user light theme')
+  '--bg': '#f4f6fb',
+  '--ink': '#0f172a',
+  '--accent': '#d97706',
+  '--u-bg': '#f4f6fb',
+  '--u-text': '#0f172a',
+})) expectValue(userLight, name, expected, 'user Alabaster Quartz light theme')
 
 const adminRoot = declarations(block(tokensCss, '[data-site="admin"]'))
 for (const [name, expected] of Object.entries({
-  '--a-bg': '#f2f1ec',
+  '--a-bg': '#f3f5f9',
   '--a-surface': '#ffffff',
-  '--a-ink': '#16191e',
-  '--a-accent': '#2e4a7d',
+  '--a-ink': '#0f172a',
+  '--a-accent': '#2563eb',
   '--a-side-w': '248px',
-  '--a-top-h': '68px',
-})) expectValue(adminRoot, name, expected, 'admin Command Deck tokens')
+  '--a-top-h': '64px',
+})) expectValue(adminRoot, name, expected, 'admin Titanium Ledger light tokens')
 
 const adminDark = declarations(block(tokensCss, '[data-site="admin"][data-theme="dark"]'))
 for (const name of ['--a-bg', '--a-surface', '--a-ink', '--a-accent', '--a-line']) {
@@ -94,9 +104,6 @@ for (const needle of [
   '.u-topbar',
   'height: var(--top-h)',
   '.u-detail',
-  'grid-template-columns: minmax(0, 1fr) 392px',
-  'height: clamp(320px, 58vh, 660px)',
-  'object-fit: contain',
   '.u-drawer',
   '.u-segment',
   '.u-card',
@@ -132,25 +139,20 @@ for (const [name, expected] of Object.entries({
   '--accent': 'var(--a-accent)',
 })) expectValue(declarations(block(adminBridge, "html[data-site='admin']")), name, expected, 'admin alias bridge')
 
-// Fonts are part of the visual contract: Fraunces display, Manrope UI,
-// JetBrains Mono, with Chinese fallbacks.
-for (const needle of ["'Fraunces'", "'Manrope'", "'JetBrains Mono'", "'Noto Sans SC'"]) {
+for (const needle of ['Space Grotesk', 'Plus Jakarta Sans', 'JetBrains Mono', 'Noto Sans SC']) {
   expectContains(tokensCss + userCss + userBridge + userStyles, needle, 'user font stack')
 }
 
-// Responsive rules must exist at the approved user breakpoints.
 for (const width of ['1180px', '980px', '760px', '480px']) {
   expectContains(userCss, `max-width: ${width}`, 'user responsive CSS')
 }
 
-// The unified media drawer keeps the stage stable and the info column fixed.
 if (!/\.u-detail__stage\s*>\s*img,[\s\S]*?position:\s*absolute;[\s\S]*?object-fit:\s*contain;/.test(userCss)) {
   throw new Error('media detail stage must absolute-fit media with object-fit: contain')
 }
 
-// Admin tables must scroll inside their own container, never the document.
 if (!/\.a-table-wrap\s*\{[^}]*overflow-x:\s*auto;/.test(adminCss)) {
   throw new Error('admin tables must own their horizontal scroll container')
 }
 
-console.log('OK: prototype design-system CSS contract passed')
+console.log('OK: unified design-system CSS contract passed')

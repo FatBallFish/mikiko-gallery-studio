@@ -188,9 +188,10 @@
   .lg-mode__copy { position: absolute; left: 20px; right: 20px; bottom: 20px; z-index: 2; display: grid; gap: 7px; }
   .lg-mode__copy b { font-family: var(--font-display); font-size: 21px; font-weight: 400; }
   .lg-mode__copy p { color: rgba(245,240,231,.62); font-size: 12px; line-height: 1.6; }
-  .lg-workflow { position: relative; overflow: hidden; border: 1px solid var(--line); border-radius: 20px; height: 340px; }
-  .lg-workflow img { width: 100%; height: 100%; object-fit: cover; opacity: .62; }
-  .lg-workflow__quote { position: absolute; left: 30px; right: 30px; bottom: 26px; max-width: 720px; font-family: var(--font-display); font-size: clamp(20px, 2.2vw, 30px); line-height: 1.28; color: #f6f1e8; }
+  .lg-workflow { position: relative; overflow: hidden; border: 1px solid var(--line); border-radius: 20px; height: 340px; background: #07090f; }
+  .lg-workflow::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to top, rgba(6, 7, 11, 0.9) 10%, rgba(6, 7, 11, 0.35) 60%, transparent); pointer-events: none; }
+  .lg-workflow img { width: 100%; height: 100%; object-fit: cover; opacity: .72; }
+  .lg-workflow__quote { position: absolute; left: 30px; right: 30px; bottom: 26px; z-index: 2; max-width: 720px; font-family: var(--font-display); font-size: clamp(20px, 2.2vw, 30px); line-height: 1.28; color: #f8fafc; }
   .lg-workflow__quote em { color: var(--accent); font-style: italic; }
 
 /* ---- login.html ---- */
@@ -230,8 +231,8 @@
   .st-theme { position: relative; display: grid; gap: 10px; padding: 14px; border: 1px solid var(--line); border-radius: 13px; background: transparent; text-align: left; transition: all var(--t-fast); }
   .st-theme:hover { border-color: var(--line-2); }
   .st-theme.is-active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
-  .st-theme__preview { aspect-ratio: 16/9; border-radius: 8px; border: 1px solid var(--line); background: #08090d; position: relative; overflow: hidden; }
-  .st-theme__preview--light { background: #f5f3ee; }
+  .st-theme__preview { aspect-ratio: 16/9; border-radius: 8px; border: 1px solid var(--line); background: #06070b; position: relative; overflow: hidden; }
+  .st-theme__preview--light { background: #f4f6fb; }
   .st-theme__preview::before { content: ""; position: absolute; left: 10%; top: 14%; width: 22%; height: 72%; border-radius: 5px; background: rgba(217,168,106,.35); }
   .st-theme__preview::after { content: ""; position: absolute; left: 38%; top: 14%; right: 8%; height: 10%; border-radius: 4px; background: rgba(255,255,255,.14); box-shadow: 0 22px 0 rgba(255,255,255,.09), 0 44px 0 rgba(255,255,255,.06); }
   .st-theme__preview--light::after { background: rgba(34,29,22,.13); box-shadow: 0 22px 0 rgba(34,29,22,.08), 0 44px 0 rgba(34,29,22,.05); }
@@ -287,9 +288,9 @@
 .lg-mode__item img { width: 100%; height: 100%; object-fit: cover; transition: transform 900ms var(--ease-out); }
 .lg-mode__item:hover img { transform: scale(1.05); }
 .lg-mode__item::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to top, rgba(6,7,11,.94) 8%, rgba(6,7,11,.25) 55%, transparent); }
-.lg-mode__copy { position: absolute; left: 20px; right: 20px; bottom: 20px; z-index: 2; display: grid; gap: 7px; color: var(--ink); }
-.lg-mode__copy b { font-family: var(--font-display); font-size: 21px; font-weight: 400; }
-.lg-mode__copy p { color: rgba(245,240,231,.62); font-size: 12px; line-height: 1.6; }
+.lg-mode__copy { position: absolute; left: 20px; right: 20px; bottom: 20px; z-index: 2; display: grid; gap: 7px; color: #f8fafc; }
+.lg-mode__copy b { font-family: var(--font-display); font-size: 21px; font-weight: 600; color: #ffffff; }
+.lg-mode__copy p { color: rgba(241, 245, 249, 0.84); font-size: 12px; line-height: 1.6; }
 .u-landing__foot-links button { border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
 .u-landing__foot-links button:hover { color: var(--ink); }
 .u-hero__art { padding: 0; border: 0; background: transparent; cursor: pointer; }
@@ -298,8 +299,12 @@
   .lg-mode__item { height: 320px; }
 }
 
-/* Login production mappings */
+/* Login production mappings — adaptive mobile brand color so wordmark never turns white-on-white! */
 .u-login__brand { position: absolute; left: 16px; top: 16px; z-index: 30; border: 0; background: transparent; padding: 6px; color: #fff; cursor: pointer; }
+@media (max-width: 980px) {
+  .u-login__brand { color: var(--ink); }
+  .u-login__brand span { color: var(--ink) !important; }
+}
 .u-login__scene-copy h1 { margin: 0; font-family: var(--font-display); font-size: clamp(30px, 3vw, 44px); font-weight: 400; line-height: 1.06; letter-spacing: -.025em; color: #f7f2e9; text-wrap: balance; }
 .u-login__scene-copy p { color: rgba(247, 242, 233, .6); font-size: 13px; line-height: 1.7; }
 .u-login__theme { position: absolute; right: 16px; top: 16px; z-index: 20; }

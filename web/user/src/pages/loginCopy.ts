@@ -1,9 +1,9 @@
 export const loginCopy = {
   zh: {
-    emailPlaceholder: '输入邮箱地址',
-    passwordPlaceholder: '输入密码',
-    codePlaceholder: '6 位验证码',
-    resetPasswordPlaceholder: '至少 8 个字符',
+    emailPlaceholder: 'name@company.com',
+    passwordPlaceholder: '输入登录密码（至少 6 位）',
+    codePlaceholder: '6 位数字验证码',
+    resetPasswordPlaceholder: '设置新密码（至少 8 个字符）',
     sendCodeFailed: '验证码发送失败',
     passwordLoginFailed: '账号密码登录失败',
     codeLoginFailed: '验证码登录失败',

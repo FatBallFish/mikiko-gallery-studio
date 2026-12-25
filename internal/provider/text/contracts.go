@@ -8,6 +8,9 @@ import (
 const (
 	APIStyleChatCompletions = "chat_completions"
 	APIStyleResponses       = "responses"
+
+	ResponseFormatText       = "text"
+	ResponseFormatJSONObject = "json_object"
 )
 
 type OptimizeRequest struct {
@@ -15,12 +18,16 @@ type OptimizeRequest struct {
 	SystemPrompt    string
 	Prompt          string
 	MaxOutputTokens int
+	Temperature     *float64
+	ResponseFormat  string
+	UseMaxTokens    bool
 }
 
 type OptimizeResponse struct {
 	Text         string
 	InputTokens  int
 	OutputTokens int
+	FinishReason string
 	RequestID    string
 }
 

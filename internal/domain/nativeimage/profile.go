@@ -15,14 +15,14 @@ func ValidateProfile(p CapabilityProfile) error {
 	if (p.NegativePrompt && !base.NegativePrompt) || (p.Seed && !base.Seed) || (p.LayerDecomposition && !base.LayerDecomposition) {
 		return fmt.Errorf("profile expands official options")
 	}
-	for _, pair := range [][2][]string{{p.InputFormats, base.InputFormats}, {p.OutputFormats, base.OutputFormats}, {p.SizeModes, base.SizeModes}, {p.LayerSizeModes, base.LayerSizeModes}, {p.OptimizePromptModes, base.OptimizePromptModes}} {
+	for _, pair := range [][2][]string{{p.InputFormats, base.InputFormats}, {p.OutputFormats, base.OutputFormats}, {p.SizeModes, base.SizeModes}, {p.AspectRatios, base.AspectRatios}, {p.LayerSizeModes, base.LayerSizeModes}, {p.OptimizePromptModes, base.OptimizePromptModes}} {
 		for _, v := range pair[0] {
 			if !contains(pair[1], v) {
 				return fmt.Errorf("profile expands official formats or modes")
 			}
 		}
 	}
-	if len(p.Operations) == 0 || len(p.OutputFormats) == 0 || len(p.InputFormats) == 0 {
+	if len(p.Operations) == 0 || len(p.OutputFormats) == 0 || len(p.InputFormats) == 0 || (len(base.AspectRatios) > 0 && len(p.AspectRatios) == 0) {
 		return fmt.Errorf("profile requires operations and formats")
 	}
 	for _, op := range p.Operations {

@@ -1230,6 +1230,36 @@ paths:
       security: [ { bearerAuth: [] } ]
       parameters: [ { $ref: '#/components/parameters/CanvasID' }, { $ref: '#/components/parameters/CanvasRunID' } ]
       responses: { '200': { description: Run cancellation projection, content: { application/json: { schema: { $ref: '#/components/schemas/CanvasRunResponse' } } } } }
+  /api/agent/canvas/v1/canvases/{canvas_id}/clip-export:
+    get:
+      tags: [ Agent Canvas ]
+      summary: Probe FFmpeg availability and timeline export limits for the clip editor
+      operationId: getAgentCanvasClipExportCapabilities
+      security: [ { bearerAuth: [] } ]
+      parameters: [ { $ref: '#/components/parameters/CanvasID' } ]
+      responses: { '200': { description: Clip export capabilities } }
+    post:
+      tags: [ Agent Canvas ]
+      summary: Synthesize multi-track timeline clips into a streamed H.264/AAC MP4 video via resource-guarded FFmpeg
+      operationId: exportAgentCanvasClipTimeline
+      security: [ { bearerAuth: [] } ]
+      parameters: [ { $ref: '#/components/parameters/CanvasID' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ video_clips ]
+              properties:
+                title: { type: string }
+                width: { type: integer }
+                height: { type: integer }
+                fps: { type: integer }
+                duration_ms: { type: integer }
+                video_clips: { type: array, items: { type: object } }
+                audio_clips: { type: array, items: { type: object } }
+      responses: { '200': { description: Synthesized MP4 video stream, content: { video/mp4: { schema: { type: string, format: binary } } } } }
   /api/agent/project/v1/projects/{project_id}:
     patch:
       tags: [ Agent Projects ]
@@ -14073,7 +14103,7 @@ components:
       required: [ id, type, position, size ]
       properties:
         id: { type: string, maxLength: 64 }
-        type: { type: string, enum: [ image_v2, video_v2, prompt, image, video, audio, image_generation, video_generation, note ] }
+        type: { type: string, enum: [ image_v2, video_v2, audio_v2, script_v2, clip_editor_v2, prompt, image, video, audio, image_generation, video_generation, note ] }
         asset_id: { type: string, format: uuid }
         position: { type: object, required: [ x, y ], properties: { x: { type: number }, y: { type: number } } }
         size: { type: object, required: [ width, height ], properties: { width: { type: number }, height: { type: number } } }
@@ -14103,7 +14133,7 @@ components:
         target: { type: string, maxLength: 64 }
         source_handle: { type: string }
         target_handle: { type: string }
-        input_role: { type: string, enum: [ prompt, reference, first_frame, last_frame, reference_image, reference_video, reference_audio, result ] }
+        input_role: { type: string, enum: [ prompt, reference, first_frame, last_frame, reference_image, reference_video, reference_audio, result, script_context, clip_track ] }
         ordinal: { type: integer, minimum: 0 }
       additionalProperties: false
     CanvasDocument:

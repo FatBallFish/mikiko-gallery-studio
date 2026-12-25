@@ -31,6 +31,8 @@ import type {
   CompletePaymentOrderRequest,
   ConfigItem,
   ConfigTab,
+  DirectorPreset,
+  DirectorPresetConfigResponse,
   LedgerEntry,
   MediaPolicy,
   ModelProvider,
@@ -393,6 +395,28 @@ export const adminApi = {
   createRoute: (input: Partial<ModelRoute>) => sharedApiClient.request<ModelRoute>(API_PATHS.ops.modelRoutes, { method: 'POST', body: input }),
   updateRoute: async (route_id: string | number, input: Partial<ModelRoute>) => toRoute(await sharedApiClient.request(API_PATHS.ops.modelRouteDetail, { method: 'PUT', pathParams: { route_id }, body: input })),
   deleteRoute: (route_id: string | number) => sharedApiClient.request<void>(API_PATHS.ops.modelRouteDetail, { method: 'DELETE', pathParams: { route_id } }),
+  getDirectorPresets: () => sharedApiClient.request<DirectorPresetConfigResponse>('/api/ops/admin/v1/director-presets'),
+  updateDirectorPresets: (version: number, items: DirectorPreset[]) =>
+    sharedApiClient.request<DirectorPresetConfigResponse>('/api/ops/admin/v1/director-presets', {
+      method: 'PUT',
+      body: { version, items },
+    }),
+  getTextAgents: () =>
+    sharedApiClient.request<import('./api-types').TextAgentConfigResponse>('/api/ops/admin/v1/text-agents'),
+  updateTextAgents: (version: number, items: import('./api-types').TextAgentConfig[]) =>
+    sharedApiClient.request<import('./api-types').TextAgentConfigResponse>('/api/ops/admin/v1/text-agents', {
+      method: 'PUT',
+      body: { version, items },
+    }),
+  testTextAgent: (input: {
+    agent_code: string
+    sample_text?: string
+    draft_agent?: import('./api-types').TextAgentConfig
+  }) =>
+    sharedApiClient.request<import('./api-types').TextAgentTestResult>('/api/ops/admin/v1/text-agents:test', {
+      method: 'POST',
+      body: input,
+    }),
 }
 
 function toMetric(raw: any): AdminMetric {

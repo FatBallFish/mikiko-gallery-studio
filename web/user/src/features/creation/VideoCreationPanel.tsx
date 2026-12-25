@@ -1,8 +1,12 @@
 import { canHideHistoryRecord } from '../../pages/historyRecordActions'
 import { useHistoryRecordActions } from '../../pages/HistoryRecordControls'
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { OverlayPortal } from '../../ui/overlayPortal'
-import { Ban, ChevronUp, Copy, Download, FastForward, Film, Image as ImageIcon, Info, LoaderCircle, Play, RefreshCw, RotateCcw, Sparkles, Volume2, VolumeX, X } from 'lucide-react'
+import { PrismSelect, PrismSwitch } from '../../ui/radix-primitives'
+import { SpotlightCard } from '../../ui/reactbits'
+import { WorkbenchModeSwitcher, useCreationMode } from './CreationModeContext'
+import { Ban, ChevronUp, Copy, Download, FastForward, Film, Image as ImageIcon, Info, LoaderCircle, Play, Plus, RefreshCw, RotateCcw, Sparkles, Volume2, VolumeX, X } from 'lucide-react'
 import type { CapabilityModelGroup, MediaAsset, PromptReferenceBinding, ReferenceAsset, VideoCapability, VideoEstimateRequest, VideoTask, VideoTaskType } from '../../../../shared/api-types'
 import { userApi } from '../../../../shared/user-api'
 import { cn } from '../../../../shared/classnames'
@@ -28,7 +32,7 @@ import { pointsText } from '../../../../shared/pointsDisplay'
 import { userState } from '../../ui/classes'
 import { videoFieldErrors, videoRequestError, type VideoFieldErrors } from './videoErrors'
 
-type Props = { initialTaskId?: string; initialAssetId?: string }
+type Props = { initialTaskId?: string; initialAssetId?: string; embeddedControlsOnly?: boolean }
 
 const taskTypeLabels: Record<VideoTaskType, string> = {
   text_to_video: '文生视频', image_to_video: '首帧生视频', first_last_frame_to_video: '首尾帧生视频',
@@ -39,13 +43,15 @@ const taskTypeHints: Record<VideoTaskType, string> = {
   reference_to_video: '主体 / 风格参考', video_edit: '修改已有片段', video_extend: '续写已有镜头',
 }
 const stageLabels: Record<string, string> = {
-  queued: '排队中', submitting: '正在提交', reconciling: '正在确认', provider_queued: '上游排队', provider_running: '生成中',
-  artifact_pending: '正在保存原件', recovery_required: '正在恢复原件', saving: '正在保存', succeeded: '已完成', partial: '部分完成', failed: '失败', cancelled: '已取消',
+  pending: '等待中', queued: '排队中', running: '生成中', submitting: '正在提交', reconciling: '正在确认', provider_queued: '上游排队', provider_running: '生成中',
+  artifact_pending: '正在保存原件', recovery_required: '正在恢复原件', saving: '正在保存', succeeded: '已完成', partial: '部分完成', partial_failed: '部分完成', failed: '失败', cancelled: '已取消',
+  approved: '已公开', private: '私有',
 }
 
-export function VideoCreationPanel({ initialTaskId, initialAssetId }: Props) {
+export function VideoCreationPanel({ initialTaskId, initialAssetId, embeddedControlsOnly = false }: Props) {
   const app = useApp()
   const projects = useProjects()
+  const creationCtx = useCreationMode()
   const [capability, setCapability] = useState<VideoCapability | null>(() => cachedVideoCapability())
   const [draft, setDraft] = useState<VideoDraft | null>(() => {
     const snapshot = cachedVideoCapability()
@@ -255,6 +261,70 @@ export function VideoCreationPanel({ initialTaskId, initialAssetId }: Props) {
   }, [historyQuery, historyStatus, orderedTasks])
   const runningCount = orderedTasks.filter((task) => !isVideoTaskTerminal(task)).length
 
+  const bridgeHandlersRef = useRef<{
+    onRetry: (task: VideoTask) => void
+    onHide: (task: VideoTask) => void
+    onClearFailed: () => void
+    onCancel: (task: VideoTask) => void
+    onRefresh: (task: VideoTask) => void
+    onOpenDetail: (task: VideoTask) => void
+    onReuse: (task: VideoTask) => void
+    onOpenResult: (assetId: string) => void
+    onExtendResult: (assetId: string) => void
+    onDownloadResult: (assetId: string) => void
+  } | null>(null)
+
+  useEffect(() => {
+    if (!embeddedControlsOnly || !creationCtx?.registerVideoBridge) return undefined
+    creationCtx.registerVideoBridge({
+      tasks: orderedTasks,
+      busy: historyActions.busy,
+      editingAsset,
+      taskActionId: taskAction,
+      onRetry: (task) => bridgeHandlersRef.current?.onRetry(task),
+      onHide: (task) => bridgeHandlersRef.current?.onHide(task),
+      onClearFailed: () => bridgeHandlersRef.current?.onClearFailed(),
+      onCancel: (task) => bridgeHandlersRef.current?.onCancel(task),
+      onRefresh: (task) => bridgeHandlersRef.current?.onRefresh(task),
+      onOpenDetail: (task) => setDetailTask(task),
+      onReuse: (task) => {
+        creationCtx.selectMode('video')
+        bridgeHandlersRef.current?.onReuse(task)
+      },
+      onOpenResult: (assetId) => bridgeHandlersRef.current?.onOpenResult(assetId),
+      onExtendResult: (assetId) => {
+        creationCtx.selectMode('video')
+        bridgeHandlersRef.current?.onExtendResult(assetId)
+      },
+      onDownloadResult: (assetId) => bridgeHandlersRef.current?.onDownloadResult(assetId),
+    })
+  }, [creationCtx?.registerVideoBridge, creationCtx?.selectMode, editingAsset, embeddedControlsOnly, historyActions.busy, orderedTasks, taskAction])
+
+  useEffect(() => () => {
+    if (embeddedControlsOnly) creationCtx?.registerVideoBridge?.(null)
+  }, [creationCtx?.registerVideoBridge, embeddedControlsOnly])
+
+  if (embeddedControlsOnly && (!capability || !draft)) {
+    if (creationCtx?.mode !== 'video' || !creationCtx.videoControlsHost) return null
+    const fallbackNode = loading && !capability
+      ? <LoadingState label="正在读取视频能力..." />
+      : error && !capability
+        ? <ErrorState message={error} />
+        : <EmptyState title="暂无可用视频模型" detail="当前用户组没有已启用的视频模型分组。" />
+    return createPortal(
+      <aside className="u-controls is-mode-visible" aria-label="视频生成参数">
+        <header className="u-controls__head">
+          <div className="cr-panel-head__title"><strong>创作参数</strong><span className="u-meta">视频</span></div>
+        </header>
+        <div className="u-controls__body">
+          <WorkbenchModeSwitcher activeMode="video" pipelineStatus="准备中" />
+          {fallbackNode}
+        </div>
+      </aside>,
+      creationCtx.videoControlsHost,
+    )
+  }
+
   if (loading && !capability) return <LoadingState label="正在读取视频能力..." />
   if (error && !capability) return <ErrorState message={error} />
   if (!capability || !draft) return <EmptyState title="暂无可用视频模型" detail="当前用户组没有已启用的视频模型分组。" />
@@ -272,6 +342,7 @@ export function VideoCreationPanel({ initialTaskId, initialAssetId }: Props) {
     max_reserved_points: quote.max_reserved_points, display_points: quote.display_points, pricing_mode: quote.pricing_mode,
     summary: quote.summary, balance: quote.available_points ? { available_points: quote.available_points, sufficient: quote.sufficient !== false } : undefined,
   }) : null
+  const effectiveAvailablePoints = quoteBreakdown?.availablePoints ?? app.balance?.available_points
 
   function admitAssets(assets: MediaAsset[], role: VideoDraftInputRole, excludeToken?: number) {
     const state = live.current
@@ -495,9 +566,10 @@ export function VideoCreationPanel({ initialTaskId, initialAssetId }: Props) {
       setTasks((items) => mergeTasks(items, task))
       setQuote(null)
       setSelectedTaskID(task.id)
+      creationCtx?.setUnifiedSelection?.({ kind: 'video', id: task.id })
       setTaskTab('current')
       setControlsOpen(false)
-      app.notify('success', '视频任务已提交')
+      app.notify('success', '视频任务已加入创作队列')
       await app.refreshAccount()
     } catch (reason) {
       setError(videoRequestError(reason))
@@ -515,6 +587,7 @@ export function VideoCreationPanel({ initialTaskId, initialAssetId }: Props) {
       if (currentProjectRef.current !== projectID) return
       setTasks((items) => [created, ...items.filter((item) => item.id !== created.id)])
       setSelectedTaskID(created.id)
+      creationCtx?.setUnifiedSelection?.({ kind: 'video', id: created.id })
       setTaskTab('current')
       app.notify('success', '已创建新的重试任务，原记录已保留')
       await app.refreshAccount()
@@ -570,10 +643,22 @@ export function VideoCreationPanel({ initialTaskId, initialAssetId }: Props) {
     }
   }
 
+  bridgeHandlersRef.current = {
+    onRetry: (task) => { void retryHistoryTask(task) },
+    onHide: (task) => confirmHideHistoryTask(task),
+    onClearFailed: () => confirmClearFailedHistory(),
+    onCancel: (task) => { void cancelTask(task) },
+    onRefresh: (task) => { void refreshTask(task) },
+    onOpenDetail: (task) => setDetailTask(task),
+    onReuse: (task) => reuseDraft(task),
+    onOpenResult: (assetID) => { void openResultPreview(assetID) },
+    onExtendResult: (assetID) => { void editFromResult(assetID) },
+    onDownloadResult: (assetID) => { void downloadResult(assetID) },
+  }
+
   const ParameterHost = compactViewport ? OverlayPortal : Fragment
-  return (
-    <div className="u-workbench">
-      <ParameterHost><aside className={cn('u-controls', controlsOpen && 'is-open')} aria-label="视频生成参数">
+  const videoControlsAside = (
+    <ParameterHost><aside className={cn('u-controls', 'is-mode-visible', controlsOpen && 'is-open', embeddedControlsOnly && creationCtx?.mode !== 'video' && 'hidden')} aria-label="视频生成参数">
         <header className="u-controls__head">
           <button
             type="button"
@@ -583,7 +668,7 @@ export function VideoCreationPanel({ initialTaskId, initialAssetId }: Props) {
             onClick={() => { if (compactViewport) setControlsOpen((open) => !open) }}
           >
             <span className="cr-panel-head__title">
-              <strong>生成设置</strong>
+              <strong>创作参数</strong>
               <span className="u-meta">视频 · {taskTypeLabels[draft.task_type]}</span>
             </span>
             {compactViewport ? <ChevronUp className={cn('cr-panel-head__chevron', compactViewport && !controlsOpen && 'is-collapsed')} size={16} aria-hidden="true" /> : null}
@@ -592,35 +677,54 @@ export function VideoCreationPanel({ initialTaskId, initialAssetId }: Props) {
         </header>
 
         <div id="video-parameter-controls" className="u-controls__body" aria-hidden={compactViewport && !controlsOpen || undefined} inert={compactViewport && !controlsOpen ? true : undefined}>
+          <WorkbenchModeSwitcher activeMode="video" pipelineStatus={taskTypeLabels[draft.task_type]} />
+
           <div className="cr-group">
-            <div className="cr-group__head"><h4>模型</h4><span>{modelOptions.length} 可用</span></div>
+            <div className="cr-group__head"><h4>模型分组</h4><span>{modelOptions.length} 可用</span></div>
             <ModelGroupSelect options={modelOptions} groups={capability?.route_model_groups} value={draft.route_model_code} onChange={(route_model_code) => patchDraft({ route_model_code })} />
-            <div className="vd-modes" role="group" aria-label="生成方式">
-              {displayModel.task_types.map((value) => (
-                <button
-                  key={value}
-                  type="button"
-                  className={cn('vd-mode', draft.task_type === value && 'is-active')}
-                  aria-pressed={draft.task_type === value}
-                  onClick={() => {
-                    patchDraft({ task_type: value })
-                  }}
-                >
-                  <b>{taskTypeLabels[value]}</b>
-                  <span>{taskTypeHints[value]}</span>
-                </button>
-              ))}
+            <div className="space-y-2 pt-1">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-semibold text-[var(--u-text-2)]">生成方式</span>
+                <span className="font-mono text-[10px] text-[var(--u-muted)]">{displayModel.task_types.length} 种</span>
+              </div>
+              <div className="vd-modes vd-modes--director" role="group" aria-label="生成方式">
+                {displayModel.task_types.map((value) => {
+                  const active = draft.task_type === value
+                  return (
+                    <button
+                      key={value}
+                      type="button"
+                      className={cn(
+                        'vd-mode rounded-xl border px-2.5 py-2 text-left transition-all active:scale-[0.98]',
+                        active
+                          ? 'is-active border-[var(--u-cyan-border)] bg-[var(--u-cyan-soft)] text-[var(--u-cyan-text)]'
+                          : 'border-[var(--u-border)] bg-[var(--u-surface-2)] text-[var(--u-muted)] hover:border-[var(--u-border-strong)] hover:text-[var(--u-text)]',
+                      )}
+                      aria-pressed={active}
+                      onClick={() => {
+                        patchDraft({ task_type: value })
+                      }}
+                    >
+                      <b className={cn('block text-xs font-semibold', active ? 'text-[var(--u-cyan-text)]' : 'text-[var(--u-text)]')}>{taskTypeLabels[value]}</b>
+                      <span className="block truncate text-[10px] opacity-80">{taskTypeHints[value]}</span>
+                    </button>
+                  )
+                })}
+              </div>
             </div>
           </div>
 
           {draft.task_type !== 'text_to_video' || draft.inputs.length ? (
             <div className="cr-group">
-              <div className="cr-group__head"><h4>输入素材</h4><span>{VIDEO_TASK_INPUT_ROLES[draft.task_type].length} 个槽位</span></div>
+              <div className="cr-group__head"><h4>参考画面 / 素材槽位</h4><span>{VIDEO_TASK_INPUT_ROLES[draft.task_type].length} 个槽位</span></div>
               <div className="vd-frames">
                 {Array.from(new Set([...VIDEO_TASK_INPUT_ROLES[draft.task_type], ...draft.inputs.map((input) => input.role)])).flatMap((role) => {
                   const inputs = draft.inputs.filter((input) => input.role === role)
-                  return [...inputs, { asset_id: '', role, ordinal: inputs.length }].map((input, index) => <FrameInput
-                    key={`${role}-${input.asset_id || 'add'}`} role={role}
+                  const roleCap = resolveInputCapabilities(model, draft.task_type)?.[role]
+                  const canAddMore = !inputs.length || (role.startsWith('reference_') && (roleCap?.max_count ?? 1) > inputs.length)
+                  const slots = canAddMore ? [...inputs, { asset_id: '', role, ordinal: inputs.length }] : inputs
+                  return slots.map((input, index) => <FrameInput
+                    key={`${role}-${input.asset_id || `add-${index}`}`} role={role}
                     label={`${videoTaskInputLabel(role)}${inputs.length > 1 ? ` ${index + 1}` : ''}${input.asset_id && !selectedAssets[input.asset_id] ? ` · ${input.asset_id}` : ''}`}
                     error={fieldErrorFor(fieldErrors, `inputs.${role}`)} asset={selectedAssets[input.asset_id]}
                     onSelect={() => setPickerRole(role)} onPreview={setPreviewAsset}
@@ -632,22 +736,10 @@ export function VideoCreationPanel({ initialTaskId, initialAssetId }: Props) {
 
           <div className="cr-group">
             <div className="cr-group__head">
-              <label className="u-label">提示词</label>
+              <h4>提示词</h4>
               <span>{draft.prompt_template.length} / 2000</span>
             </div>
-            <div className="u-prompt-box cr-prompt">
-              <div className="u-prompt-box__head">
-                <span className="u-meta">描述镜头运动与光线</span>
-                <div className="u-prompt-box__tools">
-                  <PromptEditorActions
-                    optimizing={promptOptimization.stage === 'estimating' || promptOptimization.stage === 'optimizing'}
-                    canUndo={promptOptimization.stage === 'applied'}
-                    onExpand={() => setPromptExpanded(true)}
-                    onOptimize={() => void startPromptOptimization()}
-                    onUndo={undoOptimization}
-                  />
-                </div>
-              </div>
+            <div className="u-prompt-box cr-prompt rounded-2xl border border-[var(--u-border-strong)] bg-[var(--u-surface-2)]">
               <PromptTemplateEditor
                 ref={promptEditorRef}
                 value={draft.prompt_template}
@@ -655,15 +747,20 @@ export function VideoCreationPanel({ initialTaskId, initialAssetId }: Props) {
                 variables={promptVariables}
                 accessToken={app.session?.token}
                 disabled={submitting}
-                placeholder="描述想要生成的画面...，输入 @ 引用首帧/尾帧资产，输入 $ 添加变量"
+                placeholder="输入视频镜头与画面描述，支持 @ 引用首尾帧资产、$ 插入变量…"
                 onChange={changePrompt}
                 onAddAsset={openFramePicker}
                 onPasteFiles={(files) => { void uploadReferences(files) }}
+                footerActions={
+                  <PromptEditorActions
+                    optimizing={promptOptimization.stage === 'estimating' || promptOptimization.stage === 'optimizing'}
+                    canUndo={promptOptimization.stage === 'applied'}
+                    onExpand={() => setPromptExpanded(true)}
+                    onOptimize={() => void startPromptOptimization()}
+                    onUndo={undoOptimization}
+                  />
+                }
               />
-              <div className="u-prompt-box__foot">
-                <span>@ 引用首帧/尾帧 · $ 插入变量</span>
-                <span>建议 ≤ 2000 字</span>
-              </div>
             </div>
             <PromptVariableForm template={draft.prompt_template} values={promptVariables} disabled={submitting} onChange={changePromptVariable} />
             <FieldError message={fieldErrors.prompt_template ?? fieldErrors.prompt} />
@@ -671,49 +768,176 @@ export function VideoCreationPanel({ initialTaskId, initialAssetId }: Props) {
             <FieldError message={fieldErrors.prompt_variables} />
           </div>
 
-          <div className="cr-group">
-            <div className="cr-group__head"><h4>参数</h4></div>
-            <div className="vd-grid2">
-              <Choice label="时长" error={fieldErrors.duration_seconds} value={draft.duration_seconds} values={displayOptions.durations} format={(value) => `${value} 秒`} onChange={(duration_seconds) => patchDraft({ duration_seconds })} />
-              <Choice label="清晰度" error={fieldErrors.resolution} value={draft.resolution} values={resolutionOptions} format={(value) => value.toUpperCase()} onChange={(resolution) => patchDraft({ resolution })} />
-              <Choice label="比例" error={fieldErrors.aspect_ratio} value={draft.aspect_ratio} values={aspectRatioOptions} onChange={(aspect_ratio) => patchDraft({ aspect_ratio })} />
-              <Choice label="数量" error={fieldErrors.output_count} value={draft.output_count} values={Array.from({ length: Math.max(1, displayModel.max_output_count) }, (_, index) => index + 1)} onChange={(output_count) => patchDraft({ output_count })} />
+          <div className="cr-group space-y-3">
+            <div className="space-y-1.5">
+              <span className="u-label">比例</span>
+              <div className="grid grid-cols-4 gap-1.5">
+                {aspectRatioOptions.map((ratioVal) => {
+                  const active = draft.aspect_ratio === ratioVal
+                  const box = videoRatioIconBox(ratioVal)
+                  return (
+                    <button
+                      key={ratioVal}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => patchDraft({ aspect_ratio: ratioVal })}
+                      className={cn(
+                        'flex flex-col items-center justify-center gap-1.5 rounded-xl border py-2.5 transition-all active:scale-95',
+                        active
+                          ? 'border-[var(--u-cyan-border)] bg-[var(--u-cyan-soft)] text-[var(--u-cyan-text)] font-semibold'
+                          : 'border-[var(--u-border)] bg-[var(--u-surface-2)] text-[var(--u-muted)] hover:border-[var(--u-border-strong)] hover:text-[var(--u-text)]',
+                      )}
+                    >
+                      <span
+                        style={{ width: box.w, height: box.h }}
+                        className={cn(
+                          'rounded-[3px] border transition-colors',
+                          active ? 'border-cyan-400 bg-cyan-400/20' : 'border-[var(--u-faint)]',
+                        )}
+                      />
+                      <span className="font-mono text-[11px]">{ratioVal === 'adaptive' ? '自适应' : ratioVal}</span>
+                    </button>
+                  )
+                })}
+              </div>
+              <FieldError message={fieldErrors.aspect_ratio} />
             </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <Choice
+                label="输出清晰度"
+                error={fieldErrors.resolution}
+                value={draft.resolution}
+                values={resolutionOptions}
+                mode="select"
+                format={(value) => value.toUpperCase()}
+                onChange={(resolution) => patchDraft({ resolution })}
+              />
+              <Choice
+                label="镜头时长"
+                error={fieldErrors.duration_seconds}
+                value={draft.duration_seconds}
+                values={displayOptions.durations}
+                mode="pills"
+                format={(value) => `${value}s`}
+                onChange={(duration_seconds) => patchDraft({ duration_seconds })}
+              />
+            </div>
+
+            <Choice
+              label="数量"
+              error={fieldErrors.output_count}
+              value={draft.output_count}
+              values={Array.from({ length: Math.max(1, displayModel.max_output_count) }, (_, index) => index + 1)}
+              mode="pills"
+              format={(value) => `${value} 条`}
+              onChange={(output_count) => patchDraft({ output_count })}
+            />
+
             {displayOptions.audio_generation ? (
-              <label className="u-switch">
-                <input type="checkbox" checked={draft.generate_audio} disabled={!audioAvailable && !draft.generate_audio} onChange={(event) => patchDraft({ generate_audio: event.target.checked })} />
-                <span className="u-switch__track" />
-                {draft.generate_audio ? <Volume2 size={16} /> : <VolumeX size={16} />}
-                生成音频
-              </label>
+              <div className="flex items-center justify-between rounded-xl border border-[var(--u-border)] bg-[var(--u-surface-2)] px-3.5 py-2.5">
+                <div className="flex items-center gap-2 text-xs text-[var(--u-text-2)]">
+                  {draft.generate_audio ? <Volume2 size={15} className="text-[var(--u-cyan-text)]" /> : <VolumeX size={15} className="text-[var(--u-muted)]" />}
+                  <span className="font-medium">同步生成环境音效</span>
+                </div>
+                <PrismSwitch
+                  checked={draft.generate_audio}
+                  disabled={!audioAvailable && !draft.generate_audio}
+                  onCheckedChange={(generate_audio) => patchDraft({ generate_audio })}
+                  label={draft.generate_audio ? '有声' : '静音'}
+                />
+              </div>
             ) : null}
             <FieldError message={fieldErrors.generate_audio} />
           </div>
 
-          <div className="vd-quote" aria-label="视频费用预估">
-            <div className="u-estimate__row"><span>单价 · {draft.duration_seconds} 秒</span><b>{quoteBreakdown ? pointsText(quoteBreakdown.unitPoints) : '--'}</b></div>
-            <div className="u-estimate__row"><span>预计总价 · {quoteBreakdown?.outputCount ?? draft.output_count} 个</span><b>{quoteBreakdown ? pointsText(quoteBreakdown.estimatedPoints) : '--'}</b></div>
-            <div className="u-estimate__row"><span>最大预留</span><b>{quoteBreakdown ? pointsText(quoteBreakdown.maxReservedPoints) : '--'}</b></div>
-            <div className="u-estimate__row"><span>可用余额</span><b>{quoteBreakdown?.availablePoints ? pointsText(quoteBreakdown.availablePoints) : '--'}</b></div>
+          <div className="vd-quote rounded-2xl border border-[var(--u-border)] bg-[var(--u-surface-2)] p-3.5" aria-label="视频费用预估">
+            <div className="u-estimate__row"><span>单价 · {draft.duration_seconds} 秒</span><b className="tabular-nums">{quoteBreakdown ? pointsText(quoteBreakdown.unitPoints) : '--'}</b></div>
+            <div className="u-estimate__row"><span>预计总价 · {quoteBreakdown?.outputCount ?? draft.output_count} 个</span><b className="tabular-nums">{quoteBreakdown ? pointsText(quoteBreakdown.estimatedPoints) : '--'}</b></div>
+            <div className="u-estimate__row"><span>最大预留</span><b className="tabular-nums text-[var(--u-cyan-text)]">{quoteBreakdown ? pointsText(quoteBreakdown.maxReservedPoints) : '--'}</b></div>
+            <div className="u-estimate__row"><span>可用余额</span><b className="tabular-nums">{effectiveAvailablePoints ? pointsText(effectiveAvailablePoints) : '--'}</b></div>
           </div>
           {error ? <p className="cr-inline-error" role="alert">{error}</p> : null}
         </div>
 
-        <div className="u-controls__foot">
-          <div className="u-price-row">
-            <span>提交时预留</span>
-            <strong>{quote ? pointsText(quote.display_points ?? quote.max_reserved_points) : '--'}</strong>
+        <div className="u-controls__foot border-t border-[var(--u-border)] bg-[var(--u-bg-alt)]">
+          <div className="flex items-center justify-between text-xs">
+            <div className="flex items-center gap-2 text-[var(--u-muted)]">
+              <span>本次锁定预留</span>
+              <strong className="tabular-nums font-mono text-base font-bold text-[var(--u-cyan-text)]">
+                {quote ? pointsText(quote.display_points ?? quote.max_reserved_points) : '--'}
+              </strong>
+            </div>
+            <div className="text-[var(--u-muted)]">
+              可用余额：<span className="tabular-nums font-mono font-semibold text-[var(--u-text)]">{effectiveAvailablePoints ? pointsText(effectiveAvailablePoints) : '--'}</span>
+            </div>
           </div>
-          <div className="u-meta">提交后按实际生成秒数结算，失败自动退回预留</div>
+          <div className="u-meta">提交后按实际生成秒数结算，失败自动全额退回预留</div>
           {pendingUploads > 0 ? <p className="u-meta" role="status">引用素材正在上传，完成后重新估价</p> : null}
           {invalidReason ? <p className="cr-inline-error" role="alert">{invalidReason}</p> : null}
           {estimateError ? <p className="cr-inline-error" role="status">{estimateError}</p> : null}
           {quote?.sufficient === false ? <p className="cr-inline-error" role="status">积分不足</p> : null}
-          <button className="u-btn u-btn--primary u-btn--lg u-btn--block" type="button" disabled={pendingUploads > 0 || Boolean(invalidReason) || !quote || quote.sufficient === false || submitting} onClick={() => void submit()}>
-            {submitting ? <><span className={userState.spinner} />提交中...</> : <><Sparkles size={17} />生成视频</>}
+          <button
+            className="flex h-11 w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-cyan-300 to-amber-300 text-sm font-semibold text-zinc-950 shadow-lg shadow-cyan-500/20 transition-all hover:brightness-105 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-45"
+            type="button"
+            disabled={pendingUploads > 0 || Boolean(invalidReason) || !quote || quote.sufficient === false || submitting}
+            onClick={() => void submit()}
+          >
+            {submitting ? <><span className={userState.spinner} />提交中...</> : <><Sparkles size={17} />开始生成视频</>}
           </button>
         </div>
       </aside></ParameterHost>
+  )
+
+  const sharedOverlays = (
+    <>
+      {historyActions.feedback}
+      {pickerRole ? <MediaAssetPicker projectID={projects.selectedProjectID} mediaTypes={[PICKER_MEDIA_TYPES[pickerRole]]} multiple={pickerRole.startsWith('reference_')} title={PICKER_TITLES[pickerRole]} onClose={() => setPickerRole(null)} onConfirm={(assets) => {
+        if (admitAssets(assets, pickerRole)) setPickerRole(null)
+      }} /> : null}
+      {previewAsset ? <MediaPreviewDialog asset={previewAsset} projects={projects.projects} creationActions={undefined} onClose={() => setPreviewAsset(null)} onChanged={(asset) => { setPreviewAsset(asset); setSelectedAssets((current) => ({ ...current, [asset.id]: asset })) }} onDeleted={(asset) => { setPreviewAsset(null); setSelectedAssets((current) => { const next = { ...current }; delete next[asset.id]; return next }) }} /> : null}
+      {detailTask ? <VideoTaskDetailDialog task={detailTask} onClose={() => setDetailTask(null)} onReuse={() => { creationCtx?.selectMode('video'); reuseDraft(detailTask); setDetailTask(null) }} onResult={(assetID) => void userApi.getMediaAsset(assetID).then(setPreviewAsset).catch((caught) => app.notify('error', errorMessage(caught)))} /> : null}
+      {promptExpanded ? (
+        <PromptEditorDialog
+          prompt={draft.prompt_template}
+          assets={promptAssets}
+          variables={promptVariables}
+          accessToken={app.session?.token}
+          optimization={promptOptimization}
+          onPromptChange={changePrompt}
+          onVariableChange={changePromptVariable}
+          onAddAsset={() => { setPromptExpanded(false); openFramePicker() }}
+          onPasteFiles={(files) => { void uploadReferences(files) }}
+          onClose={() => { setPromptExpanded(false); window.setTimeout(() => promptEditorRef.current?.focus(), 0) }}
+          onOptimize={() => void startPromptOptimization()}
+          onConfirm={() => void confirmOptimization()}
+          onApply={applyOptimization}
+          onCancel={cancelOptimization}
+          onUndo={undoOptimization}
+        />
+      ) : null}
+      {!promptExpanded && promptOptimization.stage !== 'idle' && promptOptimization.stage !== 'applied' ? (
+        <Modal title="优化提示词" onClose={cancelOptimization}>
+          <PromptOptimizationPanel state={promptOptimization} onConfirm={() => void confirmOptimization()} onApply={applyOptimization} onCancel={cancelOptimization} />
+        </Modal>
+      ) : null}
+    </>
+  )
+
+  if (embeddedControlsOnly) {
+    return (
+      <>
+        {creationCtx?.mode === 'video' && creationCtx.videoControlsHost
+          ? createPortal(videoControlsAside, creationCtx.videoControlsHost)
+          : null}
+        {sharedOverlays}
+      </>
+    )
+  }
+
+  return (
+    <div className="u-workbench">
+      {videoControlsAside}
 
       <section className="u-canvas" aria-label="视频任务">
         <div className="u-canvas__head">
@@ -745,13 +969,19 @@ export function VideoCreationPanel({ initialTaskId, initialAssetId }: Props) {
             <>
               <div className="u-toolbar" style={{ margin: 0 }}>
                 <input className="u-input" type="search" value={historyQuery} onChange={(event) => setHistoryQuery(event.target.value)} placeholder="搜索提示词或任务 ID" aria-label="搜索历史任务" />
-                <select className="u-filter" value={historyStatus} onChange={(event) => setHistoryStatus(event.target.value)} aria-label="按状态筛选">
-                  <option value="all">全部状态</option>
-                  <option value="succeeded">成功</option>
-                  <option value="partial">部分成功</option>
-                  <option value="failed">失败</option>
-                  <option value="cancelled">已取消</option>
-                </select>
+                <PrismSelect
+                  ariaLabel="按状态筛选"
+                  value={historyStatus}
+                  onValueChange={setHistoryStatus}
+                  className="min-w-[136px]"
+                  options={[
+                    { value: 'all', label: '全部状态' },
+                    { value: 'succeeded', label: '成功' },
+                    { value: 'partial', label: '部分成功' },
+                    { value: 'failed', label: '失败' },
+                    { value: 'cancelled', label: '已取消' },
+                  ]}
+                />
                 <button className="u-btn u-btn--sm" type="button" disabled={historyActions.busy || !projects.selectedProjectID} onClick={confirmClearFailedHistory}>{historyActions.busy ? '处理中...' : '清空全部失败记录'}</button>
               </div>
               {historyTasks.length ? (
@@ -764,36 +994,7 @@ export function VideoCreationPanel({ initialTaskId, initialAssetId }: Props) {
         </div>
       </section>
 
-      {historyActions.feedback}
-      {pickerRole ? <MediaAssetPicker projectID={projects.selectedProjectID} mediaTypes={[PICKER_MEDIA_TYPES[pickerRole]]} multiple={pickerRole.startsWith('reference_')} title={PICKER_TITLES[pickerRole]} onClose={() => setPickerRole(null)} onConfirm={(assets) => {
-        if (admitAssets(assets, pickerRole)) setPickerRole(null)
-      }} /> : null}
-      {previewAsset ? <MediaPreviewDialog asset={previewAsset} projects={projects.projects} creationActions={undefined} onClose={() => setPreviewAsset(null)} onChanged={(asset) => { setPreviewAsset(asset); setSelectedAssets((current) => ({ ...current, [asset.id]: asset })) }} onDeleted={(asset) => { setPreviewAsset(null); setSelectedAssets((current) => { const next = { ...current }; delete next[asset.id]; return next }) }} /> : null}
-      {detailTask ? <VideoTaskDetailDialog task={detailTask} onClose={() => setDetailTask(null)} onReuse={() => { reuseDraft(detailTask); setDetailTask(null) }} onResult={(assetID) => void userApi.getMediaAsset(assetID).then(setPreviewAsset).catch((caught) => app.notify('error', errorMessage(caught)))} /> : null}
-      {promptExpanded ? (
-        <PromptEditorDialog
-          prompt={draft.prompt_template}
-          assets={promptAssets}
-          variables={promptVariables}
-          accessToken={app.session?.token}
-          optimization={promptOptimization}
-          onPromptChange={changePrompt}
-          onVariableChange={changePromptVariable}
-          onAddAsset={() => { setPromptExpanded(false); openFramePicker() }}
-          onPasteFiles={(files) => { void uploadReferences(files) }}
-          onClose={() => { setPromptExpanded(false); window.setTimeout(() => promptEditorRef.current?.focus(), 0) }}
-          onOptimize={() => void startPromptOptimization()}
-          onConfirm={() => void confirmOptimization()}
-          onApply={applyOptimization}
-          onCancel={cancelOptimization}
-          onUndo={undoOptimization}
-        />
-      ) : null}
-      {!promptExpanded && promptOptimization.stage !== 'idle' && promptOptimization.stage !== 'applied' ? (
-        <Modal title="优化提示词" onClose={cancelOptimization}>
-          <PromptOptimizationPanel state={promptOptimization} onConfirm={() => void confirmOptimization()} onApply={applyOptimization} onCancel={cancelOptimization} />
-        </Modal>
-      ) : null}
+      {sharedOverlays}
     </div>
   )
 }
@@ -859,26 +1060,54 @@ function StageRail({ nodes, trailing }: { nodes: WorkspaceProgressNode[]; traili
   )
 }
 
+function videoRatioIconBox(ratio: string) {
+  const [rw, rh] = ratio.split(':').map(Number)
+  if (!(rw > 0) || !(rh > 0)) return { w: 16, h: 16 }
+  const maxSide = Math.max(rw, rh)
+  return {
+    w: Math.max(10, Math.round((rw / maxSide) * 22)),
+    h: Math.max(10, Math.round((rh / maxSide) * 22)),
+  }
+}
+
 function FrameInput({ role, label, asset, error, onSelect, onPreview, onRemove }: { role: VideoDraftInputRole; label: string; asset?: MediaAsset; error?: string; onSelect: () => void; onPreview: (asset: MediaAsset) => void; onRemove: () => void }) {
+  const thumbURL = usePosterURL(asset && (asset.media_type === 'image' || asset.media_type === 'video') ? asset.id : undefined)
   return (
     <div className="vd-frame">
-      <span>{label}</span>
       {asset ? (
-        <div className="cr-frame-asset">
-          <button type="button" className="vd-frame__slot" onClick={() => onPreview(asset)}>
-            {inputRoleIcon(role, 18)}
-            <strong>{asset.name}</strong>
-            <small>{assetMetaLine(asset)}</small>
+        <div className="group relative flex min-h-[82px] items-center gap-2.5 overflow-hidden rounded-xl border border-[var(--u-cyan-border)] bg-[var(--u-surface-2)] p-2.5">
+          <button
+            type="button"
+            onClick={() => onPreview(asset)}
+            className="flex min-w-0 flex-1 items-center gap-2.5 border-0 bg-transparent p-0 text-left"
+          >
+            {thumbURL ? (
+              <img src={thumbURL} alt={asset.name} className="h-14 w-14 shrink-0 rounded-lg object-cover" />
+            ) : (
+              <span className="inline-flex h-14 w-14 shrink-0 items-center justify-center rounded-lg border border-[var(--u-border)] bg-[var(--u-surface)] text-[var(--u-cyan-text)]">
+                {inputRoleIcon(role, 20)}
+              </span>
+            )}
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-[11px] font-semibold text-[var(--u-cyan-text)]">{label}</span>
+              <strong className="block truncate text-xs font-medium text-[var(--u-text)]">{asset.name}</strong>
+              <small className="block truncate font-mono text-[10px] text-[var(--u-faint)]">{assetMetaLine(asset)}</small>
+            </span>
           </button>
-          <div className="cr-frame-actions">
-            <button type="button" className="u-btn u-btn--sm" title={`更换${label}`} onClick={onSelect}><RefreshCw size={14} /></button>
-            <button type="button" className="u-btn u-btn--sm" title={`移除${label}`} onClick={onRemove}><X size={14} /></button>
+          <div className="flex shrink-0 flex-col gap-1">
+            <button type="button" className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-[var(--u-border)] bg-[var(--u-surface)] text-[var(--u-muted)] hover:border-[var(--u-cyan-border)] hover:text-[var(--u-text)]" title={`更换${label}`} onClick={onSelect}><RefreshCw size={13} /></button>
+            <button type="button" className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-[var(--u-border)] bg-[var(--u-surface)] text-[var(--u-muted)] hover:border-rose-500/40 hover:text-rose-400" title={`移除${label}`} onClick={onRemove}><X size={13} /></button>
           </div>
         </div>
       ) : (
-        <button type="button" className="vd-frame__slot" onClick={onSelect}>
-          {inputRoleIcon(role, 20)}
-          <span>选择{PICKER_TITLES[role].replace('选择', '')}</span>
+        <button
+          type="button"
+          className="flex min-h-[82px] w-full flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-[var(--u-border-strong)] bg-[var(--u-surface-2)] p-2.5 text-center transition-colors hover:border-[var(--u-cyan-border)] hover:bg-[var(--u-cyan-soft)]"
+          onClick={onSelect}
+        >
+          <Plus size={15} className="text-[var(--u-cyan-text)]" />
+          <span className="text-[11px] font-semibold text-[var(--u-text-2)]">{label}</span>
+          <span className="text-[10px] text-[var(--u-faint)]">从资产库载入</span>
         </button>
       )}
       <FieldError message={error} />
@@ -886,15 +1115,52 @@ function FrameInput({ role, label, asset, error, onSelect, onPreview, onRemove }
   )
 }
 
-function Choice<T extends string | number>({ label, value, values, error, format = String, onChange }: { label: string; value: T; values: T[]; error?: string; format?: (value: T) => string; onChange: (value: T) => void }) {
+function Choice<T extends string | number>({ label, value, values, error, mode = 'select', format = String, onChange }: { label: string; value: T; values: T[]; error?: string; mode?: 'select' | 'pills'; format?: (value: T) => string; onChange: (value: T) => void }) {
+  const usePills = mode === 'pills' && values.length > 0 && values.length <= 6
   return (
-    <label className="u-field">
+    <div className="u-field">
       <span className="u-label">{label}</span>
-      <select className="u-select" value={value} onChange={(event) => { const selected = values.find((item) => String(item) === event.target.value); if (selected !== undefined) onChange(selected) }}>
-        {values.map((item) => <option key={item} value={item}>{format(item)}</option>)}
-      </select>
+      {usePills ? (
+        <div
+          role="group"
+          aria-label={label}
+          className="grid h-10 gap-1 rounded-xl border border-[var(--u-border-strong)] bg-[var(--u-surface-2)] p-1"
+          style={{ gridTemplateColumns: `repeat(${Math.max(1, values.length)}, minmax(0, 1fr))` }}
+        >
+          {values.map((item) => {
+            const active = item === value
+            return (
+              <button
+                key={String(item)}
+                type="button"
+                aria-pressed={active}
+                onClick={() => onChange(item)}
+                className={cn(
+                  'rounded-lg font-mono text-xs font-semibold transition-colors',
+                  active
+                    ? 'bg-cyan-400 text-zinc-950 shadow-sm'
+                    : 'text-[var(--u-muted)] hover:text-[var(--u-text)]',
+                )}
+              >
+                {format(item)}
+              </button>
+            )
+          })}
+        </div>
+      ) : (
+        <PrismSelect
+          ariaLabel={label}
+          value={String(value)}
+          className="w-full"
+          options={values.map((item) => ({ value: String(item), label: format(item) }))}
+          onValueChange={(raw) => {
+            const selected = values.find((item) => String(item) === raw)
+            if (selected !== undefined) onChange(selected)
+          }}
+        />
+      )}
       <FieldError message={error} />
-    </label>
+    </div>
   )
 }
 
@@ -949,7 +1215,7 @@ function videoProgressNodes(task: VideoTask): WorkspaceProgressNode[] {
   })
 }
 
-function videoTaskRailView(task: VideoTask): WorkspaceTaskView {
+export function videoTaskRailView(task: VideoTask): WorkspaceTaskView {
   const terminal = isVideoTaskTerminal(task)
   const state: WorkspaceTaskView['state'] = terminal
     ? (task.status === 'succeeded' ? 'success' : task.status === 'partial' ? 'partial' : 'failure')
@@ -998,13 +1264,21 @@ function VideoRecentStrip({ tasks, activeTaskID, onSelectTask }: { tasks: VideoT
   )
 }
 
-function StripPoster({ assetID }: { assetID: string }) {
+export function StripPoster({ assetID }: { assetID: string }) {
   const posterURL = usePosterURL(assetID)
   return posterURL ? <img className="size-full object-cover" src={posterURL} alt="" loading="lazy" draggable={false} /> : null
 }
 
-function isVideoTaskTerminal(task: VideoTask) {
+export function isVideoTaskTerminal(task: VideoTask) {
   return ['succeeded', 'partial', 'failed', 'cancelled'].includes(task.status)
+}
+
+export function videoTaskMetaSummary(task: VideoTask) {
+  const stage = task.progress_stage || task.status
+  return {
+    typeLabel: taskTypeLabels[task.task_type] ?? task.task_type,
+    statusLabel: stageLabels[stage] ?? stage,
+  }
 }
 
 // Fresh result assets briefly 409 on poster access while the media pipeline
@@ -1069,7 +1343,7 @@ function videoAspectRatioStyle(ratio: string | undefined) {
   return { '--video-result-ratio': `${w} / ${h}` } as React.CSSProperties
 }
 
-function VideoCurrentTaskCard({ task, onRetry, busy, onCancel, onDetail, onReuse, onResult, onExtend, onDownload, onCopyPrompt, editing }: { task: VideoTask; onRetry: () => void; busy: boolean; onCancel: () => void; onDetail: () => void; onReuse: () => void; onResult: (assetID: string) => void; onExtend: (assetID: string) => void; onDownload: (assetID: string) => void; onCopyPrompt: () => void; editing: boolean }) {
+export function VideoCurrentTaskCard({ task, onRetry, busy, onCancel, onDetail, onReuse, onResult, onExtend, onDownload, onCopyPrompt, editing }: { task: VideoTask; onRetry: () => void; busy: boolean; onCancel: () => void; onDetail: () => void; onReuse: () => void; onResult: (assetID: string) => void; onExtend: (assetID: string) => void; onDownload: (assetID: string) => void; onCopyPrompt: () => void; editing: boolean }) {
   const terminal = isVideoTaskTerminal(task)
   const stage = task.progress_stage || task.status
   const statusLabel = stageLabels[stage] ?? stage
@@ -1080,6 +1354,7 @@ function VideoCurrentTaskCard({ task, onRetry, busy, onCancel, onDetail, onReuse
   const statusTone = task.status === 'succeeded' ? 'cr-chip--ok' : task.status === 'partial' ? 'cr-chip--warn' : failed ? 'cr-chip--bad' : 'u-chip--accent'
   const audioLabel = task.audio_mode === 'generated' || task.generate_audio ? '有声' : '静音'
   return (
+    <SpotlightCard spotlightColor="var(--u-spotlight-cyan)" innerClassName="p-5">
     <article className="cr-video-task" data-status={task.status}>
       <div className="cr-task-head">
         <div className="cr-task-badges">
@@ -1155,11 +1430,15 @@ function VideoCurrentTaskCard({ task, onRetry, busy, onCancel, onDetail, onReuse
       ) : null}
 
       {!terminal && !resultItems.length ? (
-        <div className="u-stage cr-stage--working">
-          <div className="cr-working">
-            <LoaderCircle className="animate-spin" size={20} />
+        <div className="u-stage cr-stage--working relative overflow-hidden">
+          <div
+            aria-hidden="true"
+            className="animate-raster-scan pointer-events-none absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-transparent via-cyan-400/12 to-transparent"
+          />
+          <div className="cr-working relative z-[1]">
+            <LoaderCircle className="animate-spin text-[var(--accent)]" size={22} />
             <strong>{statusLabel}</strong>
-            <span className="u-meta">{task.progress_message || '正在处理'}</span>
+            <span className="u-meta">{task.progress_message || '正在调度光学视频渲染管线'}</span>
           </div>
         </div>
       ) : null}
@@ -1181,6 +1460,7 @@ function VideoCurrentTaskCard({ task, onRetry, busy, onCancel, onDetail, onReuse
         </div>
       ) : null}
     </article>
+    </SpotlightCard>
   )
 }
 
@@ -1223,12 +1503,13 @@ function VideoResultFigure({ assetID, ordinal, aspectRatio, caption, editing, on
   )
 }
 
-function VideoHistoryCard({ task, busy, onRetry, onHide, onRefresh, onDetail, onReuse, onResult }: { task: VideoTask; busy: boolean; onRetry: () => void; onHide: () => void; onRefresh: () => void; onDetail: () => void; onResult: (assetID: string) => void; onReuse: () => void }) {
+export function VideoHistoryCard({ task, busy, onRetry, onHide, onRefresh, onDetail, onReuse, onResult }: { task: VideoTask; busy: boolean; onRetry: () => void; onHide: () => void; onRefresh: () => void; onDetail: () => void; onResult: (assetID: string) => void; onReuse: () => void }) {
   const terminal = isVideoTaskTerminal(task)
   const stage = task.progress_stage || task.status
   const resultItem = task.items.find((item) => item.result_asset_id)
   return (
-    <article className="u-card cr-history-video" data-status={task.status}>
+    <SpotlightCard spotlightColor="var(--u-spotlight-cyan)">
+    <article className="u-card cr-history-video !border-0 !bg-transparent" data-status={task.status}>
       <button type="button" className="u-card__media cr-card-media-button" onClick={() => resultItem ? onResult(resultItem.result_asset_id!) : onDetail()} title={resultItem ? '播放结果' : '查看任务详情'}>
         {resultItem ? <VideoResultThumb assetID={resultItem.result_asset_id!} alt={task.prompt_template.slice(0, 30)} /> : terminal ? <span className="cr-card-state"><Ban size={20} /><span>{task.status === 'cancelled' ? '已取消' : '生成失败'}</span></span> : <span className="cr-card-state"><LoaderCircle className="animate-spin" size={20} /><span>{stageLabels[stage] ?? stage}</span></span>}
         <span className="u-card__tag">{taskTypeLabels[task.task_type] ?? task.task_type}</span>
@@ -1248,6 +1529,7 @@ function VideoHistoryCard({ task, busy, onRetry, onHide, onRefresh, onDetail, on
         <div className="u-meta inline-flex items-center gap-1"><span title={task.id}>任务ID: {task.id.slice(0, 8)}…</span><InlineCopyButton text={task.id} label="复制任务ID" /></div>
       </div>
     </article>
+    </SpotlightCard>
   )
 }
 

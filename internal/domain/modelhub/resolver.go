@@ -257,7 +257,13 @@ func (r *Resolver) visibleNativeImageCapability(route RouteModelConfig, routing 
 	if taskType != "text_to_image" && containsNativeOperation(p.Operations, nativeimage.OperationEdit) {
 		maxReferences = min(p.MaxReferenceImages, r.cfg.GenerationLimits.ReferenceImageMaxCount)
 	}
-	return VisibleRouteModelTaskCapability{NativeImageLayerUnavailableReason: nativeRouteLayerUnavailableReason(route, routing), NativeImageLayerPricingConfirmed: nativeRouteLayerPricingConfirmed(route, routing), NativeImageProfile: p, SizeModes: []string{"auto", "pixel"}, BaseResolution: nativePricedResolutions(route, p, taskType), OutputFormat: p.OutputFormats, Quality: []string{"auto"}, Moderation: []string{"auto"}, MaxOutputImageCount: min(p.MaxOutputImages, r.cfg.GenerationLimits.MaxImageCount), MaxReferenceImageCount: maxReferences, SupportsCustomSize: containsString(p.SizeModes, "dimensions")}
+	sizeModes := []string{"auto", "pixel"}
+	var aspectRatios []string
+	if len(p.AspectRatios) > 0 {
+		sizeModes = []string{"ratio"}
+		aspectRatios = append([]string(nil), p.AspectRatios...)
+	}
+	return VisibleRouteModelTaskCapability{NativeImageLayerUnavailableReason: nativeRouteLayerUnavailableReason(route, routing), NativeImageLayerPricingConfirmed: nativeRouteLayerPricingConfirmed(route, routing), NativeImageProfile: p, SizeModes: sizeModes, AspectRatios: aspectRatios, BaseResolution: nativePricedResolutions(route, p, taskType), OutputFormat: p.OutputFormats, Quality: []string{"auto"}, Moderation: []string{"auto"}, MaxOutputImageCount: min(p.MaxOutputImages, r.cfg.GenerationLimits.MaxImageCount), MaxReferenceImageCount: maxReferences, SupportsCustomSize: containsString(p.SizeModes, "dimensions")}
 }
 
 func containsNativeOperation(operations []nativeimage.Operation, operation nativeimage.Operation) bool {
@@ -1294,7 +1300,11 @@ func (r *Resolver) resolveRouteContext(ctx context.Context, req ResolveRequest) 
 	if expected := strings.TrimSpace(req.ExpectedCapabilityVersion); expected != "" && expected != capabilityVersion {
 		return partial, errs.New(409, CodeCapabilityChanged, "model capability changed; refresh the estimate and try again")
 	}
-	normalizedReq, err := NormalizeResolveRequest(req)
+	nonNativeReq := req
+	if nonNativeReq.NativeOptions == nil && (nonNativeReq.Operation == nativeimage.OperationGenerate || nonNativeReq.Operation == nativeimage.OperationEdit) {
+		nonNativeReq.Operation = ""
+	}
+	normalizedReq, err := NormalizeResolveRequest(nonNativeReq)
 	if err != nil {
 		return partial, err
 	}

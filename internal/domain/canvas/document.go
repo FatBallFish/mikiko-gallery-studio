@@ -7,6 +7,9 @@ type NodeType string
 const (
 	NodeTypeImageV2         NodeType = "image_v2"
 	NodeTypeVideoV2         NodeType = "video_v2"
+	NodeTypeAudioV2         NodeType = "audio_v2"
+	NodeTypeScriptV2        NodeType = "script_v2"
+	NodeTypeClipEditorV2    NodeType = "clip_editor_v2"
 	NodeTypePrompt          NodeType = "prompt"
 	NodeTypeImage           NodeType = "image"
 	NodeTypeVideo           NodeType = "video"
@@ -27,6 +30,8 @@ const (
 	InputRoleReferenceVideo InputRole = "reference_video"
 	InputRoleReferenceAudio InputRole = "reference_audio"
 	InputRoleResult         InputRole = "result"
+	InputRoleScriptContext  InputRole = "script_context"
+	InputRoleClipTrack      InputRole = "clip_track"
 )
 
 type Point struct {
@@ -102,7 +107,7 @@ type Limits struct {
 }
 
 func DefaultLimits() Limits {
-	return Limits{MaxNodes: 500, MaxEdges: 1000, MaxDocumentBytes: 1 << 20, MaxNodeBytes: 64 << 10}
+	return Limits{MaxNodes: 500, MaxEdges: 1000, MaxDocumentBytes: 2 << 20, MaxNodeBytes: 256 << 10}
 }
 
 type ValidationError struct {

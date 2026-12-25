@@ -26,12 +26,12 @@ type featureOIDCLogin struct {
 }
 
 type featureFlags struct {
-	VideoCreation       bool             `json:"video_creation"`
-	CreativeCanvas      bool             `json:"creative_canvas"`
-	MediaUpload         bool             `json:"media_upload"`
-	OIDCLogin           featureOIDCLogin `json:"oidc_login"`
-	PasswordLoginEnabled bool            `json:"password_login_enabled"`
-	RegistrationEnabled bool            `json:"registration_enabled"`
+	VideoCreation        bool             `json:"video_creation"`
+	CreativeCanvas       bool             `json:"creative_canvas"`
+	MediaUpload          bool             `json:"media_upload"`
+	OIDCLogin            featureOIDCLogin `json:"oidc_login"`
+	PasswordLoginEnabled bool             `json:"password_login_enabled"`
+	RegistrationEnabled  bool             `json:"registration_enabled"`
 }
 
 type featureFlagResolver struct {

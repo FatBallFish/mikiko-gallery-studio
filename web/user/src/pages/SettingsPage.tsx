@@ -61,7 +61,7 @@ export function SettingsPage() {
                   >
                     <span className={cn('st-theme__preview', option.value === 'light' && 'st-theme__preview--light')} aria-hidden="true" />
                     <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
-                      <strong style={{ fontSize: 12.5 }}>{option.value === 'dark' ? '深色 · Luminous' : '浅色 · Paper'}</strong>
+                      <strong style={{ fontSize: 12.5 }}>{option.value === 'dark' ? '深色 · 黑曜石棱镜 (Obsidian Prism)' : '浅色 · 皓白石英 (Alabaster Quartz)'}</strong>
                       {active
                         ? <span className="u-status u-status--ok"><span className="u-dot" aria-hidden="true" />当前</span>
                         : <span className="u-meta">切换</span>}

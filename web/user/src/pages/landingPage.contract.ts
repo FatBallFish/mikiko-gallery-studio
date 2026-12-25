@@ -12,37 +12,43 @@ for (const banned of [
   'PIC GALLERY Atelier',
   '/landing/hero-gallery.webp',
   '/landing/workspace.webp',
+  '/landing/studio-showcase-1280.webp',
+  'ATELIER SOLIS',
+  'KUROKAWA FILM',
+  'Creator 独立创作者',
+  'Studio 视觉工作室',
   'role="listitem"',
 ]) {
-  if (landingSource.includes(banned)) throw new Error(`landing source contains banned asset, copy, or role: ${banned}`)
+  if (landingSource.includes(banned)) throw new Error(`landing source contains banned legacy or fabricated copy: ${banned}`)
 }
 
 for (const required of [
-  'data-landing-title-line',
-  'u-hero',
-  'u-bento',
-  'u-cta',
-  'u-marquee',
-  '<picture',
-  '/landing/studio-showcase-1280.webp',
-  '/landing/studio-showcase-1920.webp',
-  '/landing/studio-showcase-1280.avif',
-  '/landing/studio-showcase-1920.avif',
-  "landingAssetUrl(import.meta.env.BASE_URL, '/landing/studio-showcase-1280.webp')",
-  'function LandingAssetPicture',
-  'width={asset.width}',
-  'height={asset.height}',
-  'asset={landingChapters.workflow.image}',
-  'type="image/avif"',
-  'type="image/webp"',
-  'srcSet=',
-  'fetchPriority="high"',
-  'loading="eager"',
+  'PrismBrandMark',
+  'IntroCurtain',
+  'AuroraSilkCanvas',
+  'BlurSplitText',
+  'TiltedCard',
+  'SpotlightCard',
+  'MagnetButton',
+  'CountUpNumber',
+  'useLandingMotion(pageRef)',
+  'userApi\n      .listPublicCatalog()',
+  'checkoutPurchasablePlans',
+  '/art/prism-sculpture.jpg',
+  '/art/fjord-pavilion.jpg',
+  '/art/glass-orchid.jpg',
+  '/art/mode-text.webp',
+  'PROMPT TELEMETRY',
+  'sec-capabilities',
+  'sec-pipeline',
+  'sec-developers',
+  'sec-pricing',
+  'landing-marquee-track',
+  'landing-marquee-static',
   'loading="lazy"',
   'decoding="async"',
-  'data-landing-image-overlay',
 ]) {
-  if (!landingSource.includes(required)) throw new Error(`landing source is missing required responsive, asset, loading, or motion contract: ${required}`)
+  if (!landingSource.includes(required)) throw new Error(`landing source is missing required Demo prototype or motion contract: ${required}`)
 }
 
 if (motionSource.includes('filter:')) {

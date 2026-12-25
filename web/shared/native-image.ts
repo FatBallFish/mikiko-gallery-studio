@@ -5,12 +5,19 @@ export type NativeImageAnnotation = { label?: string; reference_index?: number }
   | { point: [number, number]; bbox?: never }
   | { bbox: [number, number, number, number]; point?: never }
 )
+export type NativeImageBananaOptions = {
+  temperature?: number
+  response_modalities?: Array<'TEXT' | 'IMAGE'>
+  route_mode?: 'auto' | 'antigravity' | 'gemini_v1beta'
+  auth_mode?: 'x-goog-api-key' | 'bearer' | 'query'
+}
 export type NativeImageOptions = {
   seed?: number
   negative_prompt?: string
   watermark?: boolean
   qwen?: { prompt_extend?: boolean; prompt_extend_mode?: 'direct' | 'agent'; enable_thinking?: boolean }
   seedream?: { optimize_prompt_mode?: 'standard' | 'fast' }
+  banana?: NativeImageBananaOptions
   annotations?: NativeImageAnnotation[]
 }
 // extra.native_image.defaults: omitted fields inherit account values, then platform defaults.
@@ -20,6 +27,7 @@ export type NativeImageDefaults = {
   watermark?: boolean
   qwen?: { prompt_extend?: boolean; enable_thinking?: boolean; prompt_extend_mode?: 'direct' | 'agent' }
   seedream?: { optimize_prompt_mode?: 'standard' | 'fast' }
+  banana?: NativeImageBananaOptions
 }
 
 export type NativeImageRequestFields = {
@@ -38,7 +46,7 @@ export type NativeImageLayer = {
 export type NativeImageProfile = {
   version: string
   model: string
-  adapter: 'qwen_image' | 'seedream_image'
+  adapter: 'qwen_image' | 'seedream_image' | 'gemini_banana'
   operations: NativeImageOperation[]
   min_pixels: number
   max_pixels: number
@@ -50,6 +58,7 @@ export type NativeImageProfile = {
   max_layers?: number
   output_formats: string[]
   size_modes: string[]
+  aspect_ratios?: string[]
   negative_prompt: boolean
   seed: boolean
   layer_decomposition: boolean
@@ -58,10 +67,34 @@ export type NativeImageProfile = {
 export const nativeImagePresets = [
   'qwen-image-3.0', 'qwen-image-2.1-pro', 'qwen-image-2.1-turbo', 'qwen-image-3.0-pro',
   'doubao-seedream-5-0-pro-260628', 'doubao-seedream-5-0-flash-260915',
+  'gemini-3.1-flash-image', 'gemini-nano-banana-3', 'gemini-3.1-flash-image-preview',
+  'gemini-3-pro-image', 'gemini-3-pro-image-preview', 'gemini-2.5-flash-image', 'gemini-2.5-flash-image-preview',
 ] as const
 
 export function nativeImageProfile(model: string): NativeImageProfile | undefined {
   if (!(nativeImagePresets as readonly string[]).includes(model)) return undefined
+  if (model.startsWith('gemini-')) {
+    const flash31 = model.startsWith('gemini-3.1-flash-image')
+    const baseRatios = ['1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3', '4:5', '5:4', '21:9']
+    return {
+      version: '2026-10-25',
+      model,
+      adapter: 'gemini_banana',
+      operations: ['generate', 'edit'],
+      min_pixels: 262144,
+      max_pixels: 17203200,
+      max_aspect_ratio: flash31 ? 8 : 2.5,
+      max_reference_images: 14,
+      max_output_images: 4,
+      input_formats: ['jpeg', 'png', 'webp'],
+      output_formats: ['jpeg', 'png'],
+      size_modes: ['1K', '2K', '4K'],
+      aspect_ratios: flash31 ? [...baseRatios, '1:4', '4:1', '1:8', '8:1'] : baseRatios,
+      negative_prompt: false,
+      seed: false,
+      layer_decomposition: false,
+    }
+  }
   const qwen = model.startsWith('qwen-')
   const third = model.startsWith('qwen-image-3.0')
   return {
@@ -108,7 +141,7 @@ export function nativeImageValidation(profile: NativeImageProfile | undefined, v
   const options = value.native_options
   if (options?.seed !== undefined && (!profile.seed || !Number.isInteger(options.seed) || options.seed < 0 || options.seed > 2147483647)) return '随机种子需为 0..2147483647 的整数'
   if (options?.negative_prompt && !profile.negative_prompt) return '当前型号不支持负向提示词'
-  if (options?.qwen && profile.adapter !== 'qwen_image' || options?.seedream && profile.adapter !== 'seedream_image') return '专属参数与当前模型不匹配，请重新配置'
+  if (options?.qwen && profile.adapter !== 'qwen_image' || options?.seedream && profile.adapter !== 'seedream_image' || options?.banana && profile.adapter !== 'gemini_banana') return '专属参数与当前模型不匹配，请重新配置'
   if (options?.qwen?.prompt_extend_mode === 'agent' && operation !== 'generate') return 'Agent 提示词优化仅支持文生图'
   return ''
 }
@@ -130,9 +163,12 @@ export function nativeImageDimensions(profile: NativeImageProfile, widthText: st
   const valid = integers && width * height >= profile.min_pixels && width * height <= profile.max_pixels && Math.max(width / height, height / width) <= profile.max_aspect_ratio
   return { valid, requestedWidth: width, requestedHeight: height, width: valid ? width : 0, height: valid ? height : 0, size: valid ? `${width}x${height}` : '', wasNormalized: false, error: valid ? '' : `宽高需为正整数，总像素 ${profile.min_pixels}–${profile.max_pixels}，宽高比不超过 ${profile.max_aspect_ratio}:1。` }
 }
-export function nativeWorkspaceModel<T extends { native_image_profile?: NativeImageProfile }>(model: T): T & { supports_custom_size?: boolean; size_modes?: string[]; pixel_sizes?: string[] } {
+export function nativeWorkspaceModel<T extends { native_image_profile?: NativeImageProfile }>(model: T): T & { supports_custom_size?: boolean; size_modes?: string[]; pixel_sizes?: string[]; aspect_ratios?: string[] } {
   const profile = model.native_image_profile
   if (!profile) return model
+  if (profile.aspect_ratios?.length) {
+    return { ...model, supports_custom_size: false, size_modes: ['ratio'], aspect_ratios: profile.aspect_ratios }
+  }
   return { ...model, supports_custom_size: profile.size_modes.includes('dimensions'), size_modes: [...(profile.size_modes.includes('auto') ? ['auto'] : []), ...(profile.size_modes.includes('dimensions') ? ['pixel'] : [])], pixel_sizes: ['1024x1024', '1536x1024', '1024x1536', '2048x2048'].filter((size) => { const [w, h] = size.split('x'); return nativeImageDimensions(profile, w, h).valid }) }
 }
 export function nativeImageCountLimit(profile: NativeImageProfile | undefined, legacyLimit: number) {
@@ -144,6 +180,7 @@ const nativeFormatMIME: Record<string, string> = { jpeg: 'image/jpeg', png: 'ima
 // effective per-model limit is min(platform policy, upstream cap).
 export const NATIVE_UPSTREAM_REFERENCE_MAX_BYTES: Record<string, number> = {
   qwen_image: 10 * 1024 * 1024,
+  gemini_banana: 20 * 1024 * 1024,
 }
 export const NATIVE_DEFAULT_UPSTREAM_REFERENCE_MAX_BYTES = 30 * 1024 * 1024
 export const DEFAULT_PLATFORM_REFERENCE_MAX_BYTES = 20 * 1024 * 1024

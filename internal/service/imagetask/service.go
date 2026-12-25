@@ -36,6 +36,7 @@ import (
 	"github.com/fatballfish/pic-gallery/internal/domain/prompttemplate"
 	applogging "github.com/fatballfish/pic-gallery/internal/logging"
 	"github.com/fatballfish/pic-gallery/internal/provider"
+	bananaprovider "github.com/fatballfish/pic-gallery/internal/provider/geminibanana"
 	openaiprovider "github.com/fatballfish/pic-gallery/internal/provider/openai"
 	openrouterprovider "github.com/fatballfish/pic-gallery/internal/provider/openrouter"
 	qwenprovider "github.com/fatballfish/pic-gallery/internal/provider/qwenimage"
@@ -203,7 +204,7 @@ func NewServiceWithProvidersStoreAssetsBillingAndRouter(cfg config.Config, provi
 		billing:         billing,
 		router:          router,
 		recoveryCodec:   secretcodec.New(cfg.Security.SecureConfigEncryptionKey),
-		httpClient:      &http.Client{Timeout: 30 * time.Second},
+		httpClient:      &http.Client{Timeout: 180 * time.Second},
 		now:             time.Now,
 		concurrencyGate: NewLocalConcurrencyGate(),
 	}
@@ -214,6 +215,36 @@ func (s *Service) BillingManager() BillingManager {
 		return nil
 	}
 	return s.billing
+}
+
+type cancelableTaskStore interface {
+	CancelQueuedTask(ctx context.Context, userID int64, taskID string, now time.Time) (domainimagetask.Task, bool, error)
+}
+
+func (s *Service) CancelTask(ctx context.Context, userID int64, taskID string) (domainimagetask.Task, error) {
+	if userID <= 0 || strings.TrimSpace(taskID) == "" {
+		return domainimagetask.Task{}, errs.BadRequest("task_id is required")
+	}
+	cancelStore, ok := s.store.(cancelableTaskStore)
+	if !ok {
+		return domainimagetask.Task{}, errs.Internal("image task store does not support cancellation")
+	}
+	task, _, err := cancelStore.CancelQueuedTask(ctx, userID, strings.TrimSpace(taskID), s.nowUTC())
+	if err != nil {
+		switch {
+		case errors.Is(err, repoerr.ErrNotFound):
+			return domainimagetask.Task{}, errs.New(404, errs.CodeNotFound, "image task not found")
+		case errors.Is(err, repoerr.ErrConflict):
+			return domainimagetask.Task{}, errs.New(409, "IMAGE_TASK_NOT_CANCELLABLE", "任务已进入上游生成或已结束，仅排队等待期间支持取消")
+		default:
+			return domainimagetask.Task{}, errs.Internal("failed to cancel queued image task")
+		}
+	}
+	task.ActualPoints = s.zeroPoints()
+	if settleErr := s.settleTaskBilling(ctx, task, "image task cancelled while queued"); settleErr != nil {
+		return domainimagetask.Task{}, settleErr
+	}
+	return cloneTask(task), nil
 }
 
 func (s *Service) RepairTerminalPromptTemplates(ctx context.Context, limit int) (int, error) {
@@ -657,9 +688,24 @@ func (s *Service) TestModelAccount(ctx context.Context, req domainimagetask.Test
 		return domainimagetask.TestModelAccountResult{}, errs.New(409, errs.CodeUpstreamUnavailable, "model account provider is not configured")
 	}
 	sizeMode := testModelSizeMode(req.SizeMode, candidate.SizeModes)
+	if candidate.AdapterType == nativeimage.AdapterBanana && strings.TrimSpace(req.SizeMode) == "" {
+		sizeMode = modelhub.SizeModeRatio
+	}
 	requestedBaseResolution := strings.TrimSpace(req.BaseResolution)
 	requestedAspectRatio := strings.TrimSpace(req.AspectRatio)
 	requestedSize := strings.TrimSpace(req.RequestedSize)
+	var testNativeOperation nativeimage.Operation
+	var testNativeOptions *nativeimage.Options
+	if candidate.AdapterType == nativeimage.AdapterBanana {
+		testNativeOperation = nativeimage.OperationGenerate
+		if cfg, cfgErr := modelhub.NativeConfig(candidate); cfgErr == nil && cfg.Profile != nil {
+			requestedBaseResolution = defaultString(requestedBaseResolution, strings.ToLower(firstConfiguredValue(cfg.Profile.SizeModes, "1k")))
+			requestedAspectRatio = defaultString(requestedAspectRatio, firstConfiguredValue(cfg.Profile.AspectRatios, "1:1"))
+			if eff, effErr := nativeimage.EffectiveOptions(*cfg.Profile, cfg.Defaults, nil); effErr == nil {
+				testNativeOptions = eff
+			}
+		}
+	}
 	switch sizeMode {
 	case modelhub.SizeModeRatio:
 		requestedBaseResolution = defaultString(requestedBaseResolution, firstConfiguredValue(candidate.SupportedBaseResolution, "1k"))
@@ -675,6 +721,8 @@ func (s *Service) TestModelAccount(ctx context.Context, req domainimagetask.Test
 	}
 	moderation := defaultString(req.Moderation, firstConfiguredValue(candidate.Moderation, "auto"))
 	normalized, normalizeErr := modelhub.NormalizeResolveRequest(modelhub.ResolveRequest{
+		Operation:                 testNativeOperation,
+		NativeOptions:             testNativeOptions,
 		TaskType:                  string(provider.TaskTypeTextToImage),
 		SizeMode:                  sizeMode,
 		AspectRatio:               requestedAspectRatio,
@@ -747,6 +795,8 @@ func (s *Service) TestModelAccount(ctx context.Context, req domainimagetask.Test
 		TaskType:          provider.TaskTypeTextToImage,
 		Prompt:            prompt,
 		Size:              task.RequestedSize,
+		AspectRatio:       task.AspectRatio,
+		NativeOptions:     cloneNativeOptions(testNativeOptions),
 		Quality:           task.Quality,
 		OutputFormat:      defaultString(task.OutputFormat, "png"),
 		Background:        task.Background,
@@ -860,6 +910,7 @@ func (s *Service) executeResolvedTask(ctx context.Context, task domainimagetask.
 			Operation: task.Operation, NativeOptions: cloneNativeOptions(task.NativeOptions),
 			TaskType:          provider.TaskType(task.TaskType),
 			Prompt:            opts.prompt,
+			AspectRatio:       task.AspectRatio,
 			Quality:           defaultString(task.Quality, "auto"),
 			OutputFormat:      defaultString(task.OutputFormat, "png"),
 			Background:        task.Background,
@@ -1101,6 +1152,9 @@ func (s *Service) executeOpenAIFanout(ctx context.Context, client provider.Image
 			return provider.ImageResponse{}, err
 		}
 		defer release()
+		if latest, loadErr := s.store.GetByID(ctx, task.UserID, task.ID); loadErr == nil && latest.Status == domainimagetask.StatusCancelled {
+			return provider.ImageResponse{}, context.Canceled
+		}
 		startedAt := time.Now()
 		var response provider.ImageResponse
 		if task.TaskType == string(provider.TaskTypeImageEdit) {
@@ -1283,8 +1337,25 @@ func firstConfiguredValueMatching(values, allowed []string, fallback string) str
 	return fallback
 }
 
+func isNativeSizeTierToken(value string) bool {
+	switch strings.ToUpper(strings.TrimSpace(value)) {
+	case "1K", "1.5K", "2K", "4K":
+		return true
+	default:
+		return false
+	}
+}
+
 func applyProviderImageSize(req *provider.ImageRequest, task domainimagetask.Task, resolved modelhub.ResolvedRequest) error {
 	if req == nil {
+		return nil
+	}
+	if isNativeSizeTierToken(resolved.ResolvedSize) {
+		req.Size = strings.ToUpper(strings.TrimSpace(resolved.ResolvedSize))
+		return nil
+	}
+	if isNativeSizeTierToken(task.RequestedSize) {
+		req.Size = strings.ToUpper(strings.TrimSpace(task.RequestedSize))
 		return nil
 	}
 	switch modelhub.PublicSizeMode(task.SizeMode) {
@@ -1454,6 +1525,9 @@ func (s *Service) executeProviderRequest(ctx context.Context, client provider.Im
 			return provider.ImageResponse{}, err
 		}
 		defer release()
+		if latest, loadErr := s.store.GetByID(ctx, task.UserID, task.ID); loadErr == nil && latest.Status == domainimagetask.StatusCancelled {
+			return provider.ImageResponse{}, context.Canceled
+		}
 		startedAt := time.Now()
 		var response provider.ImageResponse
 		if task.TaskType == string(provider.TaskTypeImageEdit) {
@@ -1557,6 +1631,8 @@ func (s *Service) providerClientForCandidate(candidate modelhub.ProviderCandidat
 			return qwenprovider.New(qwenprovider.Config{BaseURL: candidate.BaseURL, APIKey: apiKey, HTTPClient: s.providerHTTPClient(candidate), Profile: nativeProfile}), true
 		case "seedream_image":
 			return seedreamprovider.New(seedreamprovider.Config{BaseURL: candidate.BaseURL, APIKey: apiKey, HTTPClient: s.providerHTTPClient(candidate), Profile: nativeProfile}), true
+		case "gemini_banana":
+			return bananaprovider.New(bananaprovider.Config{BaseURL: candidate.BaseURL, APIKey: apiKey, HTTPClient: s.providerHTTPClient(candidate), Profile: nativeProfile}), true
 		case "openai_compatible":
 			return openaiprovider.NewClient(openaiprovider.Config{BaseURL: candidate.BaseURL, APIKey: apiKey, HTTPClient: s.providerHTTPClient(candidate)}), true
 		case "openrouter":
@@ -1634,6 +1710,8 @@ func (s *Service) resumeTerminalization(ctx context.Context, task domainimagetas
 		}, true, nil
 	case domainimagetask.StatusFailed:
 		return domainimagetask.ExecuteResult{Task: task}, true, errs.New(500, defaultString(task.ErrorCode, errs.CodeInternal), defaultString(task.ErrorMessage, "image task failed"))
+	case domainimagetask.StatusCancelled:
+		return domainimagetask.ExecuteResult{Task: task}, true, nil
 	}
 
 	if len(task.Results) == 0 && strings.TrimSpace(task.ErrorCode) == "" && strings.TrimSpace(task.ErrorMessage) == "" {
@@ -2485,6 +2563,8 @@ func terminalTaskResult(task domainimagetask.Task) (domainimagetask.ExecuteResul
 		}, true, nil
 	case domainimagetask.StatusFailed:
 		return domainimagetask.ExecuteResult{Task: task}, true, errs.New(500, defaultString(task.ErrorCode, errs.CodeInternal), defaultString(task.ErrorMessage, "image task failed"))
+	case domainimagetask.StatusCancelled:
+		return domainimagetask.ExecuteResult{Task: task}, true, nil
 	default:
 		return domainimagetask.ExecuteResult{}, false, nil
 	}
@@ -3073,6 +3153,12 @@ func generationResolveFieldsFromTask(task domainimagetask.Task) (baseResolution,
 		}
 		return "", "", "", nil
 	case modelhub.SizeModeRatio:
+		if isNativeSizeTierToken(task.RequestedSize) && (task.GenerationSnapshot.NativeDefaultsFrozen || task.Operation != "") {
+			if !strings.EqualFold(strings.TrimSpace(task.RequestedSize), strings.TrimSpace(task.BaseResolution)) {
+				return "", "", "", errs.New(400, modelhub.CodeInvalidSizeMode, "native ratio task snapshot does not match its base_resolution")
+			}
+			return task.BaseResolution, task.AspectRatio, "", nil
+		}
 		expected := modelhub.NormalizePixelSize(task.RequestedSize)
 		width, height, ok := modelhub.ParseImageSize(expected)
 		if ok && (task.ResolvedWidth != 0 && task.ResolvedWidth != width || task.ResolvedHeight != 0 && task.ResolvedHeight != height) {
@@ -3149,6 +3235,18 @@ func validateImmutableGenerationSnapshot(task domainimagetask.Task) (string, err
 		return "", nil
 	}
 	mode := modelhub.PublicSizeMode(task.SizeMode)
+	if isNativeSizeTierToken(snapshot.ResolvedSize) {
+		if !strings.EqualFold(strings.TrimSpace(task.RequestedSize), strings.TrimSpace(snapshot.ResolvedSize)) ||
+			(strings.TrimSpace(task.PricingSnapshot.SizeMode) != "" && !strings.EqualFold(strings.TrimSpace(task.RequestedSize), strings.TrimSpace(task.PricingSnapshot.RequestedSize))) {
+			return "", errs.New(400, modelhub.CodeInvalidSizeMode, "task size tier does not match the immutable generation snapshot")
+		}
+		if mode != modelhub.PublicSizeMode(snapshot.SizeMode) ||
+			!strings.EqualFold(strings.TrimSpace(task.BaseResolution), strings.TrimSpace(snapshot.BaseResolution)) ||
+			strings.TrimSpace(task.AspectRatio) != strings.TrimSpace(snapshot.AspectRatio) {
+			return "", errs.New(400, modelhub.CodeInvalidSizeMode, "task size fields do not match the immutable generation snapshot")
+		}
+		return strings.ToUpper(strings.TrimSpace(snapshot.ResolvedSize)), nil
+	}
 	if mode != modelhub.PublicSizeMode(snapshot.SizeMode) ||
 		!strings.EqualFold(strings.TrimSpace(task.BaseResolution), strings.TrimSpace(snapshot.BaseResolution)) ||
 		modelhub.NormalizeRatio(task.AspectRatio) != modelhub.NormalizeRatio(snapshot.AspectRatio) ||
@@ -3636,6 +3734,14 @@ func cloneTask(task domainimagetask.Task) domainimagetask.Task {
 	if task.ArtifactRecovery.NextRetryAt != nil {
 		nextRetryAt := *task.ArtifactRecovery.NextRetryAt
 		task.ArtifactRecovery.NextRetryAt = &nextRetryAt
+	}
+	if task.StartedAt != nil {
+		startedAt := *task.StartedAt
+		task.StartedAt = &startedAt
+	}
+	if task.FinishedAt != nil {
+		finishedAt := *task.FinishedAt
+		task.FinishedAt = &finishedAt
 	}
 	return task
 }

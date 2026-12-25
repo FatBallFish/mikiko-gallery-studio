@@ -2,6 +2,7 @@ import { type FormEvent, useMemo, useState } from 'react'
 import type { Project } from '../../../shared/api-types'
 import { ApiError } from '../../../shared/http-client'
 import { EmptyState, ErrorState, Modal, useApp } from '../components'
+import { PrismSelect } from '../ui/radix-primitives'
 import { useProjects } from '../ProjectContext'
 import { Check, Edit, FolderKanban, Plus, RefreshCw, Trash2 } from '../ui/icons'
 import { errorMessage } from '../useApiResource'
@@ -261,12 +262,16 @@ export function ProjectsPage() {
             {deleteState.requiresTransfer ? (
               <>
                 <div className="u-banner" role="note">项目内有 {deleteState.taskCount} 个任务、{deleteState.assetCount} 个资产，删除前将全部转移。</div>
-                <label className="u-field">
+                <div className="u-field">
                   <span className="u-label">转移到</span>
-                  <select className="u-select" value={targetProjectID} onChange={(event) => setTargetProjectID(event.target.value)}>
-                    {transferTargets.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
-                  </select>
-                </label>
+                  <PrismSelect
+                    ariaLabel="转移到目标项目"
+                    value={targetProjectID}
+                    onValueChange={setTargetProjectID}
+                    className="w-full"
+                    options={transferTargets.map((project) => ({ value: project.id, label: project.name }))}
+                  />
+                </div>
               </>
             ) : null}
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, flexWrap: 'wrap' }}>

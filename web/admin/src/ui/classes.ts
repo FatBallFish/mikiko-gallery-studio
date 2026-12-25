@@ -88,7 +88,7 @@ export const adminPage = {
   scrollStack: 'grid min-h-0 gap-6',
   fullSurface: 'grid min-h-0 grid-cols-1 overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--surface-solid)]',
   splitSurface: 'grid min-h-0 grid-cols-[minmax(0,1fr)_280px] gap-3 overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface-solid)] max-[1260px]:grid-cols-1',
-  formGrid: 'grid grid-cols-2 gap-3 max-[620px]:grid-cols-1',
+  formGrid: 'grid grid-cols-2 items-start gap-4 max-[620px]:grid-cols-1',
   filterBand: 'rounded-lg border border-[var(--border)] bg-[var(--surface-solid)] p-4 shadow-[var(--pg-shadow-sm)]',
   filterRow: 'flex flex-wrap items-center gap-2',
   mainLane: 'min-w-0 overflow-auto p-4',

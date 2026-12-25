@@ -1252,6 +1252,94 @@ func (s *ImageTaskStore) AcquireNextQueuedTask(ctx context.Context, owner string
 	return s.mapNamedImageTask(ctx, updated, results)
 }
 
+func (s *ImageTaskStore) CancelQueuedTask(ctx context.Context, userID int64, taskID string, now time.Time) (domainimagetask.Task, bool, error) {
+	taskUUID, err := uuid.Parse(strings.TrimSpace(taskID))
+	if err != nil {
+		return domainimagetask.Task{}, false, repoerr.ErrNotFound
+	}
+	tx, err := s.client.Tx(ctx)
+	if err != nil {
+		return domainimagetask.Task{}, false, err
+	}
+	defer func() {
+		_ = tx.Rollback()
+	}()
+
+	entity, err := tx.ImageTask.Query().
+		Where(imagetask.IDEQ(taskUUID), imagetask.UserIDEQ(userID), imagetask.DeletedAtIsNil()).
+		WithProject().
+		Only(ctx)
+	if err != nil {
+		if repoent.IsNotFound(err) {
+			return domainimagetask.Task{}, false, repoerr.ErrNotFound
+		}
+		return domainimagetask.Task{}, false, err
+	}
+	if entity.Status == domainimagetask.StatusCancelled {
+		results, resErr := tx.ImageResult.Query().
+			Where(imageresult.TaskIDEQ(entity.ID), imageresult.UserIDEQ(userID), imageresult.DeletedAtIsNil()).
+			WithProject().
+			Order(repoent.Asc(imageresult.FieldCreatedAt)).
+			All(ctx)
+		if resErr != nil {
+			return domainimagetask.Task{}, false, resErr
+		}
+		mapped, mapErr := s.mapNamedImageTask(ctx, entity, results)
+		return mapped, false, mapErr
+	}
+	upstreamStarted := entity.RoutingSnapshot != nil && entity.RoutingSnapshot["upstream_started_at"] != nil
+	hasRecovery := nullableString(entity.ArtifactRecoveryPayload) != ""
+	canCancelPreUpstream := entity.Status == domainimagetask.StatusQueued ||
+		(entity.Status == domainimagetask.StatusRunning && !upstreamStarted && !hasRecovery && entity.UpstreamSucceededAt == nil)
+	if !canCancelPreUpstream {
+		return domainimagetask.Task{}, false, repoerr.ErrConflict
+	}
+
+	affected, err := tx.ImageTask.Update().
+		Where(
+			imagetask.IDEQ(entity.ID),
+			imagetask.UserIDEQ(userID),
+			imagetask.DeletedAtIsNil(),
+			imagetask.StatusEQ(entity.Status),
+		).
+		SetStatus(domainimagetask.StatusCancelled).
+		SetProgressStage(domainimagetask.ProgressStageCancelled).
+		SetProgressMessage("任务已在排队期间取消，预留积分已退回").
+		SetActualPoints("0.00000").
+		ClearLeaseOwner().
+		ClearLeaseExpiresAt().
+		SetFinishedAt(now).
+		SetUpdatedAt(now).
+		Save(ctx)
+	if err != nil {
+		return domainimagetask.Task{}, false, err
+	}
+	if affected == 0 {
+		return domainimagetask.Task{}, false, repoerr.ErrConflict
+	}
+
+	updated, err := tx.ImageTask.Query().Where(imagetask.IDEQ(entity.ID)).WithProject().Only(ctx)
+	if err != nil {
+		return domainimagetask.Task{}, false, err
+	}
+	results, err := tx.ImageResult.Query().
+		Where(imageresult.TaskIDEQ(entity.ID), imageresult.UserIDEQ(userID), imageresult.DeletedAtIsNil()).
+		WithProject().
+		Order(repoent.Asc(imageresult.FieldCreatedAt)).
+		All(ctx)
+	if err != nil {
+		return domainimagetask.Task{}, false, err
+	}
+	if err := tx.Commit(); err != nil {
+		return domainimagetask.Task{}, false, err
+	}
+	mapped, err := s.mapNamedImageTask(ctx, updated, results)
+	if err != nil {
+		return domainimagetask.Task{}, false, err
+	}
+	return mapped, true, nil
+}
+
 func (s *ImageTaskStore) RenewTaskLease(ctx context.Context, taskID, owner string, now time.Time, leaseTTL time.Duration) (domainimagetask.Task, error) {
 	taskUUID, err := uuid.Parse(taskID)
 	if err != nil {
@@ -2381,8 +2469,10 @@ func mapImageTaskEntity(entity *repoent.ImageTask, resultEntities []*repoent.Ima
 			ObjectKeys:       append([]string(nil), entity.ArtifactObjectKeys...),
 			StorageVersion:   entity.ArtifactStorageVersion,
 		},
-		CreatedAt: entity.CreatedAt,
-		UpdatedAt: entity.UpdatedAt,
+		CreatedAt:  entity.CreatedAt,
+		UpdatedAt:  entity.UpdatedAt,
+		StartedAt:  entity.StartedAt,
+		FinishedAt: entity.FinishedAt,
 	}
 	if entity.PromptBindingSnapshot != nil {
 		snapshot, err := decodePromptBindingSnapshot(entity.PromptBindingSnapshot)
@@ -3048,7 +3138,7 @@ func defaultPositive(value, fallback int) int {
 
 func isTerminalStatus(status string) bool {
 	switch status {
-	case domainimagetask.StatusSucceeded, domainimagetask.StatusPartialFailed, domainimagetask.StatusFailed, domainimagetask.StatusRejected, domainimagetask.StatusDeleted:
+	case domainimagetask.StatusSucceeded, domainimagetask.StatusPartialFailed, domainimagetask.StatusFailed, domainimagetask.StatusCancelled, domainimagetask.StatusRejected, domainimagetask.StatusDeleted:
 		return true
 	default:
 		return false

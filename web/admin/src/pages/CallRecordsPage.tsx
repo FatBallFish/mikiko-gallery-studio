@@ -3,8 +3,11 @@ import type { FormEvent } from 'react'
 import type { AdminMetric, AdminUser, CallRecord, CallRecordAttempt, ModelProvider, RouteModel } from '../../../shared/api-types'
 import { cn } from '../../../shared/classnames'
 import { adminApi } from '../../../shared/admin-api'
-import { AdminTabs, Badge, Drawer, EmptyBlock, ErrorBlock, InlineFeedback, LoadingBlock, MetricStrip, Modal, PageHeader, RefreshIconButton } from '../components'
+import { Copy } from 'lucide-react'
+import { AdminTabs, Badge, Button, Drawer, EmptyBlock, ErrorBlock, InlineFeedback, LoadingBlock, MetricStrip, Modal, PageHeader, RefreshIconButton } from '../components'
 import { FilterToolbar, ListPage, Pager } from '../ui/dataTable'
+import { AdminSearchInput, AdminSelect } from '../ui/adminPrimitives'
+import { useBootstrapped } from '../ui/reactbits'
 import {
   callRecordCommonErrorCodes,
   callRecordDurationSeconds,
@@ -227,8 +230,9 @@ export function CallRecordsPage({ accessToken }: { accessToken?: string | null }
     }
   }
 
-  if (loading && !rows.length) return <LoadingBlock label="载入图片任务" />
-  if (error && !rows.length) return <ErrorBlock message={error} onRetry={load} />
+  const bootstrapped = useBootstrapped(loading)
+  if (!bootstrapped && loading && !rows.length) return <LoadingBlock label="载入图片任务" />
+  if (error && !bootstrapped && !rows.length) return <ErrorBlock message={error} onRetry={load} />
 
   return (
     <section className="a-page-stack">
@@ -239,65 +243,66 @@ export function CallRecordsPage({ accessToken }: { accessToken?: string | null }
         secondaryActions={<RefreshIconButton label="刷新图片任务" refreshing={refreshing} onClick={() => void load()} />}
       />
       <MetricStrip metrics={metrics} />
-      <form onSubmit={submitFilters}>
-        <FilterToolbar
-          fields={[
-            { key: 'userQuery', label: callRecordFilterCopy.userId.label, primary: true, minWidth: '210px', control: <input className="a-input" value={filters.userQuery} onChange={(event) => setFilters((value) => ({ ...value, userQuery: event.target.value }))} placeholder={callRecordFilterCopy.userId.placeholder} /> },
-            { key: 'status', label: '任务状态', primary: true, control: <select className="a-select" value={filters.status} onChange={(event) => setFilters((value) => ({ ...value, status: event.target.value }))}>{callRecordStatusOptions.map((option) => <option key={option.value || 'all'} value={option.value}>{option.label}</option>)}</select> },
-            { key: 'routeModel', label: callRecordFilterCopy.routeModel.label, primary: true, minWidth: '200px', control: routeFilterOptions.length ? <select className="a-select" value={filters.routeModel} onChange={(event) => setFilters((value) => ({ ...value, routeModel: event.target.value }))}><option value="">全部路由</option>{routeFilterOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select> : <input className="a-input" value={filters.routeModel} onChange={(event) => setFilters((value) => ({ ...value, routeModel: event.target.value }))} placeholder="路由模型 code" /> },
-            { key: 'sourceChannel', label: '调用入口', primary: true, control: <select className="a-select" value={filters.sourceChannel} onChange={(event) => setFilters((value) => ({ ...value, sourceChannel: event.target.value }))}>{callRecordSourceChannelOptions.map((option) => <option key={option.value || 'all'} value={option.value}>{option.label}</option>)}</select> },
-            { key: 'provider', label: callRecordFilterCopy.provider.label, control: providerFilterOptions.length ? <select className="a-select" value={filters.provider} onChange={(event) => setFilters((value) => ({ ...value, provider: event.target.value }))}><option value="">全部上游渠道</option>{providerFilterOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select> : <input className="a-input" value={filters.provider} onChange={(event) => setFilters((value) => ({ ...value, provider: event.target.value }))} placeholder="上游渠道 code" /> },
-            { key: 'taskId', label: callRecordFilterCopy.taskId.label, control: <input className="a-input" value={filters.taskId} onChange={(event) => setFilters((value) => ({ ...value, taskId: event.target.value }))} placeholder={callRecordFilterCopy.taskId.placeholder} /> },
-            { key: 'errorCode', label: callRecordFilterCopy.errorCode.label, control: <input className="a-input" value={filters.errorCode} onChange={(event) => setFilters((value) => ({ ...value, errorCode: event.target.value }))} list="call-record-error-codes" placeholder={callRecordFilterCopy.errorCode.placeholder} /> },
-            {
-              key: 'createdAt',
-              label: callRecordFilterCopy.createdAt.label,
-              minWidth: '290px',
-              maxWidth: '390px',
-              control: (
-                <span className="cr-range">
-                  <input
-                    className="a-input cr-range__input"
-                    type="datetime-local"
-                    aria-label="创建时间开始"
-                    value={filters.createdFrom}
-                    max={filters.createdTo || undefined}
-                    onChange={(event) => setFilters((value) => ({ ...value, createdFrom: event.target.value }))}
-                  />
-                  <span className="cr-range__sep" aria-hidden="true">→</span>
-                  <input
-                    className="a-input cr-range__input"
-                    type="datetime-local"
-                    aria-label="创建时间结束"
-                    value={filters.createdTo}
-                    min={filters.createdFrom || undefined}
-                    onChange={(event) => setFilters((value) => ({ ...value, createdTo: event.target.value }))}
-                  />
-                </span>
-              ),
-            },
-          ]}
-          actions={(
-            <>
-              <datalist id="call-record-error-codes">
-                {callRecordCommonErrorCodes.filter(Boolean).map((code) => <option key={code} value={code} />)}
-              </datalist>
-              <button className="a-btn a-btn--sm a-btn--primary" type="submit">查询</button>
-              <button className="a-btn a-btn--sm a-btn--quiet" type="button" onClick={resetFilters}>重置</button>
-            </>
-          )}
-          resultSummary={`共 ${total} 条调用 · 当前显示 ${displayRows.length} 条`}
-        />
-      </form>
       {filterFeedback ? <InlineFeedback tone={filterFeedback.tone} message={filterFeedback.message} /> : null}
       {copyNotice && !selected ? <InlineFeedback tone="neutral" message={copyNotice} /> : null}
-      {refreshing ? <InlineFeedback tone="neutral" message="正在刷新图片任务，当前数据会保留到新结果返回。" /> : null}
       {error && rows.length ? <InlineFeedback tone="danger" message={error} /> : null}
-      {!rows.length ? <EmptyBlock title="暂无图片任务" detail="生成任务执行后会出现在这里。" /> : (
-        <ListPage
-          pagination={<Pager page={page} pageSize={pageSize} total={total} onChange={setPage} onPageSizeChange={(size) => { setPageSize(size); setPage(1) }} />}
-        >
-          {!displayRows.length ? <EmptyBlock variant="inline" title="没有匹配的调用记录" detail="请调整筛选条件后重试。" /> : (
+      {error && !rows.length && bootstrapped ? <InlineFeedback tone="danger" message={error} /> : null}
+      <ListPage
+        filters={(
+          <form onSubmit={submitFilters}>
+            <FilterToolbar
+              fields={[
+                { key: 'userQuery', label: callRecordFilterCopy.userId.label, primary: true, minWidth: '210px', control: <AdminSearchInput value={filters.userQuery} onValueChange={(userQuery) => setFilters((value) => ({ ...value, userQuery }))} placeholder={callRecordFilterCopy.userId.placeholder} /> },
+                { key: 'status', label: '任务状态', primary: true, control: <AdminSelect ariaLabel="任务状态" value={filters.status} options={callRecordStatusOptions} onValueChange={(status) => setFilters((value) => ({ ...value, status }))} /> },
+                { key: 'routeModel', label: callRecordFilterCopy.routeModel.label, primary: true, minWidth: '200px', control: routeFilterOptions.length ? <AdminSelect ariaLabel={callRecordFilterCopy.routeModel.label} value={filters.routeModel} options={[{ value: '', label: '全部路由' }, ...routeFilterOptions]} onValueChange={(routeModel) => setFilters((value) => ({ ...value, routeModel }))} /> : <AdminSearchInput value={filters.routeModel} onValueChange={(routeModel) => setFilters((value) => ({ ...value, routeModel }))} placeholder="路由模型 code" /> },
+                { key: 'sourceChannel', label: '调用入口', primary: true, control: <AdminSelect ariaLabel="调用入口" value={filters.sourceChannel} options={callRecordSourceChannelOptions} onValueChange={(sourceChannel) => setFilters((value) => ({ ...value, sourceChannel }))} /> },
+                { key: 'provider', label: callRecordFilterCopy.provider.label, control: providerFilterOptions.length ? <AdminSelect ariaLabel={callRecordFilterCopy.provider.label} value={filters.provider} options={[{ value: '', label: '全部上游渠道' }, ...providerFilterOptions]} onValueChange={(provider) => setFilters((value) => ({ ...value, provider }))} /> : <input className="a-input" value={filters.provider} onChange={(event) => setFilters((value) => ({ ...value, provider: event.target.value }))} placeholder="上游渠道 code" /> },
+                { key: 'taskId', label: callRecordFilterCopy.taskId.label, control: <AdminSearchInput value={filters.taskId} onValueChange={(taskId) => setFilters((value) => ({ ...value, taskId }))} placeholder={callRecordFilterCopy.taskId.placeholder} /> },
+                { key: 'errorCode', label: callRecordFilterCopy.errorCode.label, control: <input className="a-input" value={filters.errorCode} onChange={(event) => setFilters((value) => ({ ...value, errorCode: event.target.value }))} list="call-record-error-codes" placeholder={callRecordFilterCopy.errorCode.placeholder} /> },
+                {
+                  key: 'createdAt',
+                  label: callRecordFilterCopy.createdAt.label,
+                  minWidth: '290px',
+                  maxWidth: '390px',
+                  control: (
+                    <span className="cr-range">
+                      <input
+                        className="a-input cr-range__input"
+                        type="datetime-local"
+                        aria-label="创建时间开始"
+                        value={filters.createdFrom}
+                        max={filters.createdTo || undefined}
+                        onChange={(event) => setFilters((value) => ({ ...value, createdFrom: event.target.value }))}
+                      />
+                      <span className="cr-range__sep" aria-hidden="true">→</span>
+                      <input
+                        className="a-input cr-range__input"
+                        type="datetime-local"
+                        aria-label="创建时间结束"
+                        value={filters.createdTo}
+                        min={filters.createdFrom || undefined}
+                        onChange={(event) => setFilters((value) => ({ ...value, createdTo: event.target.value }))}
+                      />
+                    </span>
+                  ),
+                },
+              ]}
+              actions={(
+                <>
+                  <datalist id="call-record-error-codes">
+                    {callRecordCommonErrorCodes.filter(Boolean).map((code) => <option key={code} value={code} />)}
+                  </datalist>
+                  <Button variant="primary" size="sm" type="submit">查询</Button>
+                  <Button variant="ghost" size="sm" type="button" onClick={resetFilters}>重置</Button>
+                </>
+              )}
+              resultSummary={`共 ${total} 条调用 · 当前显示 ${displayRows.length} 条`}
+            />
+          </form>
+        )}
+        pagination={rows.length ? <Pager page={page} pageSize={pageSize} total={total} onChange={setPage} onPageSizeChange={(size) => { setPageSize(size); setPage(1) }} /> : undefined}
+      >
+        {!displayRows.length ? <EmptyBlock variant="inline" title="没有匹配的调用记录" detail="请调整筛选条件或执行生图任务后再查看。" /> : (
           <div className="a-table-wrap">
             <table className="a-table cr-table" style={{ minWidth: 1180 }}>
               <thead>
@@ -384,7 +389,7 @@ export function CallRecordsPage({ accessToken }: { accessToken?: string | null }
                       <td className="is-actions">
                         <div className="a-row-actions">
                           <button className="a-row-btn a-row-btn--primary" type="button" onClick={() => openDetail(record)}>详情</button>
-                          <button className="a-icon-btn" type="button" style={{ width: 32, height: 32 }} aria-label="复制任务 ID" title="复制任务 ID" onClick={() => void copy(record.task_id, '任务 ID')}>⧉</button>
+                          <button className="a-icon-btn" type="button" style={{ width: 32, height: 32 }} aria-label="复制任务 ID" title="复制任务 ID" onClick={() => void copy(record.task_id, '任务 ID')}><Copy className="size-3.5" /></button>
                         </div>
                       </td>
                     </tr>
@@ -393,9 +398,8 @@ export function CallRecordsPage({ accessToken }: { accessToken?: string | null }
               </tbody>
             </table>
           </div>
-          )}
-        </ListPage>
-      )}
+        )}
+      </ListPage>
 
       <div className="a-grid a-grid--3">
         <DistributionCard title="路由模型调用量" rows={distributions.routes} />

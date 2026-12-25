@@ -24,12 +24,19 @@ import { createCanvasRouteLoading } from './canvasRouteLoading'
 const sessionKey = 'pic-gallery-user-session'
 const LandingPage = lazy(() => import('./pages/LandingPage'))
 const CreationPage = lazy(async () => ({ default: (await import('./features/creation/CreationPage')).CreationPage }))
-const MediaAssetsPage = lazy(async () => ({ default: (await import('./features/media/MediaAssetsPage')).MediaAssetsPage }))
-const CanvasListRoute = createCanvasRouteLoading(async () => ({ default: (await import('./features/canvas/CanvasListPage')).CanvasListPage }))
-const CanvasEditorRoute = createCanvasRouteLoading(async () => ({ default: (await import('./features/canvas/CanvasEditorPage')).CanvasEditorPage }))
+const MediaAssetsPage = lazy(async () => ({ default: (await import('./studio/StudioAssetVault')).StudioAssetVault }))
+const CanvasListRoute = createCanvasRouteLoading(async () => ({ default: (await import('./studio/StudioCanvasHub')).StudioCanvasHub }))
+const CanvasEditorRoute = createCanvasRouteLoading(async () => ({ default: (await import('./studio/StudioInfiniteCanvas')).StudioInfiniteCanvas }))
 
 function WorkspaceRouteFallback() {
-  return <div className="grid min-h-full place-items-center text-sm text-[var(--muted)]" role="status">正在载入创作工作台...</div>
+  return (
+    <div className="grid min-h-[60dvh] place-items-center p-8" role="status">
+      <div className="flex flex-col items-center gap-3 rounded-3xl border border-[var(--line)] bg-[var(--surface)] px-8 py-6 shadow-lg">
+        <span className="h-2.5 w-2.5 animate-ping rounded-full bg-[var(--accent)]" aria-hidden="true" />
+        <span className="text-xs font-medium text-[var(--ink-2)]">正在载入创作工作台...</span>
+      </div>
+    </div>
+  )
 }
 
 function parseHash() {
@@ -59,7 +66,14 @@ export default function App() {
   if (bootstrap.phase === 'error') {
     return <BootstrapFailure message="暂时无法确认服务初始化状态，请检查 API 地址或网络连接后重试。" onRetry={bootstrap.retry} />
   }
-  return <div className="grid min-h-screen place-items-center bg-[var(--bg)] text-sm text-[var(--muted)]" role="status">正在检查服务状态...</div>
+  return (
+    <div className="grid min-h-screen place-items-center bg-[var(--bg)] p-6" role="status">
+      <div className="flex flex-col items-center gap-3.5 rounded-3xl border border-[var(--line)] bg-[var(--bg-elev)] px-9 py-7 shadow-xl">
+        <span className="h-3 w-3 animate-pulse rounded-full bg-[var(--accent)] shadow-[0_0_18px_var(--accent)]" aria-hidden="true" />
+        <span className="text-xs font-medium tracking-wide text-[var(--ink-2)]">正在检查服务状态...</span>
+      </div>
+    </div>
+  )
 }
 
 function BootstrapFailure({ message, onRetry }: { message: string; onRetry: () => void }) {
@@ -83,6 +97,7 @@ function UserApplication() {
   const [routeMedia, setRouteMedia] = useState<'image' | 'video' | undefined>(initial.media)
   const [routeAssetId, setRouteAssetId] = useState<string | undefined>(initial.assetId)
   const [routeCanvasId, setRouteCanvasId] = useState<string | undefined>(initial.canvasId)
+  const [routeIntent, setRouteIntent] = useState<'login' | 'register' | 'reset' | undefined>(initial.intent)
   const [session, setSession] = useState<SessionState | null>(() => readStoredSession())
   const sessionRef = useRef<SessionState | null>(session)
   const sessionVersionRef = useRef(0)
@@ -256,6 +271,7 @@ function UserApplication() {
       setRouteMedia(parsed.media)
       setRouteAssetId(parsed.assetId)
       setRouteCanvasId(parsed.canvasId)
+      setRouteIntent(parsed.intent)
     }
     window.addEventListener('hashchange', updateRoute)
     if (!window.location.hash) writeHash(session ? 'home' : 'landing')
@@ -421,11 +437,11 @@ function UserApplication() {
 
   const page = useMemo(() => {
     if (!session && protectedRoutes.includes(route)) {
-      return <LoginPage returnTo={route} imageId={route === 'public-gallery' ? routeImageId : undefined} taskId={route === 'genpic' ? routeTaskId : undefined} />
+      return <LoginPage initialIntent={routeIntent} returnTo={route} imageId={route === 'public-gallery' ? routeImageId : undefined} taskId={route === 'genpic' ? routeTaskId : undefined} />
     }
     switch (route) {
       case 'login':
-        return <LoginPage returnTo={returnTo} imageId={returnTo === 'public-gallery' ? routeImageId : undefined} taskId={returnTo === 'genpic' ? routeTaskId : undefined} />
+        return <LoginPage initialIntent={routeIntent} returnTo={returnTo} imageId={returnTo === 'public-gallery' ? routeImageId : undefined} taskId={returnTo === 'genpic' ? routeTaskId : undefined} />
       case 'home':
         return <Shell><HomePage /></Shell>
       case 'genpic':
@@ -459,15 +475,21 @@ function UserApplication() {
           </Suspense>
         )
     }
-  }, [route, returnTo, routeCanvasId, routeImageId, routeTaskId, routeMedia, routeAssetId, session, featureFlags])
+  }, [route, returnTo, routeCanvasId, routeImageId, routeTaskId, routeMedia, routeAssetId, routeIntent, session, featureFlags])
 
   const projectUserID = String(profile?.id || session?.profile.id || '')
+
+  useEffect(() => {
+    document.documentElement.dataset.userRoute = route
+  }, [route])
 
   return (
     <AppContext.Provider value={appValue}>
       {session && projectUserID ? (
         <ProjectProvider key={projectUserID} userID={projectUserID}>{page}{featureFlags.media_upload ? <UploadTray hidden={route === 'oauth-consent' || (route === 'creative-canvas' && Boolean(routeCanvasId))} /> : null}</ProjectProvider>
-      ) : page}
+      ) : (
+        <ProjectProvider key="guest" userID="">{page}</ProjectProvider>
+      )}
       <ToastViewport toasts={toasts} onExpire={dismissToast} />
     </AppContext.Provider>
   )

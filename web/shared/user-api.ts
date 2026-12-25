@@ -16,6 +16,8 @@ import type {
   CreateCashierOrderRequest,
   CreateTaskRequest,
   CreativeCanvas,
+  DirectorPreset,
+  DirectorPresetConfigResponse,
   EstimateRequest,
   EstimateResult,
   FeatureFlags,
@@ -212,6 +214,8 @@ export function toTask(raw: any): ImageTask {
     route: raw.route ?? raw.route_policy ?? '',
     created_at: raw.created_at ?? '',
     updated_at: raw.updated_at ?? raw.created_at ?? '',
+    started_at: raw.started_at ?? undefined,
+    finished_at: raw.finished_at ?? undefined,
     failure_reason: raw.failure_reason ?? raw.error_message,
     error_code: raw.error_code,
     error_message: raw.error_message,
@@ -656,6 +660,32 @@ export const userApi = {
 	listCanvasRuns: async (canvas_id: string, refresh = false) => (await sharedApiClient.request<{ items: CanvasRun[] }>('/api/agent/canvas/v1/canvases/{canvas_id}/runs', { pathParams: { canvas_id }, query: { refresh } })).items ?? [],
 	attachCanvasRun: (canvas_id: string, run_id: string, recovery_position?: { x: number; y: number }) => sharedApiClient.request<CanvasRun>('/api/agent/canvas/v1/canvases/{canvas_id}/runs/{run_id}:attach-results', { method: 'POST', pathParams: { canvas_id, run_id }, body: recovery_position ? { recovery_position } : undefined }),
 	cancelCanvasRun: (canvas_id: string, run_id: string) => sharedApiClient.request<CanvasRun>('/api/agent/canvas/v1/canvases/{canvas_id}/runs/{run_id}:cancel', { method: 'POST', pathParams: { canvas_id, run_id } }),
+	getCanvasClipExportCapabilities: (canvas_id: string) =>
+		sharedApiClient.request<{
+			ffmpeg_available: boolean
+			recommended_engine: 'ffmpeg' | 'browser'
+			max_video_tracks: number
+			max_audio_tracks: number
+			max_clips: number
+			max_duration_ms: number
+		}>('/api/agent/canvas/v1/canvases/{canvas_id}/clip-export', { pathParams: { canvas_id } }),
+	exportCanvasClipTimeline: (
+		canvas_id: string,
+		body: {
+			title?: string
+			width?: number
+			height?: number
+			fps?: number
+			duration_ms?: number
+			video_clips: Array<Record<string, unknown>>
+			audio_clips?: Array<Record<string, unknown>>
+		},
+	) =>
+		sharedApiClient.blob('/api/agent/canvas/v1/canvases/{canvas_id}/clip-export', {
+			method: 'POST',
+			pathParams: { canvas_id },
+			body,
+		}),
   listMediaGroups: (projectID?: string) => sharedApiClient.request<string[]>('/api/agent/media/v1/groups', { query: projectID ? { project_id: projectID } : undefined }),
   listMediaAssets: async (filters: MediaAssetFilters) => {
     const response = await sharedApiClient.request<MediaAssetPage | MediaAsset[]>(API_PATHS.agent.mediaAssets, { query: filters })
@@ -732,6 +762,7 @@ export const userApi = {
     return toTask(await sharedApiClient.request(API_PATHS.agent.tasks, { method: 'POST', body: wire.body, headers: wire.headers }))
   },
   getTask: async (task_id: string) => toTask(await sharedApiClient.request(API_PATHS.agent.taskDetail, { pathParams: { task_id } })),
+  cancelTask: async (task_id: string) => toTask(await sharedApiClient.request(API_PATHS.agent.taskCancel, { method: 'POST', pathParams: { task_id } })),
   taskEventsUrl: (task_id: string, accessToken?: string | null) => apiEventUrl(fillPath(API_PATHS.agent.taskEvents, { task_id }), accessToken),
   taskStreamUrl: (accessToken?: string | null, projectID?: string) => apiEventUrl(withQuery(API_PATHS.agent.taskStream, { project_id: projectID }), accessToken),
   listTasks: async (filters?: { query?: string; status?: string; type?: string; project_id?: string }) => {
@@ -767,6 +798,56 @@ export const userApi = {
   cancelImagePublish: async (image_id: string) => toGalleryImage(await sharedApiClient.request(API_PATHS.agent.publishImage, { method: 'DELETE', pathParams: { image_id } })),
   likePublicImage: async (image_id: string, active: boolean) => toGalleryImage(await sharedApiClient.request(API_PATHS.agent.likePublicImage, { method: 'POST', pathParams: { image_id }, body: { active } })),
   favoritePublicImage: async (image_id: string, active: boolean) => toGalleryImage(await sharedApiClient.request(API_PATHS.agent.favoritePublicImage, { method: 'POST', pathParams: { image_id }, body: { active } })),
+  listPublicCatalog: () => sharedApiClient.request<{
+    plans: import('./api-types').CashierPlan[]
+    custom_amount?: import('./api-types').CashierOptions['custom_amount']
+    models: Array<{ code: string; name: string; media_type: 'image' | 'video'; description?: string; minimum_points?: string }>
+  }>('/api/public/v1/catalog'),
+  listDirectorPresets: async (): Promise<DirectorPreset[]> => {
+    const res = await sharedApiClient.request<DirectorPresetConfigResponse>('/api/public/v1/director-presets', { auth: false })
+    return Array.isArray(res?.items) ? res.items : []
+  },
+  getPublicTextAgents: () =>
+    sharedApiClient.request<{
+      version: number
+      agents: Array<{ code: string; name: string; category: string; description?: string; builtin: boolean }>
+      script_templates: import('./api-types').ScriptPromptTemplate[]
+      shot_sizes: string[]
+    }>('/api/public/v1/text-agents', { auth: false }),
+  generateStoryboardScript: (input: {
+    story_text: string
+    connected_context?: string
+    template_id?: string
+    target_shot_count?: number
+    agent_code?: string
+  }) =>
+    sharedApiClient.request<{
+      title: string
+      shots: import('./api-types').StoryboardShot[]
+      assets: import('./api-types').StoryboardAsset[]
+      model_code: string
+      latency_ms: number
+      input_tokens: number
+      output_tokens: number
+    }>('/api/agent/text/v1/script/generate', { method: 'POST', body: input }),
+  extractStoryboardAssets: (input: {
+    shots: import('./api-types').StoryboardShot[]
+    existing_assets?: import('./api-types').StoryboardAsset[]
+  }) =>
+    sharedApiClient.request<{
+      assets: import('./api-types').StoryboardAsset[]
+    }>('/api/agent/text/v1/script/extract-assets', { method: 'POST', body: input }),
+  synthesizeStoryboardPrompts: (input: {
+    mode: 'ai' | 'template'
+    shots: import('./api-types').StoryboardShot[]
+    assets: import('./api-types').StoryboardAsset[]
+    style_hint?: string
+  }) =>
+    sharedApiClient.request<{
+      mode: 'ai' | 'template'
+      model_code?: string
+      shots: import('./api-types').SynthesizedShotResult[]
+    }>('/api/agent/text/v1/script/synthesize-prompts', { method: 'POST', body: input }),
   listApiKeys: async () => ((await sharedApiClient.request<{ items: any[] }>(API_PATHS.agent.apiKeys)).items ?? []).map(toApiKey),
   createApiKey: async (input: CreateApiKeyRequest & { rpm_limit: number; expires_at: string | null }) => toApiKey(await sharedApiClient.request(API_PATHS.agent.apiKeys, {
     method: 'POST',

@@ -4,6 +4,8 @@ import { cn } from '../../../shared/classnames'
 import { formatPoints, pointsExchangeRules } from '../../../shared/pointsDisplay'
 import { userApi } from '../../../shared/user-api'
 import { Button, EmptyState, ErrorState, LoadingState, useApp } from '../components'
+import { PrismSwitch } from '../ui/radix-primitives'
+import { SpotlightCard } from '../ui/reactbits'
 import { isMobileDeviceUA } from '../device'
 import { QrCode } from '../ui/icons'
 import { errorMessage } from '../useApiResource'
@@ -284,15 +286,11 @@ export function CheckoutPage() {
                     <strong id="checkout-custom-title" style={{ fontSize: 13 }}>自定义金额</strong>
                     <span className="u-meta">范围 {checkoutMoney(options.custom_amount.min_amount_cny)} - {checkoutMoney(options.custom_amount.max_amount_cny)}</span>
                   </div>
-                  <label className="u-switch">
-                    <input
-                      type="checkbox"
-                      checked={purchaseType === 'custom_amount'}
-                      onChange={(event) => setPurchaseType(event.target.checked ? 'custom_amount' : 'plan')}
-                    />
-                    <span className="u-switch__track" aria-hidden="true" />
-                    使用自定义金额
-                  </label>
+                  <PrismSwitch
+                    checked={purchaseType === 'custom_amount'}
+                    onCheckedChange={(checked) => setPurchaseType(checked ? 'custom_amount' : 'plan')}
+                    label="使用自定义金额"
+                  />
                 </div>
                 <div className="ck-custom__row">
                   <label className="u-field" style={{ flex: '0 1 180px', minWidth: 120 }}>
@@ -472,16 +470,18 @@ function CheckoutInlineEmptyState({ empty, onRefresh, onBalance }: { empty: Chec
 function PlanButton({ plan, active, onSelect }: { plan: CashierPlan; active: boolean; onSelect: () => void }) {
   const bonus = Number(plan.bonus_points ?? '0')
   return (
-    <button type="button" className={cn('ck-plan', active && 'is-active')} aria-pressed={active} onClick={onSelect}>
-      {active ? <span className="u-chip u-chip--accent ck-plan__selected">已选择</span> : null}
-      <span className="ck-plan__name">{plan.plan_name}</span>
-      <span className="ck-plan__points">{checkoutPoints(plan.points)} <small>积分</small></span>
-      <span className="ck-plan__price">
-        <span>{bonus > 0 ? `含赠送 ${checkoutPoints(plan.bonus_points)}` : '基础到账'}</span>
-        <b>{checkoutMoney(plan.price_cny)}</b>
-      </span>
-      <span className="u-meta">{checkoutPlanValidityLabel(plan)}</span>
-    </button>
+    <SpotlightCard className={cn(active && 'ring-2 ring-amber-400')}>
+      <button type="button" className={cn('ck-plan w-full !border-0 !bg-transparent', active && 'is-active')} aria-pressed={active} onClick={onSelect}>
+        {active ? <span className="u-chip u-chip--accent ck-plan__selected">已选择</span> : null}
+        <span className="ck-plan__name">{plan.plan_name}</span>
+        <span className="ck-plan__points tabular-nums">{checkoutPoints(plan.points)} <small>积分</small></span>
+        <span className="ck-plan__price">
+          <span>{bonus > 0 ? `含赠送 ${checkoutPoints(plan.bonus_points)}` : '基础到账'}</span>
+          <b className="tabular-nums">{checkoutMoney(plan.price_cny)}</b>
+        </span>
+        <span className="u-meta">{checkoutPlanValidityLabel(plan)}</span>
+      </button>
+    </SpotlightCard>
   )
 }
 

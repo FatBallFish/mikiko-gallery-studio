@@ -80,7 +80,7 @@ export function ProfilePage() {
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
                 <div style={{ display: 'grid', gap: 4, minWidth: 0 }}>
                   <span className="u-eyebrow" id="profile-balance-title">Available Points</span>
-                  <div className="pf-balance__value acct-balance-value">{available.text}</div>
+                  <div className="pf-balance__value acct-balance-value whitespace-nowrap !text-[clamp(22px,2.4vw,32px)]">{available.text}</div>
                   <div className="acct-tier-row" aria-label="积分等级拆分">
                     {available.parts.map((part) => (
                       <span key={part.tier.key} className="u-chip u-chip--mono">{part.amount} {part.tier.short}</span>
@@ -110,17 +110,17 @@ export function ProfilePage() {
           <div className="u-stat-row" aria-label="积分概览">
             <div className="u-stat">
               <span className="u-stat__label">可用积分</span>
-              <span className="u-stat__value acct-stat-value">{available.text}</span>
+              <span className="u-stat__value acct-stat-value whitespace-nowrap !text-[clamp(18px,1.9vw,24px)]">{available.text}</span>
               <span className="u-stat__foot">{available.fullText}</span>
             </div>
             <div className="u-stat">
               <span className="u-stat__label">冻结积分</span>
-              <span className="u-stat__value acct-stat-value">{frozen.text}</span>
+              <span className="u-stat__value acct-stat-value whitespace-nowrap !text-[clamp(18px,1.9vw,24px)]">{frozen.text}</span>
               <span className="u-stat__foot">进行中任务预冻结</span>
             </div>
             <div className="u-stat">
               <span className="u-stat__label">体验额度</span>
-              <span className="u-stat__value acct-stat-value">{trial.text}</span>
+              <span className="u-stat__value acct-stat-value whitespace-nowrap !text-[clamp(18px,1.9vw,24px)]">{trial.text}</span>
               <span className="u-stat__foot">{trial.fullText}</span>
             </div>
             <div className="u-stat">

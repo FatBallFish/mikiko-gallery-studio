@@ -32,6 +32,20 @@ func TestModelProfilesAndSizes(t *testing.T) {
 	if _, ok := ProfileForModel("ep-unknown"); ok {
 		t.Fatal("invented profile")
 	}
+	b2, ok := ProfileForModel("gemini-3.1-flash-image")
+	if !ok || b2.Adapter != AdapterBanana || b2.MaxReferenceImages != 14 || !contains(b2.AspectRatios, "8:1") || !contains(b2.SizeModes, "4K") {
+		t.Fatalf("banana 2 profile mismatch: %+v", b2)
+	}
+	b3, ok := ProfileForModel("gemini-nano-banana-3")
+	if !ok || b3.Adapter != AdapterBanana || contains(b3.AspectRatios, "8:1") || !contains(b3.AspectRatios, "21:9") {
+		t.Fatalf("banana 3 profile mismatch: %+v", b3)
+	}
+	if err := ValidateRequest(b2, ValidationRequest{Operation: OperationGenerate, Prompt: "banana", Size: "2K", AspectRatio: "8:1"}); err != nil {
+		t.Fatalf("banana 2 8:1 rejected: %v", err)
+	}
+	if err := ValidateRequest(b3, ValidationRequest{Operation: OperationGenerate, Prompt: "banana", Size: "2K", AspectRatio: "8:1"}); err == nil {
+		t.Fatal("banana 3 should reject 8:1 ultra banner ratio")
+	}
 }
 func TestCoordinates(t *testing.T) {
 	a := Annotation{ReferenceIndex: 1, Point: &[2]int{520, 460}}

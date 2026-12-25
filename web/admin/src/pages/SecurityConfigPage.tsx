@@ -5,6 +5,7 @@ import { adminApi } from '../../../shared/admin-api'
 import { cn } from '../../../shared/classnames'
 import { Badge, Button, ErrorBlock, InlineFeedback, LoadingBlock, PageHeader } from '../components'
 import { FormSaveBar, FormSection, LedgerField, SwitchField } from './AdminMediaTabs'
+import { AdminInlineActionField } from '../ui/adminPrimitives'
 import { adminButton, adminPage } from '../ui/classes'
 import { systemSettingsSectionAnchor } from './systemSettingsTabs'
 import { OIDCConfigEditor } from './SecurityOIDCConfig'
@@ -230,10 +231,27 @@ export function SecurityConfigPage({ onFeedback, onDirtyChange, onBusyChange, co
             </FormSection>
 
             <FormSection index={4} title="发送测试邮件" description="使用当前已保存配置发送测试验证码，不修改用户验证码缓存。">
-              <div className="a-form__pair">
-                <LedgerField label="测试收件邮箱" error={!draft.test_email.trim() ? testError : undefined}><input className="a-input" value={draft.test_email} disabled={editorLocked} onChange={(event) => { setDraft({ ...draft, test_email: event.target.value }); setTestError('') }} placeholder="admin@example.com" /></LedgerField>
-                <div style={{ display: 'flex', alignItems: 'flex-end' }}><Button variant="secondary" size="sm" disabled={editorLocked} onClick={() => void testSMTP()}>{testing ? '发送中...' : '发送测试邮件'}</Button></div>
-              </div>
+              <AdminInlineActionField
+                label="测试收件邮箱"
+                error={!draft.test_email.trim() ? testError : undefined}
+                control={
+                  <input
+                    className="a-input"
+                    value={draft.test_email}
+                    disabled={editorLocked}
+                    onChange={(event) => {
+                      setDraft({ ...draft, test_email: event.target.value })
+                      setTestError('')
+                    }}
+                    placeholder="admin@example.com"
+                  />
+                }
+                action={
+                  <Button variant="secondary" disabled={editorLocked} onClick={() => void testSMTP()}>
+                    {testing ? '发送中...' : '发送测试邮件'}
+                  </Button>
+                }
+              />
               {testError && draft.test_email.trim() ? <InlineFeedback tone="danger" message={testError} /> : null}
               {editorPhaseDetail(editorPhase) ? <small className="a-hint">{editorPhaseDetail(editorPhase)}</small> : null}
             </FormSection>

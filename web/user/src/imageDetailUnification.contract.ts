@@ -17,8 +17,8 @@ for (const page of productionPages) {
   if (source.includes('ImageLightbox')) {
     throw new Error(`${page} should use the shared ImageDetailModal instead of ImageLightbox`)
   }
-  if (!source.includes('ImageDetailModal')) {
-    throw new Error(`${page} should render the shared ImageDetailModal`)
+  if (!source.includes('ImageDetailModal') && !source.includes('StudioArtworkInspector')) {
+    throw new Error(`${page} should render the shared StudioArtworkInspector or ImageDetailModal`)
   }
 }
 

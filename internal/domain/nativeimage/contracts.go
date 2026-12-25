@@ -15,6 +15,7 @@ const (
 )
 const AdapterQwen = "qwen_image"
 const AdapterSeedream = "seedream_image"
+const AdapterBanana = "gemini_banana"
 
 type QwenOptions struct {
 	PromptExtend     *bool  `json:"prompt_extend,omitempty"`
@@ -24,12 +25,19 @@ type QwenOptions struct {
 type SeedreamOptions struct {
 	OptimizePromptMode string `json:"optimize_prompt_mode,omitempty"`
 }
+type BananaOptions struct {
+	Temperature        *float64 `json:"temperature,omitempty"`
+	ResponseModalities []string `json:"response_modalities,omitempty"`
+	RouteMode          string   `json:"route_mode,omitempty"`
+	AuthMode           string   `json:"auth_mode,omitempty"`
+}
 type Options struct {
 	Seed           *int64           `json:"seed,omitempty"`
 	NegativePrompt string           `json:"negative_prompt,omitempty"`
 	Watermark      *bool            `json:"watermark,omitempty"`
 	Qwen           *QwenOptions     `json:"qwen,omitempty"`
 	Seedream       *SeedreamOptions `json:"seedream,omitempty"`
+	Banana         *BananaOptions   `json:"banana,omitempty"`
 	Annotations    []Annotation     `json:"annotations,omitempty"`
 }
 
@@ -66,6 +74,7 @@ type CapabilityProfile struct {
 	LayerSizeModes      []string    `json:"layer_size_modes,omitempty"`
 	MaxLayers           int         `json:"max_layers,omitempty"`
 	SizeModes           []string    `json:"size_modes"`
+	AspectRatios        []string    `json:"aspect_ratios,omitempty"`
 	NegativePrompt      bool        `json:"negative_prompt"`
 	Seed                bool        `json:"seed"`
 	LayerDecomposition  bool        `json:"layer_decomposition"`
@@ -108,6 +117,23 @@ func ProfileForModel(model string) (CapabilityProfile, bool) {
 		if strings.Contains(model, "-pro-") {
 			p.OptimizePromptModes = append(p.OptimizePromptModes, "fast")
 		}
+	case "gemini-3.1-flash-image", "gemini-3.1-flash-image-preview",
+		"gemini-nano-banana-3", "gemini-3-pro-image", "gemini-3-pro-image-preview",
+		"gemini-2.5-flash-image", "gemini-2.5-flash-image-preview":
+		p.Adapter = AdapterBanana
+		p.MinPixels = 262144
+		p.MaxPixels = 17203200
+		p.MaxAspectRatio = 2.5
+		p.MaxReferenceImages = 14
+		p.MaxOutputImages = 4
+		p.InputFormats = []string{"jpeg", "png", "webp"}
+		p.OutputFormats = []string{"jpeg", "png"}
+		p.SizeModes = []string{"1K", "2K", "4K"}
+		p.AspectRatios = []string{"1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "4:5", "5:4", "21:9"}
+		if strings.HasPrefix(model, "gemini-3.1-flash-image") {
+			p.MaxAspectRatio = 8
+			p.AspectRatios = append(p.AspectRatios, "1:4", "4:1", "1:8", "8:1")
+		}
 	default:
 		return CapabilityProfile{}, false
 	}
@@ -118,6 +144,7 @@ type ValidationRequest struct {
 	Operation      Operation
 	Prompt         string
 	Size           string
+	AspectRatio    string
 	OutputFormat   string
 	Background     string
 	Count          int
@@ -162,11 +189,16 @@ func ValidateRequest(p CapabilityProfile, r ValidationRequest) error {
 	if r.Background != "" && r.Background != "opaque" && r.Background != "transparent" {
 		return fmt.Errorf("unsupported background")
 	}
-	if r.Background != "" && p.Adapter == AdapterQwen {
-		return fmt.Errorf("Qwen background must be specified through prompt")
+	if r.Background != "" && (p.Adapter == AdapterQwen || p.Adapter == AdapterBanana) {
+		return fmt.Errorf("%s background must be specified through prompt", p.Adapter)
 	}
 	if r.Background == "transparent" && (r.ReferenceCount != 1 || r.OutputFormat == "jpeg") {
 		return fmt.Errorf("transparent output requires one transparent reference and PNG")
+	}
+	if r.AspectRatio != "" {
+		if len(p.AspectRatios) == 0 || !contains(p.AspectRatios, r.AspectRatio) {
+			return fmt.Errorf("unsupported aspect ratio %q", r.AspectRatio)
+		}
 	}
 	if err := ValidateSize(p, r.Size, r.Operation); err != nil {
 		return err
@@ -195,6 +227,14 @@ func ValidateRequest(p CapabilityProfile, r ValidationRequest) error {
 		}
 		if o.Seedream != nil && (p.Adapter != AdapterSeedream || (o.Seedream.OptimizePromptMode != "" && !contains(p.OptimizePromptModes, o.Seedream.OptimizePromptMode))) {
 			return fmt.Errorf("unsupported prompt optimization mode")
+		}
+		if o.Banana != nil {
+			if p.Adapter != AdapterBanana {
+				return fmt.Errorf("Banana options are unsupported")
+			}
+			if err := ValidateBananaOptions(o.Banana); err != nil {
+				return err
+			}
 		}
 		if len(o.Annotations) > 0 && (p.Adapter != AdapterSeedream || r.Operation == OperationGenerate) {
 			return fmt.Errorf("coordinate annotations require Seedream editing")
@@ -280,6 +320,41 @@ func (a Annotation) PromptTag() string {
 		return fmt.Sprintf("<bbox>%d %d %d %d</bbox>", a.BBox[0], a.BBox[1], a.BBox[2], a.BBox[3])
 	}
 	return ""
+}
+
+func ValidateBananaOptions(b *BananaOptions) error {
+	if b == nil {
+		return nil
+	}
+	if b.Temperature != nil && (*b.Temperature < 0 || *b.Temperature > 2) {
+		return fmt.Errorf("Banana temperature must be between 0.0 and 2.0")
+	}
+	switch b.RouteMode {
+	case "", "auto", "antigravity", "gemini_v1beta":
+	default:
+		return fmt.Errorf("invalid Banana route_mode %q", b.RouteMode)
+	}
+	switch b.AuthMode {
+	case "", "x-goog-api-key", "bearer", "query":
+	default:
+		return fmt.Errorf("invalid Banana auth_mode %q", b.AuthMode)
+	}
+	if len(b.ResponseModalities) > 0 {
+		hasImage := false
+		for _, m := range b.ResponseModalities {
+			upper := strings.ToUpper(strings.TrimSpace(m))
+			if upper != "TEXT" && upper != "IMAGE" {
+				return fmt.Errorf("invalid Banana response modality %q", m)
+			}
+			if upper == "IMAGE" {
+				hasImage = true
+			}
+		}
+		if !hasImage {
+			return fmt.Errorf("Banana response_modalities must include IMAGE")
+		}
+	}
+	return nil
 }
 
 // NormalizePoint maps canvas pixels to prompt coordinates, not response bbox coordinates.

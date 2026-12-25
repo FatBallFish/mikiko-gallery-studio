@@ -5,8 +5,10 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
@@ -125,6 +127,8 @@ func (c *Client) run(ctx context.Context, r provider.ImageRequest) (provider.Ima
 	body, _ := json.Marshal(map[string]any{"model": r.Model, "input": map[string]any{"messages": []any{map[string]any{"role": "user", "content": content}}}, "parameters": params})
 	endpoint := strings.TrimRight(c.config.BaseURL, "/")
 	if !strings.HasSuffix(endpoint, "/multimodal-generation/generation") {
+		endpoint = strings.TrimSuffix(endpoint, "/compatible-mode/v1")
+		endpoint = strings.TrimSuffix(endpoint, "/compatible-mode")
 		if strings.HasSuffix(endpoint, "/api/v1") {
 			endpoint += "/services/aigc/multimodal-generation/generation"
 		} else {
@@ -149,6 +153,13 @@ func (c *Client) run(ctx context.Context, r provider.ImageRequest) (provider.Ima
 	if err != nil {
 		if ctx.Err() != nil {
 			return provider.ImageResponse{}, fmt.Errorf("image response canceled: %w", ctx.Err())
+		}
+		if errors.Is(err, context.DeadlineExceeded) || os.IsTimeout(err) {
+			upstream := provider.NewTransportError(provider.ProviderType(Adapter), err)
+			upstream.Code = "timeout"
+			upstream.Type = "timeout"
+			upstream.Message = err.Error()
+			return provider.ImageResponse{}, fmt.Errorf("image response timeout: %w", &transportError{upstream: upstream, cause: err})
 		}
 		return provider.ImageResponse{}, provider.NewInvalidResponseError(provider.ProviderType(Adapter), err)
 	}

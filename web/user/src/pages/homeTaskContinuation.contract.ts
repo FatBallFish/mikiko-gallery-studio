@@ -49,8 +49,8 @@ for (const required of [
 }
 
 const creationSource = readFileSync(new URL('../features/creation/CreationPage.tsx', import.meta.url), 'utf8')
-if (!creationSource.includes('<ImageCreationPanel initialTaskId={initialMedia === \'video\' ? undefined : initialTaskId} />')) {
-  throw new Error('CreationPage must preserve image task context through the multimedia shell')
+if (!creationSource.includes('StudioCreationWorkbench') || !creationSource.includes('initialTaskId={initialTaskId}')) {
+  throw new Error('CreationPage must preserve task context through StudioCreationWorkbench')
 }
 
 const imagePanelSource = readFileSync(new URL('../features/creation/ImageCreationPanel.tsx', import.meta.url), 'utf8')

@@ -20,6 +20,7 @@ import {
 import { healthRefreshTimeLabel } from '../healthRows'
 import type { ColumnDef } from '../ui/dataTable'
 import { DataTable } from '../ui/dataTable'
+import { AdminSwitch } from '../ui/adminPrimitives'
 import { TimeSeriesChart, type TimeSeriesDatum } from '../ui/timeSeriesChart'
 import {
   formatMonitoringBytes,
@@ -168,17 +169,13 @@ export function MonitoringPage() {
           actions={(
             <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
               <SegmentedControl value={selectedWindow} options={windowOptions} onChange={handleWindowChange} />
-              <label className="a-switch">
-                <input
-                  type="checkbox"
-                  role="switch"
-                  aria-checked={autoRefresh}
+              <div className="inline-flex items-center rounded-lg border border-[var(--a-line)] bg-[var(--a-surface)] px-3 py-1.5" data-control-role="switch-wrap">
+                <AdminSwitch
                   checked={autoRefresh}
-                  onChange={(event) => setAutoRefresh(event.target.checked)}
+                  onCheckedChange={setAutoRefresh}
+                  label={<span role="switch" aria-checked={autoRefresh}>自动刷新</span>}
                 />
-                <span className="a-switch__track" aria-hidden="true" />
-                <span>自动刷新</span>
-              </label>
+              </div>
               <RefreshIconButton label="刷新系统健康" refreshing={refreshing} onClick={() => void load('refresh', selectedWindow, true)} />
             </div>
           )}
@@ -186,7 +183,6 @@ export function MonitoringPage() {
       </div>
 
       <div className="a-page-stack">
-        {refreshing ? <InlineFeedback tone="neutral" message="正在刷新运行指标，当前仍显示上一次成功数据。" /> : null}
         {refreshError ? (
           <InlineFeedback
             tone="danger"

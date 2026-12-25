@@ -5,6 +5,7 @@ import { AdminTabs, Badge, EmptyBlock, PageHeader, RefreshIconButton } from '../
 import { canAdmin } from '../types'
 import { adminPage } from '../ui/classes'
 import { ConfigPage } from './ConfigPage'
+import { pointConversionConfigKeys } from './configRows'
 import { AttachmentPolicyPage } from './AttachmentPolicyPage'
 import { SecurityConfigPage } from './SecurityConfigPage'
 import { StorageConfigPage } from './StorageConfigPage'
@@ -23,7 +24,7 @@ export { isSystemSettingsHash, systemSettingsTabFromHash } from './systemSetting
 
 const tabItems = [
   { id: 'general', label: '通用配置', description: '公开内容和低风险运行参数', dangerous: false },
-  { id: 'point-conversion', label: '积分换算', description: '每积分对应的人民币金额', dangerous: false },
+  { id: 'point-conversion', label: '积分换算', description: '每积分对应人民币金额与美元兑人民币汇率', dangerous: false },
   { id: 'attachment-policy', label: '附件策略', description: '文件体积与格式限制', dangerous: false },
   { id: 'media-policy', label: '媒体策略', description: '媒体派生、预览与保留策略', dangerous: false },
   { id: 'security', label: '安全配置', description: 'SMTP 与敏感安全项', dangerous: true },
@@ -247,7 +248,7 @@ export function SystemSettingsPage({
               onDirtyChange={onPointConversionDirtyChange}
               onBusyChange={onPointConversionBusyChange}
               categories={['billing_pricing']}
-              keys={['cny_per_point']}
+              keys={pointConversionConfigKeys}
               compact
             />
           ) : null}
@@ -314,7 +315,7 @@ function sectionRailHint(tab: SystemSettingsTab, section?: string) {
     if (section === 'site') return '站点基础信息会用于页面标题、邮件模板与 Open API 文档。'
     return ''
   }
-  if (tab === 'point-conversion') return '汇率变更只影响新任务报价，历史订单按创建时快照结算。'
+  if (tab === 'point-conversion') return '积分与美元汇率统一在此全局维护，路由模型成本换算器自动只读引用；汇率变更仅影响新任务报价与实时毛利核算。'
   if (tab === 'attachment-policy') {
     if (section === 'image') return '图片策略当前生效，用户端与 API 共用同一套校验；SVG 不允许上传。'
     if (section) return '视频、音频与文档为预留配置，运行时接入前不会开放对应上传入口。'

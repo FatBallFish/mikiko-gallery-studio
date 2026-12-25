@@ -11,8 +11,23 @@ import type { MediaCreationAction } from './mediaExperience'
 import { MediaGroupSelectionDialog } from './MediaGroupSelectionDialog'
 import { Modal } from '../../components'
 import { OverlayPortal } from '../../ui/overlayPortal'
+import { PrismSelect } from '../../ui/radix-primitives'
 
 const mediaTypeLabels = { image: '图片', video: '视频', audio: '音频' } as const
+
+const sourceTypeLabels: Record<string, string> = {
+  generated: 'AI 生成',
+  upload: '本地上传',
+  uploaded: '本地上传',
+  imported: '导入资产',
+  reference: '参考图资产',
+  canvas: '无限画布产出',
+}
+
+function formatSourceType(sourceType?: string) {
+  if (!sourceType) return '平台资产'
+  return sourceTypeLabels[sourceType.toLowerCase()] ?? sourceType
+}
 
 function assetStatus(asset: MediaAsset) {
   if (asset.status === 'processing') return { label: '处理中', tone: 'u-status--warn' }
@@ -94,6 +109,7 @@ export function MediaPreviewDialog({ asset, projects, creationActions: suppliedA
       void userApi.getMediaAssetAccess(asset.id, audioPurpose).then((next) => { if (alive) setAccess(next) }).catch(() => undefined)
     } else if (asset.media_type === 'video') {
       void userApi.getMediaAssetAccess(asset.id, 'poster').then((next) => { if (alive) setPoster(next) }).catch(() => undefined)
+      void userApi.getMediaAssetAccess(asset.id, 'preview').then((next) => { if (alive) setAccess(next) }).catch(() => undefined)
     } else if (isDocumentAsset(asset)) {
       void userApi.getMediaAssetAccess(asset.id, 'content').then(async (next) => {
         try {
@@ -201,7 +217,7 @@ export function MediaPreviewDialog({ asset, projects, creationActions: suppliedA
     { label: '大小', value: formatBytes(asset.file_size_bytes) },
     { label: '尺寸 / 时长', value: assetDimensions(asset) },
     { label: '分组', value: asset.group_name || '未分组' },
-    { label: '来源', value: asset.source_type || '-' },
+    { label: '来源', value: formatSourceType(asset.source_type) },
     { label: '项目', value: projectName },
     { label: '状态', value: status.label },
   ]
@@ -225,10 +241,21 @@ export function MediaPreviewDialog({ asset, projects, creationActions: suppliedA
               {asset.media_type === 'image' && imageError ? <span className="media-detail-message">图片暂时无法显示，请稍后重试或下载原件。</span> : null}
 
               {asset.media_type === 'video' ? (
-                <button className="media-detail-media" type="button" onClick={() => setFullscreen(true)} aria-label="播放视频">
-                  {poster?.url ? <img src={mediaURL(poster.url)} alt={asset.name} /> : <span className="media-detail-message">缩略图生成中</span>}
-                  <span className="media-detail-play"><Play size={24} fill="currentColor" aria-hidden="true" /></span>
-                </button>
+                access?.url ? (
+                  <video
+                    key={access.url}
+                    src={mediaURL(access.url)}
+                    poster={poster?.url ? mediaURL(poster.url) : undefined}
+                    controls
+                    playsInline
+                    preload="metadata"
+                  />
+                ) : (
+                  <button className="media-detail-media" type="button" onClick={() => setFullscreen(true)} aria-label="播放视频">
+                    {poster?.url ? <img src={mediaURL(poster.url)} alt={asset.name} /> : <span className="media-detail-message">视频预览准备中…</span>}
+                    <span className="media-detail-play"><Play size={24} fill="currentColor" aria-hidden="true" /></span>
+                  </button>
+                )
               ) : null}
 
               {asset.media_type === 'audio' ? (
@@ -294,7 +321,7 @@ export function MediaPreviewDialog({ asset, projects, creationActions: suppliedA
                   <span className="u-chip u-chip--mono">{projectName}</span>
                 </div>
                 <h2 className="u-detail__title">{asset.name}</h2>
-                <div className="u-meta">{assetDate(asset.created_at)} · {asset.source_type || '平台资产'}</div>
+                <div className="u-meta">{assetDate(asset.created_at)} · {formatSourceType(asset.source_type)}</div>
               </div>
 
               {asset.media_type === 'video' ? <div className="u-detail__section"><h4>Prompt</h4><div className="u-prompt" tabIndex={0} aria-label="Prompt">{prompt || '未记录 Prompt'}</div></div> : null}
@@ -310,18 +337,30 @@ export function MediaPreviewDialog({ asset, projects, creationActions: suppliedA
               <div className="u-detail__section">
                 <h4>组织与归属</h4>
                 <div className="media-detail-fields">
-                  <label className="u-field">
+                  <div className="u-field">
                     <span className="u-label">转移项目</span>
-                    <select className="u-select" value={asset.project_id} disabled={busy} onChange={(event) => void transfer(event.target.value)}>
-                      {projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
-                    </select>
-                  </label>
+                    <PrismSelect
+                      ariaLabel="转移项目"
+                      value={asset.project_id}
+                      disabled={busy}
+                      className="w-full"
+                      options={projects.map((project) => ({ value: project.id, label: project.name }))}
+                      onValueChange={(val) => void transfer(val)}
+                    />
+                  </div>
                   {asset.media_type !== 'video' ? <label className="u-field">
                     <span className="u-label">添加到画布</span>
-                    <select className="u-select" value={canvasID} disabled={busy || !canvases.length} onChange={(event) => setCanvasID(event.target.value)}>
-                      <option value="">{canvases.length ? '选择画布' : '暂无画布'}</option>
-                      {canvases.map((canvas) => <option key={canvas.id} value={canvas.id}>{canvas.name}</option>)}
-                    </select>
+                    <PrismSelect
+                      ariaLabel="添加到画布"
+                      value={canvasID}
+                      disabled={busy || !canvases.length}
+                      className="w-full"
+                      options={[
+                        { value: '', label: canvases.length ? '选择画布' : '暂无画布' },
+                        ...canvases.map((canvas) => ({ value: canvas.id, label: canvas.name })),
+                      ]}
+                      onValueChange={setCanvasID}
+                    />
                   </label> : null}
                 </div>
                 <div className="u-actions">

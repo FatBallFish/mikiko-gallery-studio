@@ -18,6 +18,8 @@ import (
 
 	domaincanvas "github.com/fatballfish/pic-gallery/internal/domain/canvas"
 	domainvideo "github.com/fatballfish/pic-gallery/internal/domain/video"
+	videoroutingservice "github.com/fatballfish/pic-gallery/internal/service/videorouting"
+	videotaskservice "github.com/fatballfish/pic-gallery/internal/service/videotask"
 	"github.com/google/uuid"
 )
 
@@ -335,5 +337,78 @@ func TestCanvasCanonicalReferenceAliasEstimateGenerateParity(t *testing.T) {
 				t.Fatalf("error = %#v", err)
 			}
 		})
+	}
+}
+
+type stubVideoCaps struct {
+	resp videoroutingservice.CapabilityResponse
+}
+
+func (s stubVideoCaps) Capabilities(_ context.Context, _ string, _ []string) (videoroutingservice.CapabilityResponse, error) {
+	return s.resp, nil
+}
+
+type captureVideoPort struct {
+	estimated videotaskservice.CreateRequest
+	created   videotaskservice.CreateRequest
+}
+
+func (c *captureVideoPort) Estimate(_ context.Context, req videotaskservice.CreateRequest) (videotaskservice.Estimate, error) {
+	c.estimated = req
+	return videotaskservice.Estimate{EstimatedPoints: "300", QuoteToken: "qt-snap"}, nil
+}
+func (c *captureVideoPort) Create(_ context.Context, req videotaskservice.CreateRequest) (videotaskservice.Task, bool, error) {
+	c.created = req
+	return videotaskservice.Task{ID: uuid.New(), Status: domainvideo.TaskStatusQueued}, false, nil
+}
+func (c *captureVideoPort) Get(context.Context, int64, uuid.UUID) (videotaskservice.Task, error) {
+	return videotaskservice.Task{}, nil
+}
+func (c *captureVideoPort) Cancel(context.Context, int64, uuid.UUID, string) (videotaskservice.Task, error) {
+	return videotaskservice.Task{}, nil
+}
+
+func TestCanvasVideoNormalizesUnsupportedDurationAndCombinationParity(t *testing.T) {
+	ctx := context.Background()
+	vp := &captureVideoPort{}
+	g := NewTaskGenerator(nil, nil, vp)
+	g.SetVideoCapabilitySource(stubVideoCaps{
+		resp: videoroutingservice.CapabilityResponse{
+			RouteModelCode: "wan-video",
+			MaxOutputCount: 1,
+			TaskTypes:      []domainvideo.TaskType{domainvideo.TaskTypeTextToVideo, domainvideo.TaskTypeImageToVideo},
+			Combinations: []domainvideo.Combination{
+				{TaskType: domainvideo.TaskTypeTextToVideo, DurationSeconds: 5, Resolution: domainvideo.Resolution720P, AspectRatio: domainvideo.AspectRatio16x9, AudioMode: domainvideo.AudioModeSilent},
+				{TaskType: domainvideo.TaskTypeTextToVideo, DurationSeconds: 10, Resolution: domainvideo.Resolution720P, AspectRatio: domainvideo.AspectRatio16x9, AudioMode: domainvideo.AudioModeSilent},
+				{TaskType: domainvideo.TaskTypeTextToVideo, DurationSeconds: 5, Resolution: domainvideo.Resolution1080P, AspectRatio: domainvideo.AspectRatio16x9, AudioMode: domainvideo.AudioModeSilent},
+			},
+		},
+	})
+
+	// Shot #3 scenario: duration_seconds=6 (unsupported by [5, 10]), audio_mode="generated" (unsupported), task_type="image_to_video" with no inputs
+	sub := GenerationSubmission{
+		UserID:    7,
+		ProjectID: uuid.New(),
+		CanvasID:  uuid.New(),
+		NodeID:    "shot-3-video",
+		Kind:      TaskKindVideo,
+		Node: domaincanvas.Node{
+			ID:      "shot-3-video",
+			Type:    domaincanvas.NodeTypeVideoV2,
+			Payload: json.RawMessage(`{"draft":{"route_model_code":"wan-video","task_type":"image_to_video","prompt_template":"特写镜头青铜星盘","duration_seconds":6,"resolution":"720p","aspect_ratio":"16:9","audio_mode":"generated","output_count":2,"quote_token":"qt-snap"}}`),
+		},
+	}
+
+	if _, err := g.Estimate(ctx, sub); err != nil {
+		t.Fatalf("Estimate failed: %v", err)
+	}
+	if _, err := g.Generate(ctx, sub); err != nil {
+		t.Fatalf("Generate failed: %v", err)
+	}
+	if vp.created.TaskType != domainvideo.TaskTypeTextToVideo || vp.created.DurationSeconds != 5 || vp.created.AudioMode != domainvideo.AudioModeSilent || vp.created.OutputCount != 1 {
+		t.Fatalf("unexpected snapped video request: %#v", vp.created)
+	}
+	if vp.estimated.DurationSeconds != vp.created.DurationSeconds || vp.estimated.TaskType != vp.created.TaskType || vp.estimated.AudioMode != vp.created.AudioMode {
+		t.Fatalf("estimate/create parity mismatch: est=%#v create=%#v", vp.estimated, vp.created)
 	}
 }

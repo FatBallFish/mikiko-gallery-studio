@@ -79,7 +79,7 @@ export function createMediaProjectScope(initialProjectID: string) {
 export function mediaAssetMetadata(asset: Pick<import('../../../../shared/api-types').MediaAsset, 'width' | 'height' | 'duration_ms' | 'media_type' | 'container' | 'mime_type'>) {
   const dimensions = asset.width && asset.height ? `${asset.width}×${asset.height}` : ''
   const format = asset.container?.toUpperCase() || asset.mime_type.split('/')[1]?.toUpperCase() || asset.mime_type
-  const duration = asset.duration_ms != null && asset.duration_ms > 0 ? `${Math.round(asset.duration_ms / 100) / 10} 秒` : ''
+  const duration = asset.media_type !== 'image' && asset.duration_ms != null && asset.duration_ms > 0 ? `${Math.round(asset.duration_ms / 100) / 10} 秒` : ''
   return [dimensions, format, duration].filter(Boolean).join(' · ')
 }
 

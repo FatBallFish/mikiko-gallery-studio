@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useId, useMemo, useRef, useState } from 'react'
+import { motion } from 'motion/react'
 import { OverlayPortal } from '../ui/overlayPortal'
-import { ArrowLeft, Check, ChevronDown } from 'lucide-react'
+import { ArrowLeft, Check, ChevronDown, ChevronRight } from 'lucide-react'
 import type { CapabilityModelGroup, RouteModelGroupMeta } from '../../../shared/api-types'
 import { cn } from '../../../shared/classnames'
 import { pointsText } from '../../../shared/pointsDisplay'
@@ -41,10 +42,27 @@ export function ModelGroupSelect({ options, value, onChange, groups }: {
   const rootRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const panelRef = useRef<HTMLDivElement>(null)
+  const closeTimerRef = useRef<number | null>(null)
   const [open, setOpen] = useState(false)
+  const [closing, setClosing] = useState(false)
   const [level, setLevel] = useState<1 | 2>(1)
   const [activeGroupCode, setActiveGroupCode] = useState<string>(UNGROUPED)
   const [menuGeometry, setMenuGeometry] = useState<ReturnType<typeof modelMenuGeometry> | null>(null)
+
+  useEffect(() => () => {
+    if (closeTimerRef.current !== null) window.clearTimeout(closeTimerRef.current)
+  }, [])
+
+  function dismissMenu() {
+    if (!open) return
+    setOpen(false)
+    setClosing(true)
+    if (closeTimerRef.current !== null) window.clearTimeout(closeTimerRef.current)
+    closeTimerRef.current = window.setTimeout(() => {
+      closeTimerRef.current = null
+      setClosing(false)
+    }, 150)
+  }
 
   useLayoutEffect(() => {
     if (!open) return
@@ -97,11 +115,18 @@ export function ModelGroupSelect({ options, value, onChange, groups }: {
 
   function toggleOpen() {
     if (!open) {
+      if (closeTimerRef.current !== null) {
+        window.clearTimeout(closeTimerRef.current)
+        closeTimerRef.current = null
+      }
+      setClosing(false)
       // Initialize once per opening; refreshed option objects must not undo Back.
       setLevel(selectedSection ? 2 : 1)
       setActiveGroupCode(selectedSection?.group?.code ?? UNGROUPED)
+      setOpen(true)
+      return
     }
-    setOpen((current) => !current)
+    dismissMenu()
   }
 
   function showGroups() {
@@ -113,14 +138,14 @@ export function ModelGroupSelect({ options, value, onChange, groups }: {
     if (!open) return undefined
     const closeOnOutsidePointer = (event: PointerEvent) => {
       if (rootRef.current?.contains(event.target as Node) || panelRef.current?.contains(event.target as Node)) return
-      setOpen(false)
+      dismissMenu()
     }
     document.addEventListener('pointerdown', closeOnOutsidePointer)
     return () => document.removeEventListener('pointerdown', closeOnOutsidePointer)
   }, [open])
 
   function closeAndFocus() {
-    setOpen(false)
+    dismissMenu()
     window.setTimeout(() => triggerRef.current?.focus(), 0)
   }
 
@@ -150,42 +175,61 @@ export function ModelGroupSelect({ options, value, onChange, groups }: {
       onKeyDown={handleKeyDown}
       onBlur={(event) => {
         const next = event.relatedTarget as Node | null
-        if (!rootRef.current?.contains(next) && !panelRef.current?.contains(next)) setOpen(false)
+        if (!rootRef.current?.contains(next) && !panelRef.current?.contains(next)) dismissMenu()
       }}
     >
       <button
         ref={triggerRef}
         id="workspace-model-group"
         type="button"
-        className="model-group-select-trigger"
+        className="model-group-select-trigger rounded-2xl border border-[var(--u-border-strong)] bg-[var(--u-surface)] px-3.5 py-2.5 shadow-sm transition-all duration-150 hover:border-[var(--u-accent-border)] active:scale-[0.99]"
         data-value={value}
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={listboxID}
         onClick={toggleOpen}
       >
-        <ModelIcon
-          iconKey={selectedModel.icon_key}
-          iconSvg={selectedModel.icon_svg}
-          groupIconKey={selectedGroup?.icon_key}
-          groupIconSvg={selectedGroup?.icon_svg}
-          size={20}
-          alt=""
-          className="model-group-select-trigger-icon"
-        />
-        <span className="model-group-select-copy">
-          <strong>{selectedModel.name}</strong>
-          {selectedModel.description?.trim() ? <small>{selectedModel.description}</small> : null}
+        <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--u-border)] bg-[var(--u-surface-2)]">
+          <ModelIcon
+            iconKey={selectedModel.icon_key}
+            iconSvg={selectedModel.icon_svg}
+            groupIconKey={selectedGroup?.icon_key}
+            groupIconSvg={selectedGroup?.icon_svg}
+            size={20}
+            alt=""
+            className="model-group-select-trigger-icon"
+          />
         </span>
-        {selectedModel.minimum_points ? <span className="model-group-select-subject" aria-label={`最低消耗 ${pointsSubject(selectedModel.minimum_points)}`}>◈{pointsSubject(selectedModel.minimum_points)}</span> : null}
-        <ChevronDown className={cn('model-group-select-chevron', open && 'rotate-180')} size={16} aria-hidden="true" />
+        <motion.span
+          key={selectedModel.code}
+          initial={{ opacity: 0.55, y: 3 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ type: 'spring', stiffness: 460, damping: 30 }}
+          className="model-group-select-copy"
+        >
+          <strong className="flex items-center gap-2 text-[13px] font-semibold text-[var(--u-text)]">
+            <span className="truncate">{selectedModel.name}</span>
+            {selectedGroup ? (
+              <span className="shrink-0 rounded-md bg-[var(--u-accent-soft)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--u-accent-text)]">
+                {selectedGroup.name}
+              </span>
+            ) : null}
+          </strong>
+        </motion.span>
+        {selectedModel.minimum_points ? <span className="model-group-select-subject rounded-lg border border-[var(--u-accent-border)] bg-[var(--u-accent-soft)] px-2 py-0.5 font-mono text-[11px] font-semibold text-[var(--u-accent-text)]" aria-label={`最低消耗 ${pointsSubject(selectedModel.minimum_points)}`}>◈{pointsSubject(selectedModel.minimum_points)}</span> : null}
+        <ChevronDown className={cn('model-group-select-chevron shrink-0 text-[var(--u-muted)] transition-transform duration-200', open && 'rotate-180')} size={16} aria-hidden="true" />
       </button>
-      {open ? (
+      {open || closing ? (
         <OverlayPortal><div
           id={listboxID}
           ref={panelRef}
           tabIndex={-1}
-          className={cn('model-group-select-menu', level === 2 && 'is-level2')}
+          data-state={open ? 'open' : 'closed'}
+          className={cn(
+            'model-group-select-menu rounded-2xl border border-[var(--u-border-strong)] bg-[var(--u-popover)] p-2 text-[var(--u-text)] shadow-[var(--u-popover-shadow)]',
+            open ? 'is-opening' : 'is-closing pointer-events-none',
+            level === 2 && 'is-level2',
+          )}
           style={{ position: 'fixed', zIndex: 80, right: 'auto', ...menuGeometry, visibility: menuGeometry ? 'visible' : 'hidden', overflowY: 'auto' }}
           role="dialog"
           aria-label={hasGroups && level === 1 ? '选择模型分组' : '选择路由模型'}
@@ -196,26 +240,33 @@ export function ModelGroupSelect({ options, value, onChange, groups }: {
                 <ul className="model-group-select-list" role="group" aria-label="模型分组">
                   {sections.map((section) => {
                     const key = section.group?.code ?? UNGROUPED
+                    const containsSelected = section.models.some((m) => m.code === value)
                     return (
                       <li key={key}>
                         <button
                           type="button"
-                          className="model-group-select-row"
+                          className={cn('model-group-select-row model-group-select-row--group', containsSelected && 'is-active')}
                           onClick={() => {
                             panelRef.current?.focus()
                             setActiveGroupCode(key)
                             setLevel(2)
                           }}
                         >
-                          {section.group ? (
-                            <ModelIcon iconKey={section.group.icon_key} iconSvg={section.group.icon_svg} size={20} alt="" />
-                          ) : (
-                            <ModelIcon size={20} alt="" />
-                          )}
-                          <span className="model-group-select-row-copy">
-                            <strong>{section.group?.name ?? '其他模型'}</strong>
-                            <small>{section.models.length} 个模型</small>
+                          <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--u-border)] bg-[var(--u-surface-2)]">
+                            {section.group ? (
+                              <ModelIcon iconKey={section.group.icon_key} iconSvg={section.group.icon_svg} size={18} alt="" />
+                            ) : (
+                              <ModelIcon size={18} alt="" />
+                            )}
                           </span>
+                          <span className="model-group-select-row-copy is-hover-reveal">
+                            <strong>{section.group?.name ?? '其他模型'}</strong>
+                            <small>{section.models.map((m) => m.name.split('·')[0].trim()).slice(0, 3).join(' · ') || `${section.models.length} 个可用模型`}</small>
+                          </span>
+                          <span className="shrink-0 rounded-md border border-[var(--u-border)] bg-[var(--u-surface-2)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--u-muted)]">
+                            {section.models.length}
+                          </span>
+                          <ChevronRight size={14} className="shrink-0 text-[var(--u-muted)]" aria-hidden="true" />
                         </button>
                       </li>
                     )
@@ -232,12 +283,13 @@ export function ModelGroupSelect({ options, value, onChange, groups }: {
                   <ArrowLeft size={15} aria-hidden="true" />
                   {activeSection?.group ? (
                     <>
-                      <ModelIcon iconKey={activeSection.group.icon_key} iconSvg={activeSection.group.icon_svg} size={18} alt="" />
+                      <ModelIcon iconKey={activeSection.group.icon_key} iconSvg={activeSection.group.icon_svg} size={16} alt="" />
                       <span>{activeSection.group.name}</span>
                     </>
                   ) : (
                     <span>其他模型</span>
                   )}
+                  <span className="ml-auto font-mono text-[10px] font-normal text-[var(--u-muted)]">切换分组</span>
                 </button>
                 <ul className="model-group-select-list" role="listbox" aria-label="路由模型">
                   {(activeSection?.models ?? []).map((item) => (
@@ -246,7 +298,7 @@ export function ModelGroupSelect({ options, value, onChange, groups }: {
                         type="button"
                         role="option"
                         aria-selected={item.code === value}
-                        className={cn('model-group-select-row', item.code === value && 'is-active')}
+                        className={cn('model-group-select-row model-group-select-row--model', item.code === value && 'is-active')}
                         onClick={() => select(item.code)}
                       >
                         <ModelIcon
@@ -254,10 +306,10 @@ export function ModelGroupSelect({ options, value, onChange, groups }: {
                           iconSvg={item.icon_svg}
                           groupIconKey={activeSection?.group?.icon_key}
                           groupIconSvg={activeSection?.group?.icon_svg}
-                          size={22}
+                          size={20}
                           alt=""
                         />
-                        <span className="model-group-select-row-copy" title={item.description?.trim() || undefined}>
+                        <span className={cn('model-group-select-row-copy', item.description?.trim() && 'is-hover-reveal')} title={item.description?.trim() || undefined}>
                           <strong>{item.name}</strong>
                           {item.description?.trim() ? <small>{item.description}</small> : null}
                         </span>
@@ -277,11 +329,11 @@ export function ModelGroupSelect({ options, value, onChange, groups }: {
                     type="button"
                     role="option"
                     aria-selected={item.code === value}
-                    className={cn('model-group-select-row', item.code === value && 'is-active')}
+                    className={cn('model-group-select-row model-group-select-row--model', item.code === value && 'is-active')}
                     onClick={() => select(item.code)}
                   >
-                    <ModelIcon iconKey={item.icon_key} iconSvg={item.icon_svg} size={22} alt="" />
-                    <span className="model-group-select-row-copy" title={item.description?.trim() || undefined}>
+                    <ModelIcon iconKey={item.icon_key} iconSvg={item.icon_svg} size={20} alt="" />
+                    <span className={cn('model-group-select-row-copy', item.description?.trim() && 'is-hover-reveal')} title={item.description?.trim() || undefined}>
                       <strong>{item.name}</strong>
                       {item.description?.trim() ? <small>{item.description}</small> : null}
                     </span>

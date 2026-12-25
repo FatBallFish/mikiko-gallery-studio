@@ -4,8 +4,11 @@ import { adminApi } from '../../../shared/admin-api'
 import { ActionMenu, Badge, Drawer, EmptyBlock, ErrorBlock, Field, InlineFeedback, LoadingBlock, MetricStrip, Modal, PageHeader, RefreshIconButton } from '../components'
 import type { ColumnDef } from '../ui/dataTable'
 import { DataTable, FilterToolbar, ListPage, Pager } from '../ui/dataTable'
+import { AdminSelect } from '../ui/adminPrimitives'
 import { FilterIcon, XIcon } from '../ui/listIcons'
 import { createLatestListRequestGuard } from './listRefresh'
+import { AdminSearchInput } from '../ui/adminPrimitives'
+import { useBootstrapped } from '../ui/reactbits'
 import './list-redesign.css'
 
 type Filters = {
@@ -160,7 +163,8 @@ export function SystemUsersPage({ session, onFeedback }: { session: AdminSession
         : dialog.confirmEmail === dialog.user.email
     : false
 
-  if (loading && !rows.length) return <LoadingBlock label="载入系统账户" />
+  const bootstrapped = useBootstrapped(loading)
+  if (!bootstrapped && loading) return <LoadingBlock label="载入系统账户" />
 
   return (
     <section className="a-page-stack">
@@ -176,40 +180,38 @@ export function SystemUsersPage({ session, onFeedback }: { session: AdminSession
         <div><strong style={{ fontSize: 13 }}>敏感操作会写入审计日志</strong><div className="a-hint">创建、编辑、重置密码与删除管理员均记录操作人、IP 与时间。</div></div>
       </div>
       {error ? <InlineFeedback tone="danger" message={`系统账户刷新失败：${error}`} /> : null}
-      {loading && rows.length ? <InlineFeedback tone="neutral" message="正在刷新系统账户，当前数据会保留到新结果返回。" /> : null}
       <MetricStrip metrics={metrics} />
-      <form onSubmit={applyFilters}>
-        <FilterToolbar
-          fields={[
-            { key: 'query', label: '搜索', primary: true, minWidth: '220px', maxWidth: '420px', control: <input className="a-input" value={filters.query} onChange={(event) => setFilters({ ...filters, query: event.target.value })} placeholder="邮箱关键词" /> },
-            { key: 'role', label: '角色', primary: true, control: <select className="a-select" value={filters.role} onChange={(event) => setFilters({ ...filters, role: event.target.value as Filters['role'] })}><option value="">全部角色</option><option value="super_admin">超级管理员</option><option value="admin">运营管理员</option></select> },
-            { key: 'status', label: '状态', primary: true, control: <select className="a-select" value={filters.status} onChange={(event) => setFilters({ ...filters, status: event.target.value as Filters['status'] })}><option value="">全部状态</option><option value="active">启用</option><option value="disabled">停用</option></select> },
-          ]}
-          actions={(
-            <>
-              <button type="submit" className="a-btn a-btn--sm a-btn--primary"><FilterIcon className="size-4" /><span>筛选</span></button>
-              <button type="button" className="a-btn a-btn--sm a-btn--quiet" onClick={clearFilters}><XIcon className="size-4" /><span>清空</span></button>
-            </>
-          )}
-          resultSummary={`共 ${total} 个系统账户 · 当前显示 ${rows.length} 个`}
-        />
-      </form>
-      {error && !rows.length ? <ErrorBlock message={error} onRetry={() => void load()} /> : null}
-      {rows.length || (!loading && !error) ? (
-        <ListPage
-          resultSummary={<><h2>管理员列表</h2><p>当前账户不可删除；敏感操作会写入审计日志。</p></>}
-          actions={<span className="a-hint">共 {total} 个账户</span>}
-          pagination={<Pager page={page} pageSize={pageSize} total={total} onChange={setPage} onPageSizeChange={(size) => { setPageSize(size); setPage(1) }} />}
-        >
+      <ListPage
+        filters={(
+          <form onSubmit={applyFilters}>
+            <FilterToolbar
+              fields={[
+                { key: 'query', label: '搜索', primary: true, minWidth: '220px', maxWidth: '420px', control: <AdminSearchInput value={filters.query} onValueChange={(query) => setFilters({ ...filters, query })} placeholder="邮箱关键词" /> },
+                { key: 'role', label: '角色', primary: true, control: <select className="a-select" value={filters.role} onChange={(event) => setFilters({ ...filters, role: event.target.value as Filters['role'] })}><option value="">全部角色</option><option value="super_admin">超级管理员</option><option value="admin">运营管理员</option></select> },
+                { key: 'status', label: '状态', primary: true, control: <select className="a-select" value={filters.status} onChange={(event) => setFilters({ ...filters, status: event.target.value as Filters['status'] })}><option value="">全部状态</option><option value="active">启用</option><option value="disabled">停用</option></select> },
+              ]}
+              actions={(
+                <>
+                  <button type="submit" className="a-btn a-btn--sm a-btn--primary"><FilterIcon className="size-4" /><span>筛选</span></button>
+                  <button type="button" className="a-btn a-btn--sm a-btn--quiet" onClick={clearFilters}><XIcon className="size-4" /><span>清空</span></button>
+                </>
+              )}
+              resultSummary={`共 ${total} 个系统账户 · 当前显示 ${rows.length} 个`}
+            />
+          </form>
+        )}
+        pagination={<Pager page={page} pageSize={pageSize} total={total} onChange={setPage} onPageSizeChange={(size) => { setPageSize(size); setPage(1) }} />}
+      >
+        {error && !bootstrapped && !rows.length ? <ErrorBlock message={error} onRetry={() => void load()} /> : (
           <DataTable
             columns={systemUserColumns(session, openEdit, openDialog)}
             rows={rows}
             rowKey={(user) => String(user.id)}
-            empty={<EmptyBlock title="暂无系统账户" detail="调整筛选条件，或创建新的后台管理员账户。" />}
+            empty={<EmptyBlock variant="inline" title="暂无系统账户" detail="调整筛选条件，或创建新的后台管理员账户。" />}
             minWidth={1000}
           />
-        </ListPage>
-      ) : null}
+        )}
+      </ListPage>
 
       {dialog?.type === 'create' ? (
         <Drawer
@@ -306,11 +308,31 @@ export function SystemUsersPage({ session, onFeedback }: { session: AdminSession
 }
 
 function RoleSelect({ value, onChange }: { value: AdminRole; onChange: (role: AdminRole) => void }) {
-  return <select className="a-select" value={value} onChange={(event) => onChange(event.target.value as AdminRole)}><option value="admin">运营管理员</option><option value="super_admin">超级管理员</option></select>
+  return (
+    <AdminSelect
+      ariaLabel="管理员角色"
+      value={value}
+      options={[
+        { value: 'admin', label: '运营管理员' },
+        { value: 'super_admin', label: '超级管理员' },
+      ]}
+      onValueChange={(next) => onChange(next as AdminRole)}
+    />
+  )
 }
 
 function StatusSelect({ value, onChange }: { value: 'active' | 'disabled'; onChange: (status: 'active' | 'disabled') => void }) {
-  return <select className="a-select" value={value} onChange={(event) => onChange(event.target.value as 'active' | 'disabled')}><option value="active">启用</option><option value="disabled">停用</option></select>
+  return (
+    <AdminSelect
+      ariaLabel="管理员状态"
+      value={value}
+      options={[
+        { value: 'active', label: '启用' },
+        { value: 'disabled', label: '停用' },
+      ]}
+      onValueChange={(next) => onChange(next as 'active' | 'disabled')}
+    />
+  )
 }
 
 function systemUserColumns(session: AdminSession, openEdit: (user: SystemAdminUser) => void, openDialog: (dialog: DialogState) => void): ColumnDef<SystemAdminUser>[] {

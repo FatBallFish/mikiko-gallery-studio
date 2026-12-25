@@ -57,7 +57,9 @@ func NewClient(cfg Config) (*Client, error) {
 	}
 	// The v2 paths below already carry the /v2 prefix; accounts may store either
 	// https://api.minimax.cn or https://api.minimax.cn/v2.
-	normalizedBase := strings.TrimSuffix(strings.TrimRight(strings.TrimSpace(cfg.BaseURL), "/"), "/v2")
+	normalizedBase := strings.TrimRight(strings.TrimSpace(cfg.BaseURL), "/")
+	normalizedBase = strings.TrimSuffix(normalizedBase, "/v2")
+	normalizedBase = strings.TrimSuffix(normalizedBase, "/v1")
 	if _, err := url.ParseRequestURI(normalizedBase); err != nil {
 		return nil, fmt.Errorf("parse minimax base URL: %w", err)
 	}
@@ -84,9 +86,27 @@ func NewClient(cfg Config) (*Client, error) {
 	}, nil
 }
 
+func isMiniMaxV1Model(modelCode string) bool {
+	lower := strings.ToLower(strings.TrimSpace(modelCode))
+	return strings.Contains(lower, "hailuo") ||
+		strings.HasPrefix(lower, "t2v-01") ||
+		strings.HasPrefix(lower, "i2v-01") ||
+		strings.HasPrefix(lower, "s2v-01")
+}
+
 func (c *Client) Submit(ctx context.Context, req videoprovider.Request) (videoprovider.Job, error) {
-	if err := validateRequest(req, map[string]bool{"aigc_watermark": true}); err != nil {
+	allowed := map[string]bool{
+		"aigc_watermark":        true,
+		"prompt_optimizer":      true,
+		"fast_pretreatment":     true,
+		"prompt_expansion_mode": true,
+		"response_format":       true,
+	}
+	if err := validateRequest(req, allowed); err != nil {
 		return videoprovider.Job{}, err
+	}
+	if isMiniMaxV1Model(c.modelCode) {
+		return c.submitV1(ctx, req)
 	}
 	content := []map[string]any{{"type": "text", "text": req.Prompt}}
 	for _, input := range req.Inputs {
@@ -103,14 +123,21 @@ func (c *Client) Submit(ctx context.Context, req videoprovider.Request) (videopr
 		content = append(content, entry)
 	}
 	payload := map[string]any{"model": c.modelCode, "content": content, "duration": req.DurationSeconds, "resolution": mapResolution(req.Resolution)}
+	if req.GenerateAudio {
+		payload["generate_audio"] = true
+	}
 	// v2: text-to-video requires a concrete ratio (adaptive is rejected),
 	// frame inputs always output adaptive, and multimodal reference tasks
-	// accept a concrete ratio while adaptive stays the documented default.
+	// accept a concrete ratio while adaptive stays the documented default
+	// (except MiniMax-H3-Lite, which officially rejects adaptive in R2V).
+	lowerModel := strings.ToLower(strings.TrimSpace(c.modelCode))
 	switch {
 	case hasFrameInput(req):
 		payload["ratio"] = "adaptive"
 	case hasReferenceInput(req):
-		if !strings.EqualFold(strings.TrimSpace(req.AspectRatio), "adaptive") {
+		if lowerModel == "minimax-h3-lite" && (strings.TrimSpace(req.AspectRatio) == "" || strings.EqualFold(strings.TrimSpace(req.AspectRatio), "adaptive")) {
+			payload["ratio"] = "16:9"
+		} else if !strings.EqualFold(strings.TrimSpace(req.AspectRatio), "adaptive") {
 			payload["ratio"] = req.AspectRatio
 		}
 	default:
@@ -122,15 +149,98 @@ func (c *Client) Submit(ctx context.Context, req videoprovider.Request) (videopr
 	if c.callbackURL != "" {
 		payload["callback_url"] = c.callbackURL
 	}
-	if value, ok := req.ProviderOptions["aigc_watermark"]; ok {
-		payload["aigc_watermark"] = value
+	// V2 OpenAPI only accepts aigc_watermark, response_format, and extra.prompt_expansion_mode (for H3-Max).
+	for _, optKey := range []string{"aigc_watermark", "response_format"} {
+		if value, ok := req.ProviderOptions[optKey]; ok {
+			payload[optKey] = value
+		}
+	}
+	if mode, ok := req.ProviderOptions["prompt_expansion_mode"].(string); ok && strings.TrimSpace(mode) != "" && lowerModel == "minimax-h3-max" {
+		payload["extra"] = map[string]any{"prompt_expansion_mode": strings.ToLower(strings.TrimSpace(mode))}
 	}
 	var response struct {
-		TaskID string `json:"task_id"`
+		TaskID   string `json:"task_id"`
+		BaseResp *struct {
+			StatusCode int    `json:"status_code"`
+			StatusMsg  string `json:"status_msg"`
+		} `json:"base_resp,omitempty"`
 	}
 	requestID, err := c.doJSON(ctx, http.MethodPost, "/v2/video_generation", payload, &response, true, req.IdempotencyKey)
 	if err != nil {
 		return videoprovider.Job{}, err
+	}
+	if response.BaseResp != nil && response.BaseResp.StatusCode != 0 {
+		return videoprovider.Job{}, videoprovider.ClassifyHTTP(providerCode, http.StatusBadRequest, strconv.Itoa(response.BaseResp.StatusCode), response.BaseResp.StatusMsg, requestID)
+	}
+	if strings.TrimSpace(response.TaskID) == "" {
+		return videoprovider.Job{}, invalidResponse("missing task_id", nil)
+	}
+	return videoprovider.Job{ID: response.TaskID, State: videoprovider.StateQueued, RequestID: requestID}, nil
+}
+
+func (c *Client) submitV1(ctx context.Context, req videoprovider.Request) (videoprovider.Job, error) {
+	lowerModel := strings.ToLower(strings.TrimSpace(c.modelCode))
+	payload := map[string]any{
+		"model":  c.modelCode,
+		"prompt": req.Prompt,
+	}
+	// Official S2V-01 OpenAPI schema omits duration and resolution.
+	if !strings.HasPrefix(lowerModel, "s2v-01") {
+		payload["duration"] = req.DurationSeconds
+		payload["resolution"] = mapResolution(req.Resolution)
+	}
+	var subjectImages []string
+	for _, input := range req.Inputs {
+		mediaURL := input.URL
+		if inline, err := c.inlinePrivateMedia(ctx, input); err != nil {
+			return videoprovider.Job{}, err
+		} else if inline != "" {
+			mediaURL = inline
+		}
+		switch strings.ToLower(strings.TrimSpace(input.Role)) {
+		case "first_frame", "":
+			if strings.HasPrefix(lowerModel, "s2v-01") {
+				subjectImages = append(subjectImages, mediaURL)
+			} else {
+				payload["first_frame_image"] = mediaURL
+			}
+		case "last_frame":
+			payload["last_frame_image"] = mediaURL
+		case "reference_image":
+			subjectImages = append(subjectImages, mediaURL)
+		default:
+			return videoprovider.Job{}, invalidRequest("unsupported minimax v1 input role " + input.Role)
+		}
+	}
+	if len(subjectImages) > 0 {
+		payload["subject_reference"] = []map[string]any{
+			{"type": "character", "image": subjectImages},
+		}
+	}
+	if c.callbackURL != "" {
+		payload["callback_url"] = c.callbackURL
+	}
+	for _, optKey := range []string{"aigc_watermark", "prompt_optimizer", "fast_pretreatment"} {
+		if optKey == "fast_pretreatment" && !strings.Contains(lowerModel, "hailuo") {
+			continue
+		}
+		if value, ok := req.ProviderOptions[optKey]; ok {
+			payload[optKey] = value
+		}
+	}
+	var response struct {
+		TaskID   string `json:"task_id"`
+		BaseResp struct {
+			StatusCode int    `json:"status_code"`
+			StatusMsg  string `json:"status_msg"`
+		} `json:"base_resp"`
+	}
+	requestID, err := c.doJSON(ctx, http.MethodPost, "/v1/video_generation", payload, &response, true, req.IdempotencyKey)
+	if err != nil {
+		return videoprovider.Job{}, err
+	}
+	if response.BaseResp.StatusCode != 0 {
+		return videoprovider.Job{}, videoprovider.ClassifyHTTP(providerCode, http.StatusBadRequest, strconv.Itoa(response.BaseResp.StatusCode), response.BaseResp.StatusMsg, requestID)
 	}
 	if strings.TrimSpace(response.TaskID) == "" {
 		return videoprovider.Job{}, invalidResponse("missing task_id", nil)
@@ -198,6 +308,9 @@ func (c *Client) Get(ctx context.Context, ref videoprovider.JobRef) (videoprovid
 	if strings.TrimSpace(ref.ID) == "" {
 		return videoprovider.Status{}, invalidRequest("job id is required")
 	}
+	if isMiniMaxV1Model(c.modelCode) {
+		return c.getV1(ctx, ref)
+	}
 	var response struct {
 		Task minimaxTask `json:"task"`
 	}
@@ -205,6 +318,68 @@ func (c *Client) Get(ctx context.Context, ref videoprovider.JobRef) (videoprovid
 		return videoprovider.Status{}, err
 	}
 	return mapTask(response.Task)
+}
+
+func (c *Client) getV1(ctx context.Context, ref videoprovider.JobRef) (videoprovider.Status, error) {
+	var response struct {
+		TaskID   string `json:"task_id"`
+		Status   string `json:"status"`
+		FileID   string `json:"file_id"`
+		BaseResp struct {
+			StatusCode int    `json:"status_code"`
+			StatusMsg  string `json:"status_msg"`
+		} `json:"base_resp"`
+	}
+	if _, err := c.doJSON(ctx, http.MethodGet, "/v1/query/video_generation?task_id="+url.QueryEscape(ref.ID), nil, &response, false); err != nil {
+		return videoprovider.Status{}, err
+	}
+	if response.BaseResp.StatusCode != 0 && strings.ToLower(strings.TrimSpace(response.Status)) != "fail" {
+		return videoprovider.Status{}, videoprovider.ClassifyHTTP(providerCode, http.StatusBadRequest, strconv.Itoa(response.BaseResp.StatusCode), response.BaseResp.StatusMsg, "")
+	}
+	var state videoprovider.State
+	switch strings.ToLower(strings.TrimSpace(response.Status)) {
+	case "preparing", "queueing", "queued", "":
+		state = videoprovider.StateQueued
+	case "processing", "running":
+		state = videoprovider.StateRunning
+	case "success", "succeeded":
+		state = videoprovider.StateSucceeded
+	case "fail", "failed":
+		state = videoprovider.StateFailed
+	default:
+		return videoprovider.Status{}, invalidResponse("unknown minimax v1 status "+response.Status, nil)
+	}
+	jobID := strings.TrimSpace(response.TaskID)
+	if jobID == "" {
+		jobID = ref.ID
+	}
+	status := videoprovider.Status{
+		JobID: jobID,
+		State: state,
+		Usage: map[string]any{},
+	}
+	if state == videoprovider.StateFailed {
+		status.ErrorCode = strconv.Itoa(response.BaseResp.StatusCode)
+		status.ErrorMessage = response.BaseResp.StatusMsg
+	}
+	if state == videoprovider.StateSucceeded && strings.TrimSpace(response.FileID) != "" {
+		var fileResp struct {
+			File struct {
+				DownloadURL string `json:"download_url"`
+			} `json:"file"`
+			BaseResp struct {
+				StatusCode int    `json:"status_code"`
+				StatusMsg  string `json:"status_msg"`
+			} `json:"base_resp"`
+		}
+		if _, err := c.doJSON(ctx, http.MethodGet, "/v1/files/retrieve?file_id="+url.QueryEscape(response.FileID), nil, &fileResp, false); err != nil {
+			return videoprovider.Status{}, err
+		}
+		if dl := strings.TrimSpace(fileResp.File.DownloadURL); dl != "" {
+			status.Artifacts = []videoprovider.Artifact{{URL: dl, MIMEType: "video/mp4"}}
+		}
+	}
+	return status, nil
 }
 
 func (c *Client) Cancel(ctx context.Context, ref videoprovider.JobRef) (videoprovider.CancelResult, error) {

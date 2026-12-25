@@ -9,7 +9,7 @@ import (
 )
 
 type stubLocalAuthPolicy struct {
-	allowLogin       bool
+	allowLogin        bool
 	allowRegistration bool
 }
 

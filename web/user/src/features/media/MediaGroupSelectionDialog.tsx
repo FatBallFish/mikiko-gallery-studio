@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { userApi } from '../../../../shared/user-api'
 import { Modal } from '../../components'
+import { PrismSelect } from '../../ui/radix-primitives'
 
 export type MediaGroupSelectionDialogProps = {
   existingGroups?: string[]
@@ -43,11 +44,21 @@ export function MediaGroupSelectionDialog({ existingGroups = [], projectId, valu
   return <Modal title="设置分组" onClose={() => { if (!busy) onClose() }}>
     <div style={{ display: 'grid', gap: 16 }}>
       <label className="u-field"><span className="u-label">搜索已有分组或输入新名称</span><input className="u-input" autoFocus value={query} disabled={busy} onChange={(event) => setQuery(event.target.value)} placeholder="分组名称" /></label>
-      <label className="u-field"><span className="u-label">选择一个分组</span><select className="u-select" aria-label="选择分组" value={selected} disabled={busy} onChange={(event) => setSelected(event.target.value)}>
-        <option value="">未分组（清除分组）</option>
-        {selected && !visibleGroups.includes(selected) ? <option value={selected}>{selected}</option> : null}
-        {visibleGroups.map((group) => <option key={group} value={group}>{group}</option>)}
-      </select></label>
+      <div className="u-field">
+        <span className="u-label">选择一个分组</span>
+        <PrismSelect
+          ariaLabel="选择分组"
+          value={selected}
+          disabled={busy}
+          className="w-full"
+          options={[
+            { value: '', label: '未分组（清除分组）' },
+            ...(selected && !visibleGroups.includes(selected) ? [{ value: selected, label: selected }] : []),
+            ...visibleGroups.map((group) => ({ value: group, label: group })),
+          ]}
+          onValueChange={setSelected}
+        />
+      </div>
       {name && !allGroups.includes(name) ? <button type="button" className="u-btn u-btn--sm" disabled={busy} onClick={() => setSelected(name)}>创建并选择“{name}”</button> : null}
       {loading ? <span className="u-meta" role="status">正在加载全部分组</span> : null}
       {error ? <div role="alert">{error} <button type="button" className="u-action" disabled={busy || loading} onClick={() => setRevision((current) => current + 1)}>重新加载分组</button></div> : null}

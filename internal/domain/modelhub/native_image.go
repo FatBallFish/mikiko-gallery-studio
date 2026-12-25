@@ -22,7 +22,7 @@ type NativeImageConfig struct {
 }
 
 func IsNativeImageCandidate(c ProviderCandidate) bool {
-	return c.AdapterType == nativeimage.AdapterQwen || c.AdapterType == nativeimage.AdapterSeedream
+	return c.AdapterType == nativeimage.AdapterQwen || c.AdapterType == nativeimage.AdapterSeedream || c.AdapterType == nativeimage.AdapterBanana
 }
 func NativeConfig(c ProviderCandidate) (NativeImageConfig, error) {
 	var cfg NativeImageConfig
@@ -57,7 +57,7 @@ func NativeConfig(c ProviderCandidate) (NativeImageConfig, error) {
 	if err != nil {
 		return cfg, err
 	}
-	cfg.Defaults = &nativeimage.Defaults{Seed: options.Seed, Watermark: options.Watermark, Qwen: options.Qwen, Seedream: options.Seedream}
+	cfg.Defaults = &nativeimage.Defaults{Seed: options.Seed, Watermark: options.Watermark, Qwen: options.Qwen, Seedream: options.Seedream, Banana: options.Banana}
 	cfg.Profile = &p
 	return cfg, nil
 }
@@ -91,8 +91,34 @@ func nativeCandidateRequest(c ProviderCandidate, req ResolveRequest) (Normalized
 		return NormalizedGenerationRequest{}, fmt.Errorf("native model does not support generic mask, quality, moderation or compression")
 	}
 	size := nativeSize(req)
-	if req.AspectRatio != "" {
+	aspectRatio := strings.TrimSpace(req.AspectRatio)
+	if len(cfg.Profile.AspectRatios) == 0 && aspectRatio != "" {
 		return NormalizedGenerationRequest{}, fmt.Errorf("native image requires explicit dimensions or native size tier")
+	}
+	if len(cfg.Profile.AspectRatios) > 0 {
+		switch strings.ToUpper(size) {
+		case "", "AUTO":
+			size = "1K"
+			if len(cfg.Profile.SizeModes) > 0 {
+				size = cfg.Profile.SizeModes[0]
+			}
+		case "1K", "2K", "4K":
+			size = strings.ToUpper(size)
+		default:
+			if w, h, dimErr := nativeimage.ParseDimensions(size); dimErr == nil {
+				pixels := w * h
+				switch {
+				case pixels <= 1572864:
+					size = "1K"
+				case pixels <= 4500000 && containsString(cfg.Profile.SizeModes, "2K"):
+					size = "2K"
+				case containsString(cfg.Profile.SizeModes, "4K"):
+					size = "4K"
+				default:
+					size = cfg.Profile.SizeModes[len(cfg.Profile.SizeModes)-1]
+				}
+			}
+		}
 	}
 	options := req.NativeOptions
 	if !req.PreserveNativeOptions {
@@ -101,7 +127,7 @@ func nativeCandidateRequest(c ProviderCandidate, req ResolveRequest) (Normalized
 			return NormalizedGenerationRequest{}, err
 		}
 	}
-	err = nativeimage.ValidateRequest(*cfg.Profile, nativeimage.ValidationRequest{Operation: NativeOperation(req.Operation, req.ReferenceImageCount), Prompt: "validation", Size: size, OutputFormat: req.OutputFormat, Background: req.Background, Count: req.RequestedOutputImageCount, ReferenceCount: req.ReferenceImageCount, Options: options})
+	err = nativeimage.ValidateRequest(*cfg.Profile, nativeimage.ValidationRequest{Operation: NativeOperation(req.Operation, req.ReferenceImageCount), Prompt: "validation", Size: size, AspectRatio: aspectRatio, OutputFormat: req.OutputFormat, Background: req.Background, Count: req.RequestedOutputImageCount, ReferenceCount: req.ReferenceImageCount, Options: options})
 	return NormalizedGenerationRequest{OutboundSize: size}, err
 }
 func nativeCapabilityCNYPerPoint(route RouteModelConfig, routing ModelRoutingSnapshot, value string) string {
@@ -151,6 +177,7 @@ func nativeRouteProfile(route RouteModelConfig, routing ModelRoutingSnapshot) *n
 				profile.InputFormats = nativeProfileIntersection(profile.InputFormats, other.InputFormats)
 				profile.OutputFormats = nativeProfileIntersection(profile.OutputFormats, other.OutputFormats)
 				profile.SizeModes = nativeProfileIntersection(profile.SizeModes, other.SizeModes)
+				profile.AspectRatios = nativeProfileIntersection(profile.AspectRatios, other.AspectRatios)
 				profile.LayerSizeModes = nativeProfileIntersection(profile.LayerSizeModes, other.LayerSizeModes)
 				profile.OptimizePromptModes = nativeProfileIntersection(profile.OptimizePromptModes, other.OptimizePromptModes)
 				profile.MinPixels = max(profile.MinPixels, other.MinPixels)

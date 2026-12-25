@@ -729,6 +729,9 @@ func TestLoadRuntimeAppliesDefaultCNYPerPoint(t *testing.T) {
 	if cfg.Billing.CNYPerPoint != "0.3125" {
 		t.Fatalf("CNYPerPoint = %q, want default 0.3125", cfg.Billing.CNYPerPoint)
 	}
+	if cfg.Billing.USDToCNY != "6.8" {
+		t.Fatalf("USDToCNY = %q, want default 6.8", cfg.Billing.USDToCNY)
+	}
 }
 
 func completeRuntimeValuesForTest() map[string]string {

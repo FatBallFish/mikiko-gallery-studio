@@ -385,3 +385,39 @@ func TestGenerateRetriesWithoutResponseFormatWhenRejected(t *testing.T) {
 		t.Fatalf("expected fallback after rejection, calls=%d response=%#v", calls, resp)
 	}
 }
+
+func TestEndpointNormalizesTrailingV1Prefix(t *testing.T) {
+	var paths []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.URL.Path)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"created":1770000000,"data":[{"b64_json":"ZmFrZQ=="}]}`)
+	}))
+	defer server.Close()
+
+	client := openai.NewClient(openai.Config{
+		BaseURL:    server.URL + "/v1/",
+		APIKey:     "test-key",
+		HTTPClient: server.Client(),
+	})
+	if _, err := client.Generate(context.Background(), provider.ImageRequest{
+		Model:  "gpt-image-2",
+		Prompt: "normalize /v1 generate",
+	}); err != nil {
+		t.Fatalf("Generate with /v1 BaseURL: %v", err)
+	}
+	if _, err := client.Edit(context.Background(), provider.ImageRequest{
+		Model:  "gpt-image-2",
+		Prompt: "normalize /v1 edit",
+		ReferenceImages: []provider.ImageInput{{
+			Filename: "ref.png",
+			MIMEType: "image/png",
+			Data:     []byte("fake"),
+		}},
+	}); err != nil {
+		t.Fatalf("Edit with /v1 BaseURL: %v", err)
+	}
+	if len(paths) != 2 || paths[0] != "/v1/images/generations" || paths[1] != "/v1/images/edits" {
+		t.Fatalf("normalized paths = %#v, want [/v1/images/generations /v1/images/edits]", paths)
+	}
+}
