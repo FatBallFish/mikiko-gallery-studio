@@ -33,7 +33,7 @@ func (RouteModelGroup) Fields() []ent.Field {
 
 func (RouteModelGroup) Indexes() []ent.Index {
 	return []ent.Index{
-		index.Fields("code").Unique(),
+		index.Fields("code").StorageKey("route_model_group_active_code").Unique().Annotations(entsql.IndexWhere("deleted_at IS NULL")),
 		index.Fields("media_type", "enabled"),
 	}
 }

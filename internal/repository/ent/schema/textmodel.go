@@ -29,7 +29,7 @@ func (TextModel) Fields() []ent.Field {
 
 func (TextModel) Indexes() []ent.Index {
 	return []ent.Index{
-		index.Fields("account_id", "model_code").Unique(),
+		index.Fields("account_id", "model_code").StorageKey("text_model_active_code").Unique().Annotations(entsql.IndexWhere("deleted_at IS NULL")),
 		index.Fields("is_default", "enabled"),
 		index.Fields("deleted_at"),
 	}

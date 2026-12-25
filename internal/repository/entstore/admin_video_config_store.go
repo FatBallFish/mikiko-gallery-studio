@@ -85,6 +85,15 @@ func (s *AdminVideoStore) SaveVideoModelRateCard(ctx context.Context, input admi
 				return adminvideo.RateCardSummary{}, err
 			}
 		}
+		highestVersion := currentVersion
+		latestAny, latestErr := tx.VideoModelRateCard.Query().Where(
+			videomodelratecard.AccountModelIDEQ(input.AccountModelID),
+		).Order(repoent.Desc(videomodelratecard.FieldRateVersion)).First(ctx)
+		if latestErr == nil && latestAny != nil && latestAny.RateVersion > highestVersion {
+			highestVersion = latestAny.RateVersion
+		} else if latestErr != nil && !repoent.IsNotFound(latestErr) {
+			return adminvideo.RateCardSummary{}, latestErr
+		}
 		effectiveAt := input.EffectiveAt
 		if effectiveAt.IsZero() {
 			effectiveAt = time.Now().UTC()
@@ -97,7 +106,7 @@ func (s *AdminVideoStore) SaveVideoModelRateCard(ctx context.Context, input admi
 			SetAccountModelID(input.AccountModelID).
 			SetProviderCode(input.ProviderCode).
 			SetPricingSchema(input.PricingSchema).
-			SetRateVersion(currentVersion + 1).
+			SetRateVersion(highestVersion + 1).
 			SetCurrency(currency).
 			SetRateConfig(deepCloneAnyMap(input.RateConfig)).
 			SetSourceReference(input.SourceReference).

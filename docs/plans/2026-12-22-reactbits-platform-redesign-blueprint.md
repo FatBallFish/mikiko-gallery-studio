@@ -378,3 +378,19 @@
    - **后端 `imagetask` 家族匹配**：在 `internal/service/imagetask/service.go` 将 `isGPTImage2Model` 升级为匹配 `gpt-image-2`、`gpt-image-2-*` 与 `gpt-image-2.*` 前缀，使 `gpt-image-2-zx`、`gpt-image-2.5-flare`、`gpt-image-2.5-sunburst`、`gpt-image-2.5-*-zx`、`gpt-image-2.6-flare`、`gpt-image-2.6-sunburst` 全部获得 `images` / `codex_responses` 协议兼容与 `1K/2K/4K` 比例尺寸计算能力。
    - **前端 `providerCapabilityProfiles.ts` 预设与规则拆分**：在 `OPENAI_IMAGE_PRESETS` 置顶新增 `gpt-image-2`、`gpt-image-2.5-flare`、`gpt-image-2.5-sunburst`、`gpt-image-2.6-flare`、`gpt-image-2.6-sunburst` 五款 Codex 预设（支持 `auto / ratio / pixel`、`1K / 2K / 4K` 与 `1:1 / 16:9 / 9:16 / 4:3 / 3:4 / 3:2 / 2:3 / 21:9`）；在 `resolveImageModelCapabilityRules` 中仅对 `gpt-image-1` 系列限制 `['auto', 'pixel']`，对 `gpt-image-2*` 系列完整保留 `['auto', 'ratio', 'pixel']`。
    - **线上发布与数据同步**：通过云效流水线 `1466486` 部署至 `https://mikiko.studio` 后，通过管理端标准 API 在 `Mikiko Image Low / Medium / High` 账号补齐 `gpt-image-2.5*`、`gpt-image-2.6*` 真实模型，并在 `GPT Image` 分组创建 `GPT Image 2`、`GPT Image 2.5`、`GPT Image 2.6` 路由模型及统一售价规则。
+
+---
+
+## 30. 软删除模型/路由配置局部唯一索引（Partial Unique Index）与存量迁移技术方案（2026-12-26）
+
+1. **根因分析**：
+   - `model_account_models`、`route_models`、`route_model_groups`、`route_model_candidates`、`route_model_prices`、`text_models`、`video_model_capabilities`、`video_model_rate_cards`、`video_route_configs` 均使用 `SoftDeleteMixin`（删除时仅更新 `deleted_at = NOW()` 与停用状态以保留历史任务外键/审计快照），但其 Ent Schema 中的 `.Unique()` 索引未声明 `WHERE deleted_at IS NULL`。
+   - 当管理员删除旧模型（例如百炼万相视频账号 `#7` 下的 `wan3.0-video`）后重新添加同 `model_code` 模型时，PostgreSQL 命中全表唯一索引 `modelaccountmodel_account_id_model_code` 并抛出唯一约束冲突，后端将其映射为 `409 model account model already exists`。
+   - 此外，Ent `client.Schema.Create(ctx)` 默认不会删除既有数据库中已存在的旧无条件唯一索引，因此在升级存量 PostgreSQL / SQLite 数据库时必须显式执行幂等旧索引清理。
+2. **修复架构设计**：
+   - **Ent Schema 局部唯一索引化**：为上述 9 张软删除配置表的业务唯一索引统一配置独立 `StorageKey`（如 `model_account_model_active_code`）及 `.Annotations(entsql.IndexWhere("deleted_at IS NULL"))`，并重新执行 `go generate ./internal/repository/ent/...`。
+   - **存量数据库幂等索引迁移（`RetireSoftDeletedConfigLegacyUniqueness`）**：在 `internal/repository/db/` 新增迁移步骤并接入 `migrateLocked`（位于 `client.Schema.Create` 建好新局部唯一索引之后），在 PostgreSQL 与 SQLite 下幂等执行 `ALTER TABLE ... DROP CONSTRAINT IF EXISTS ...` 与 `DROP INDEX IF EXISTS ...` 移除旧全表唯一索引（如 `modelaccountmodel_account_id_model_code`、`routemodel_code`、`routemodelgroup_code`、`routemodelcandidate_route_model_id_account_model_id`、`routemodelprice_route_model_id_task_type_base_resolution`、`textmodel_account_id_model_code`、`videomodelcapability_account_model_id`、`videomodelratecard_account_model_id_rate_version`、`videorouteconfig_route_model_id`）。
+   - **删除级联软删除与快照过滤**：
+     - 在 `ModelAdminStore.deleteModelAccountModel` 事务内同步将关联的未删除 `VideoModelCapability` 与 `VideoModelRateCard` 标记为 `enabled = false, deleted_at = now`。
+     - 在 `ModelAdminStore.deleteRouteModel` 事务内同步将关联的未删除 `VideoRouteConfig` 标记为软删除，并清理 `RouteModelGroupMember` 与 `RouteModelVisibilityGroup` 成员关系。
+     - 在 `AdminVideoStore.Snapshot` 中先加载未删除的 `ModelAccount` 与 `ModelAccountModel` ID 集合，过滤掉父模型或父账号已软删除的孤儿 `VideoModelCapability` 与 `VideoModelRateCard`；在 `SaveVideoModelRateCard` 中基于全量历史最大 `rate_version` 递增版本号，避免与历史已软删除费率版本冲突。

@@ -11,6 +11,8 @@ import (
 	repoent "github.com/fatballfish/pic-gallery/internal/repository/ent"
 	"github.com/fatballfish/pic-gallery/internal/repository/ent/configitem"
 	"github.com/fatballfish/pic-gallery/internal/repository/ent/mediaprocessingjob"
+	"github.com/fatballfish/pic-gallery/internal/repository/ent/modelaccount"
+	"github.com/fatballfish/pic-gallery/internal/repository/ent/modelaccountmodel"
 	"github.com/fatballfish/pic-gallery/internal/repository/ent/routemodel"
 	"github.com/fatballfish/pic-gallery/internal/repository/ent/routemodelcandidate"
 	"github.com/fatballfish/pic-gallery/internal/repository/ent/videomodelcapability"
@@ -34,6 +36,25 @@ func NewAdminVideoStore(client *repoent.Client) *AdminVideoStore {
 }
 
 func (s *AdminVideoStore) Snapshot(ctx context.Context) (adminvideoservice.Snapshot, error) {
+	liveAccounts, err := s.client.ModelAccount.Query().Where(modelaccount.DeletedAtIsNil()).All(ctx)
+	if err != nil {
+		return adminvideoservice.Snapshot{}, err
+	}
+	liveAccountSet := make(map[int64]struct{}, len(liveAccounts))
+	for _, acc := range liveAccounts {
+		liveAccountSet[int64(acc.ID)] = struct{}{}
+	}
+	liveModels, err := s.client.ModelAccountModel.Query().Where(modelaccountmodel.DeletedAtIsNil()).All(ctx)
+	if err != nil {
+		return adminvideoservice.Snapshot{}, err
+	}
+	liveModelSet := make(map[int64]struct{}, len(liveModels))
+	for _, mdl := range liveModels {
+		if _, ok := liveAccountSet[mdl.AccountID]; ok {
+			liveModelSet[int64(mdl.ID)] = struct{}{}
+		}
+	}
+
 	capabilities, err := s.client.VideoModelCapability.Query().Where(videomodelcapability.DeletedAtIsNil()).All(ctx)
 	if err != nil {
 		return adminvideoservice.Snapshot{}, err
@@ -53,9 +74,15 @@ func (s *AdminVideoStore) Snapshot(ctx context.Context) (adminvideoservice.Snaps
 
 	snapshot := adminvideoservice.Snapshot{GeneratedAt: time.Now().UTC()}
 	for _, row := range capabilities {
+		if _, ok := liveModelSet[row.AccountModelID]; !ok {
+			continue
+		}
 		snapshot.Capabilities = append(snapshot.Capabilities, adminvideoservice.CapabilitySummary{AccountModelID: row.AccountModelID, Version: row.CapabilityVersion, ValidationState: row.ValidationStatus, Capability: row.CapabilityJSON, Enabled: row.Enabled})
 	}
 	for _, row := range rateCards {
+		if _, ok := liveModelSet[row.AccountModelID]; !ok {
+			continue
+		}
 		snapshot.RateCards = append(snapshot.RateCards, projectVideoModelRateCard(row))
 	}
 	configsByRouteID := make(map[int64]*repoent.VideoRouteConfig, len(routeConfigs))

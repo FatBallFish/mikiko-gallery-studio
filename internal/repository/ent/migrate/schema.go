@@ -1308,9 +1308,12 @@ var (
 				Columns: []*schema.Column{ModelAccountModelsColumns[4]},
 			},
 			{
-				Name:    "modelaccountmodel_account_id_model_code",
+				Name:    "model_account_model_active_code",
 				Unique:  true,
 				Columns: []*schema.Column{ModelAccountModelsColumns[4], ModelAccountModelsColumns[5]},
+				Annotation: &entsql.IndexAnnotation{
+					Where: "deleted_at IS NULL",
+				},
 			},
 			{
 				Name:    "modelaccountmodel_enabled",
@@ -2307,9 +2310,12 @@ var (
 		PrimaryKey: []*schema.Column{RouteModelsColumns[0]},
 		Indexes: []*schema.Index{
 			{
-				Name:    "routemodel_code",
+				Name:    "route_model_active_code",
 				Unique:  true,
 				Columns: []*schema.Column{RouteModelsColumns[5]},
+				Annotation: &entsql.IndexAnnotation{
+					Where: "deleted_at IS NULL",
+				},
 			},
 			{
 				Name:    "routemodel_visibility_enabled",
@@ -2348,9 +2354,12 @@ var (
 				Columns: []*schema.Column{RouteModelCandidatesColumns[4], RouteModelCandidatesColumns[9]},
 			},
 			{
-				Name:    "routemodelcandidate_route_model_id_account_model_id",
+				Name:    "route_model_candidate_active_pair",
 				Unique:  true,
 				Columns: []*schema.Column{RouteModelCandidatesColumns[4], RouteModelCandidatesColumns[5]},
+				Annotation: &entsql.IndexAnnotation{
+					Where: "deleted_at IS NULL",
+				},
 			},
 		},
 	}
@@ -2376,9 +2385,12 @@ var (
 		PrimaryKey: []*schema.Column{RouteModelGroupsColumns[0]},
 		Indexes: []*schema.Index{
 			{
-				Name:    "routemodelgroup_code",
+				Name:    "route_model_group_active_code",
 				Unique:  true,
 				Columns: []*schema.Column{RouteModelGroupsColumns[4]},
+				Annotation: &entsql.IndexAnnotation{
+					Where: "deleted_at IS NULL",
+				},
 			},
 			{
 				Name:    "routemodelgroup_media_type_enabled",
@@ -2432,9 +2444,12 @@ var (
 		PrimaryKey: []*schema.Column{RouteModelPricesColumns[0]},
 		Indexes: []*schema.Index{
 			{
-				Name:    "routemodelprice_route_model_id_task_type_base_resolution",
+				Name:    "route_model_price_active_tier",
 				Unique:  true,
 				Columns: []*schema.Column{RouteModelPricesColumns[4], RouteModelPricesColumns[5], RouteModelPricesColumns[6]},
+				Annotation: &entsql.IndexAnnotation{
+					Where: "deleted_at IS NULL",
+				},
 			},
 		},
 	}
@@ -2550,9 +2565,12 @@ var (
 		PrimaryKey: []*schema.Column{TextModelsColumns[0]},
 		Indexes: []*schema.Index{
 			{
-				Name:    "textmodel_account_id_model_code",
+				Name:    "text_model_active_code",
 				Unique:  true,
 				Columns: []*schema.Column{TextModelsColumns[4], TextModelsColumns[5]},
+				Annotation: &entsql.IndexAnnotation{
+					Where: "deleted_at IS NULL",
+				},
 			},
 			{
 				Name:    "textmodel_is_default_enabled",
@@ -2803,9 +2821,12 @@ var (
 		PrimaryKey: []*schema.Column{VideoModelCapabilitiesColumns[0]},
 		Indexes: []*schema.Index{
 			{
-				Name:    "videomodelcapability_account_model_id",
+				Name:    "video_model_capability_active_model",
 				Unique:  true,
 				Columns: []*schema.Column{VideoModelCapabilitiesColumns[4]},
+				Annotation: &entsql.IndexAnnotation{
+					Where: "deleted_at IS NULL",
+				},
 			},
 			{
 				Name:    "videomodelcapability_capability_version",
@@ -2842,9 +2863,12 @@ var (
 		PrimaryKey: []*schema.Column{VideoModelRateCardsColumns[0]},
 		Indexes: []*schema.Index{
 			{
-				Name:    "videomodelratecard_account_model_id_rate_version",
+				Name:    "video_model_rate_card_active_version",
 				Unique:  true,
 				Columns: []*schema.Column{VideoModelRateCardsColumns[4], VideoModelRateCardsColumns[7]},
+				Annotation: &entsql.IndexAnnotation{
+					Where: "deleted_at IS NULL",
+				},
 			},
 			{
 				Name:    "videomodelratecard_account_model_id_enabled_effective_at",
@@ -3060,9 +3084,12 @@ var (
 		PrimaryKey: []*schema.Column{VideoRouteConfigsColumns[0]},
 		Indexes: []*schema.Index{
 			{
-				Name:    "videorouteconfig_route_model_id",
+				Name:    "video_route_config_active_route",
 				Unique:  true,
 				Columns: []*schema.Column{VideoRouteConfigsColumns[4]},
+				Annotation: &entsql.IndexAnnotation{
+					Where: "deleted_at IS NULL",
+				},
 			},
 			{
 				Name:    "videorouteconfig_enabled",

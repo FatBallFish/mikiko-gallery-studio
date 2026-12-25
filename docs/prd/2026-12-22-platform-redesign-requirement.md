@@ -301,3 +301,14 @@
    - **后台预设与能力规则对齐**：在 OpenAI/Codex 兼容生图预设中补齐 `gpt-image-2`、`gpt-image-2.5-flare`、`gpt-image-2.5-sunburst`、`gpt-image-2.6-flare`、`gpt-image-2.6-sunburst` 官方预设；区分 `gpt-image-2*` 家族（完整支持 `auto / ratio / pixel` 三种尺寸模式、`1K / 2K / 4K` 高清档位与多画幅比例）与旧版 `gpt-image-1*`（仅固定像素），防止后台编辑保存 `gpt-image-2*` 时误删 `ratio` 按比例出图能力。
    - **后端 GPT Image 2.x 全家族兼容**：将 `imagetask` 中 `isGPTImage2Model` 从仅精确匹配 `"gpt-image-2"` 扩展至 `gpt-image-2*` 全家族（覆盖 `gpt-image-2-zx`、`gpt-image-2.5*`、`gpt-image-2.6*`），保证 `images` 与 `codex_responses` 两种协议模式下的 `quality`、`response_format` 与 `1K/2K/4K` 比例转像素逻辑一致生效。
    - **线上环境（`https://mikiko.studio`）Codex 账号模型与路由同步**：在线上 `Mikiko Image Low / Medium / High` 账号下补齐上游 Codex 网关实际提供的 `gpt-image-2.5`（`flare` / `sunburst` / `-zx`）与 `gpt-image-2.6`（`flare` / `sunburst`）真实模型，并在 `GPT Image` 路由分组下建立面向用户端可见可用的 `GPT Image 2`、`GPT Image 2.5`、`GPT Image 2.6` 路由模型。
+
+---
+
+## 30. 管理后台软删除模型与路由配置重新添加唯一约束冲突修复需求（2026-12-26）
+
+1. **已删除模型支持同账号下同名（同 `model_code`）重新添加**：
+   - 管理员在图片、视频（如阿里百炼万相 `wan3.0-video` / `happywan` 等）、音频或文本接入账号下删除旧模型后，再次选择或输入相同的 `model_code` 添加新模型时，系统必须仅校验未删除（`deleted_at IS NULL`）的有效记录，允许正常创建新记录，不再误报“模型已经存在了”（`409 Conflict`），同时完整保留已软删除历史记录以供历史任务追踪与审计回溯。
+   - 同一账号下若当前仍存在未删除的同名模型，继续保持唯一冲突拦截，防止重复添加生效中的同一型号。
+2. **全配置链路软删除后重建一致性与附属配置联动清理**：
+   - 路由模型（`route_models`）、路由分组（`route_model_groups`）、路由候选绑定（`route_model_candidates`）、路由价格档位（`route_model_prices`）、文本模型（`text_models`）以及视频模型能力（`video_model_capabilities`）、费率卡（`video_model_rate_cards`）、视频路由配置（`video_route_configs`）在软删除后重新创建同编码/同关联键记录时，同样仅针对未删除记录做唯一性约束，不因历史软删除墓碑数据阻断重建。
+   - 删除视频/图片账号模型或路由模型时，事务内同步软删除其名下的视频能力、费率卡或视频路由配置并清理分组关联，且管理端视频配置快照自动过滤已软删除模型留下的孤儿能力与费率记录。

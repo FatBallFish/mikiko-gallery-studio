@@ -26,7 +26,7 @@ func (RouteModelPrice) Fields() []ent.Field {
 
 func (RouteModelPrice) Indexes() []ent.Index {
 	return []ent.Index{
-		index.Fields("route_model_id", "task_type", "base_resolution").Unique(),
+		index.Fields("route_model_id", "task_type", "base_resolution").StorageKey("route_model_price_active_tier").Unique().Annotations(entsql.IndexWhere("deleted_at IS NULL")),
 	}
 }
 
