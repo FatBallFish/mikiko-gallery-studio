@@ -2,6 +2,7 @@ package modeladmin_test
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -212,5 +213,136 @@ func TestMemoryStorePreservesModelAccountGenerationCapabilities(t *testing.T) {
 	}
 	if len(snapshot.ProviderModels) != 1 || snapshot.ProviderModels[0].MaxReferenceImageCount != 0 || snapshot.ProviderModels[0].SupportsImageInput || snapshot.ProviderModels[0].SupportsCustomSize {
 		t.Fatalf("memory snapshot must preserve explicit no-reference support: %#v", snapshot.ProviderModels)
+	}
+}
+
+func TestServiceSavesGemini31FlashImageExtendedAspectRatiosAndRejectsUnsupportedRatios(t *testing.T) {
+	ctx := context.Background()
+	svc := modeladmin.NewServiceWithStore(nil)
+	bananaAccount, err := svc.CreateModelAccount(ctx, domainmodeladmin.ModelAccountWriteRequest{
+		Name:             "Gemini Banana Prod",
+		AdapterType:      domainmodeladmin.AdapterTypeGeminiBanana,
+		AuthType:         domainmodeladmin.AuthTypeAPIKey,
+		BaseURL:          "https://api.mikiko.cc/antigravity",
+		Credentials:      map[string]string{"api_key": "test-banana-key"},
+		Status:           domainmodeladmin.ModelAccountStatusEnabled,
+		ConcurrencyLimit: 4,
+		TimeoutMS:        120000,
+	})
+	if err != nil {
+		t.Fatalf("CreateModelAccount(gemini_banana): %v", err)
+	}
+
+	const rawProdPayload = `{"extra":{"native_image":{"model":"gemini-3.1-flash-image","profile":{"version":"2026-10-25","model":"gemini-3.1-flash-image","adapter":"gemini_banana","operations":["generate","edit"],"min_pixels":262144,"max_pixels":17203200,"max_aspect_ratio":8,"max_reference_images":14,"max_output_images":4,"input_formats":["jpeg","png","webp"],"output_formats":["jpeg","png"],"size_modes":["1K","2K","4K"],"aspect_ratios":["1:1","16:9","9:16","4:3","3:4","3:2","2:3","4:5","5:4","21:9","1:4","4:1","1:8","8:1"],"negative_prompt":false,"seed":false,"layer_decomposition":false},"pricing":{"currency":"CNY","model":"gemini-3.1-flash-image","version":"2026-10-25","input_cny":0,"free_input_images":14,"layer_pricing_confirmed":false,"output_tiers":[{"name":"1K","max_pixels":1572864,"cny":0.064},{"name":"2K","max_pixels":4500000,"cny":0.095},{"name":"4K","max_pixels":17203200,"cny":0.143}]}},"media_type":"image"},"model_code":"gemini-3.1-flash-image","display_name":"gemini-3.1-flash-image","task_types":["text_to_image","image_edit"],"base_resolution":["1K","2K","4K"],"quality":["auto"],"max_reference_image_count":14,"max_image_count":4,"size_modes":["ratio"],"supported_ratios":["1:1","16:9","9:16","4:3","3:4","3:2","2:3","4:5","5:4","21:9","1:4","4:1","1:8","8:1"],"supported_pixel_sizes":["1024x1024","1536x1536","2048x2048"],"supports_custom_ratio":false,"supported_backgrounds":[],"supports_custom_size":false,"min_width":16,"max_width":3840,"min_height":16,"max_height":3840,"output_format":["jpeg","png"],"supports_output_compression":false,"moderation":[],"cost_per_image":"0.00000","currency":"CNY","enabled":true}`
+
+	var wire struct {
+		ModelCode                 string         `json:"model_code"`
+		DisplayName               string         `json:"display_name"`
+		TaskTypes                 []string       `json:"task_types"`
+		BaseResolution            []string       `json:"base_resolution"`
+		Quality                   []string       `json:"quality"`
+		MaxReferenceImageCount    int            `json:"max_reference_image_count"`
+		MaxImageCount             int            `json:"max_image_count"`
+		SizeModes                 []string       `json:"size_modes"`
+		SupportedRatios           []string       `json:"supported_ratios"`
+		SupportedPixelSizes       []string       `json:"supported_pixel_sizes"`
+		SupportsCustomRatio       bool           `json:"supports_custom_ratio"`
+		SupportedBackgrounds      []string       `json:"supported_backgrounds"`
+		MinWidth                  int            `json:"min_width"`
+		MaxWidth                  int            `json:"max_width"`
+		MinHeight                 int            `json:"min_height"`
+		MaxHeight                 int            `json:"max_height"`
+		OutputFormat              []string       `json:"output_format"`
+		SupportsOutputCompression bool           `json:"supports_output_compression"`
+		SupportsCustomSize        bool           `json:"supports_custom_size"`
+		Moderation                []string       `json:"moderation"`
+		CostPerImage              string         `json:"cost_per_image"`
+		Currency                  string         `json:"currency"`
+		Enabled                   bool           `json:"enabled"`
+		Extra                     map[string]any `json:"extra"`
+	}
+	if err := json.Unmarshal([]byte(rawProdPayload), &wire); err != nil {
+		t.Fatalf("unmarshal payload: %v", err)
+	}
+	writeReq := domainmodeladmin.ModelAccountModelWriteRequest{
+		AccountID:                 bananaAccount.ID,
+		ModelCode:                 wire.ModelCode,
+		DisplayName:               wire.DisplayName,
+		TaskTypes:                 wire.TaskTypes,
+		BaseResolution:            wire.BaseResolution,
+		Quality:                   wire.Quality,
+		MaxReferenceImageCount:    wire.MaxReferenceImageCount,
+		MaxImageCount:             wire.MaxImageCount,
+		SizeModes:                 wire.SizeModes,
+		SupportedRatios:           wire.SupportedRatios,
+		SupportedPixelSizes:       wire.SupportedPixelSizes,
+		SupportsCustomRatio:       wire.SupportsCustomRatio,
+		SupportedBackgrounds:      wire.SupportedBackgrounds,
+		MinWidth:                  wire.MinWidth,
+		MaxWidth:                  wire.MaxWidth,
+		MinHeight:                 wire.MinHeight,
+		MaxHeight:                 wire.MaxHeight,
+		OutputFormat:              wire.OutputFormat,
+		OutputCompression:         100,
+		SupportsOutputCompression: wire.SupportsOutputCompression,
+		SupportsCustomSize:        wire.SupportsCustomSize,
+		Moderation:                wire.Moderation,
+		CostPerImage:              wire.CostPerImage,
+		Currency:                  wire.Currency,
+		Enabled:                   wire.Enabled,
+		Extra:                     wire.Extra,
+	}
+
+	created, err := svc.CreateModelAccountModel(ctx, writeReq)
+	if err != nil {
+		t.Fatalf("CreateModelAccountModel(gemini-3.1-flash-image) failed: %v", err)
+	}
+	if len(created.SupportedRatios) != 14 {
+		t.Fatalf("SupportedRatios len = %d (%v), want 14", len(created.SupportedRatios), created.SupportedRatios)
+	}
+	for _, wantRatio := range []string{"21:9", "1:4", "4:1", "1:8", "8:1"} {
+		found := false
+		for _, got := range created.SupportedRatios {
+			if got == wantRatio {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Fatalf("missing extended ratio %q in %v", wantRatio, created.SupportedRatios)
+		}
+	}
+
+	updated, err := svc.UpdateModelAccountModel(ctx, created.ID, writeReq)
+	if err != nil {
+		t.Fatalf("UpdateModelAccountModel(gemini-3.1-flash-image) failed: %v", err)
+	}
+	if len(updated.SupportedRatios) != 14 {
+		t.Fatalf("updated SupportedRatios len = %d, want 14", len(updated.SupportedRatios))
+	}
+
+	// Unsupported 1:8 on gemini-3-pro-image (max_aspect_ratio 2.5) must still fail.
+	invalidBananaPro := writeReq
+	invalidBananaPro.ModelCode = "gemini-3-pro-image"
+	invalidBananaPro.DisplayName = "gemini-3-pro-image"
+	invalidBananaPro.Extra = map[string]any{"media_type": "image", "native_image": map[string]any{"model": "gemini-3-pro-image"}}
+	if _, err := svc.CreateModelAccountModel(ctx, invalidBananaPro); err == nil || !strings.Contains(err.Error(), "supported_ratios") {
+		t.Fatalf("expected gemini-3-pro-image with 1:8 ratio to fail, got %v", err)
+	}
+
+	// Non-native openai_compatible account must keep rejecting 1:8 (> 3:1).
+	openAIAccount, err := svc.CreateModelAccount(ctx, domainmodeladmin.ModelAccountWriteRequest{
+		Name: "OpenAI Relay", AdapterType: domainmodeladmin.AdapterTypeOpenAICompatible, AuthType: domainmodeladmin.AuthTypeAPIKey,
+		BaseURL: "https://api.openai.com/v1", Credentials: map[string]string{"api_key": "k"}, Status: domainmodeladmin.ModelAccountStatusEnabled,
+	})
+	if err != nil {
+		t.Fatalf("CreateModelAccount(openai_compatible): %v", err)
+	}
+	nonNativeReq := writeReq
+	nonNativeReq.AccountID = openAIAccount.ID
+	nonNativeReq.ModelCode = "flux-1.1-pro"
+	nonNativeReq.Extra = map[string]any{"media_type": "image"}
+	if _, err := svc.CreateModelAccountModel(ctx, nonNativeReq); err == nil || !strings.Contains(err.Error(), "supported_ratios") {
+		t.Fatalf("expected non-native model with 1:8 ratio to fail, got %v", err)
 	}
 }

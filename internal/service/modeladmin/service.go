@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/fatballfish/pic-gallery/internal/domain/imagepricing"
+	"github.com/fatballfish/pic-gallery/internal/domain/nativeimage"
 	"strings"
 
 	domainmodeladmin "github.com/fatballfish/pic-gallery/internal/domain/modeladmin"
@@ -90,7 +91,7 @@ func (s *Service) GetModelAccountModel(ctx context.Context, accountModelID int64
 }
 
 func (s *Service) CreateModelAccountModel(ctx context.Context, req domainmodeladmin.ModelAccountModelWriteRequest) (domainmodeladmin.ModelAccountModel, error) {
-	normalized, err := normalizeModelAccountModelWrite(req)
+	normalized, err := s.normalizeModelAccountModelWriteForAccount(ctx, req)
 	if err != nil {
 		return domainmodeladmin.ModelAccountModel{}, err
 	}
@@ -105,7 +106,7 @@ func (s *Service) UpdateModelAccountModel(ctx context.Context, accountModelID in
 	if accountModelID <= 0 {
 		return domainmodeladmin.ModelAccountModel{}, errs.BadRequest("invalid account_model_id")
 	}
-	normalized, err := normalizeModelAccountModelWrite(req)
+	normalized, err := s.normalizeModelAccountModelWriteForAccount(ctx, req)
 	if err != nil {
 		return domainmodeladmin.ModelAccountModel{}, err
 	}
@@ -497,7 +498,36 @@ func normalizeModelAccountWrite(req domainmodeladmin.ModelAccountWriteRequest, c
 	return req, nil
 }
 
+func (s *Service) normalizeModelAccountModelWriteForAccount(ctx context.Context, req domainmodeladmin.ModelAccountModelWriteRequest) (domainmodeladmin.ModelAccountModelWriteRequest, error) {
+	if req.AccountID <= 0 || strings.TrimSpace(req.ModelCode) == "" {
+		return domainmodeladmin.ModelAccountModelWriteRequest{}, errs.BadRequest("account_id and model_code are required")
+	}
+	var nativeProfile *nativeimage.CapabilityProfile
+	if s != nil && s.store != nil {
+		if account, err := s.store.GetModelAccount(ctx, req.AccountID); err == nil {
+			candidate := modelhub.ProviderCandidate{
+				AdapterType:  account.AdapterType,
+				ModelCode:    strings.TrimSpace(req.ModelCode),
+				AccountExtra: account.Extra,
+				ModelExtra:   req.Extra,
+			}
+			if modelhub.IsNativeImageCandidate(candidate) {
+				cfg, cfgErr := modelhub.NativeConfig(candidate)
+				if cfgErr != nil {
+					return domainmodeladmin.ModelAccountModelWriteRequest{}, errs.BadRequest(cfgErr.Error())
+				}
+				nativeProfile = cfg.Profile
+			}
+		}
+	}
+	return normalizeModelAccountModelWriteWithProfile(req, nativeProfile)
+}
+
 func normalizeModelAccountModelWrite(req domainmodeladmin.ModelAccountModelWriteRequest) (domainmodeladmin.ModelAccountModelWriteRequest, error) {
+	return normalizeModelAccountModelWriteWithProfile(req, nil)
+}
+
+func normalizeModelAccountModelWriteWithProfile(req domainmodeladmin.ModelAccountModelWriteRequest, nativeProfile *nativeimage.CapabilityProfile) (domainmodeladmin.ModelAccountModelWriteRequest, error) {
 	req.ModelCode = strings.TrimSpace(req.ModelCode)
 	req.DisplayName = strings.TrimSpace(req.DisplayName)
 	req.Currency = strings.ToUpper(strings.TrimSpace(req.Currency))
@@ -535,7 +565,7 @@ func normalizeModelAccountModelWrite(req domainmodeladmin.ModelAccountModelWrite
 		}
 		return req, nil
 	}
-	capability, err := modelhub.NormalizeCapability(modelhub.ImageModelCapability{
+	rawCapability := modelhub.ImageModelCapability{
 		MaxReferenceImageCount:    req.MaxReferenceImageCount,
 		MaxImageCount:             req.MaxImageCount,
 		BaseResolution:            req.BaseResolution,
@@ -554,7 +584,16 @@ func normalizeModelAccountModelWrite(req domainmodeladmin.ModelAccountModelWrite
 		MinHeight:                 req.MinHeight,
 		MaxHeight:                 req.MaxHeight,
 		Moderation:                req.Moderation,
-	})
+	}
+	var (
+		capability modelhub.ImageModelCapability
+		err        error
+	)
+	if nativeProfile != nil {
+		capability, err = modelhub.NormalizeCapabilityForNativeProfile(rawCapability, *nativeProfile)
+	} else {
+		capability, err = modelhub.NormalizeCapability(rawCapability)
+	}
 	if err != nil {
 		return domainmodeladmin.ModelAccountModelWriteRequest{}, err
 	}

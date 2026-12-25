@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/fatballfish/pic-gallery/internal/domain/nativeimage"
 	"github.com/fatballfish/pic-gallery/pkg/errs"
 )
 
@@ -13,6 +14,7 @@ const (
 	SizeModePixel           = "pixel"
 	sizeModeLegacyRatio     = "legacy_ratio_size"
 	MaxTaskOutputImageCount = 1000
+	nativeMaxPreRouteRatio  = 16.0
 )
 
 var (
@@ -158,7 +160,177 @@ func NormalizeCapability(raw ImageModelCapability) (ImageModelCapability, error)
 	return capability, nil
 }
 
+func NormalizeCapabilityForNativeProfile(raw ImageModelCapability, profile nativeimage.CapabilityProfile) (ImageModelCapability, error) {
+	capability := raw
+	if capability.MaxReferenceImageCount < 0 {
+		return capability, errs.BadRequest("max_reference_image_count must be greater than or equal to 0")
+	}
+	maxImageLimit := max(10, profile.MaxOutputImages)
+	if capability.MaxImageCount < 1 || capability.MaxImageCount > maxImageLimit {
+		return capability, errs.BadRequest(fmt.Sprintf("max_image_count must be between 1 and %d", maxImageLimit))
+	}
+	for _, item := range raw.BaseResolution {
+		if normalizeBaseResolutionValue(item) == "" || strings.EqualFold(strings.TrimSpace(item), SizeModeAuto) {
+			return capability, errs.BadRequest("base_resolution contains an unsupported value")
+		}
+	}
+	capability.BaseResolution = normalizeBaseResolution(defaultStrings(capability.BaseResolution, []string{"1k"}))
+	if len(capability.BaseResolution) == 0 {
+		return capability, errs.BadRequest("base_resolution is required")
+	}
+	qualityValues := defaultStrings(capability.Quality, DefaultQuality)
+	if !allEnumStringsAllowed(qualityValues, map[string]struct{}{"auto": {}, "low": {}, "medium": {}, "high": {}}) {
+		return capability, errs.BadRequest("quality contains an unsupported value")
+	}
+	capability.Quality = normalizeEnumStrings(qualityValues, map[string]struct{}{"auto": {}, "low": {}, "medium": {}, "high": {}})
+	if len(capability.Quality) == 0 {
+		return capability, errs.BadRequest("quality is required")
+	}
+	if len(raw.SizeModes) > 0 && !allEnumStringsAllowed(raw.SizeModes, map[string]struct{}{SizeModeAuto: {}, SizeModeRatio: {}, SizeModePixel: {}}) {
+		return capability, errs.BadRequest("size_modes contains an unsupported value")
+	}
+	capability.SizeModes = normalizeSizeModes(capability.SizeModes)
+	if len(capability.SizeModes) == 0 {
+		if len(raw.SizeModes) > 0 {
+			return capability, errs.BadRequest("unsupported size_modes")
+		}
+		capability.SizeModes = cloneStrings(DefaultSizeModes)
+	}
+	maxAspectRatio := imageMaxAspectRatio
+	if profile.MaxAspectRatio > maxAspectRatio {
+		maxAspectRatio = profile.MaxAspectRatio
+	}
+	if containsString(capability.SizeModes, SizeModeRatio) {
+		fallbackRatios := DefaultSupportedRatios
+		if len(profile.AspectRatios) > 0 {
+			fallbackRatios = profile.AspectRatios
+		}
+		ratioValues := defaultStrings(capability.SupportedRatios, fallbackRatios)
+		normalizedRatios, ratioErr := normalizeNativeSupportedRatios(ratioValues, profile.AspectRatios, maxAspectRatio, capability.SupportsCustomRatio)
+		if ratioErr != nil {
+			return capability, ratioErr
+		}
+		capability.SupportedRatios = normalizedRatios
+	} else {
+		capability.SupportedRatios = nil
+	}
+	if containsString(capability.SizeModes, SizeModePixel) {
+		pixelValues := defaultStrings(capability.SupportedPixelSizes, DefaultSupportedPixelSizes)
+		for _, item := range pixelValues {
+			width, height, ok := ParseImageSize(NormalizePixelSize(item))
+			if !ok || (!IsLegalCustomImageSize(width, height) && !isLegalNativePixelDimensions(width, height, profile, maxAspectRatio)) {
+				return capability, errs.BadRequest("supported_pixel_sizes contains an invalid size")
+			}
+		}
+		capability.SupportedPixelSizes = normalizePixelSizes(pixelValues)
+		if len(capability.SupportedPixelSizes) == 0 {
+			return capability, errs.BadRequest("pixel mode requires supported_pixel_sizes")
+		}
+	} else {
+		capability.SupportedPixelSizes = nil
+	}
+	if err := validateConfiguredNativePixelBounds(capability, profile); err != nil {
+		return capability, err
+	}
+	if !allEnumStringsAllowed(raw.SupportedBackgrounds, map[string]struct{}{"auto": {}, "opaque": {}, "transparent": {}}) {
+		return capability, errs.BadRequest("supported_backgrounds contains an unsupported value")
+	}
+	capability.SupportedBackgrounds = normalizeEnumStrings(capability.SupportedBackgrounds, map[string]struct{}{"auto": {}, "opaque": {}, "transparent": {}})
+	outputFormats := defaultStrings(capability.OutputFormat, defaultStrings(profile.OutputFormats, DefaultOutputFormat))
+	if !allEnumStringsAllowed(outputFormats, map[string]struct{}{"png": {}, "jpeg": {}, "webp": {}}) {
+		return capability, errs.BadRequest("output_format contains an unsupported value")
+	}
+	capability.OutputFormat = normalizeEnumStrings(outputFormats, map[string]struct{}{"png": {}, "jpeg": {}, "webp": {}})
+	if len(capability.OutputFormat) == 0 {
+		return capability, errs.BadRequest("output_format is required")
+	}
+	if capability.OutputCompression < 0 || capability.OutputCompression > 100 {
+		return capability, errs.BadRequest("output_compression must be between 0 and 100")
+	}
+	if capability.OutputCompression == 0 {
+		capability.OutputCompression = 100
+	}
+	moderationValues := defaultStrings(capability.Moderation, DefaultModeration)
+	if !allEnumStringsAllowed(moderationValues, map[string]struct{}{"auto": {}, "low": {}}) {
+		return capability, errs.BadRequest("moderation contains an unsupported value")
+	}
+	capability.Moderation = normalizeEnumStrings(moderationValues, map[string]struct{}{"auto": {}, "low": {}})
+	if len(capability.Moderation) == 0 {
+		return capability, errs.BadRequest("moderation is required")
+	}
+	return capability, nil
+}
+
+func isLegalNativePixelDimensions(width, height int, profile nativeimage.CapabilityProfile, maxAspectRatio float64) bool {
+	if width <= 0 || height <= 0 || profile.MinPixels <= 0 || profile.MaxPixels < profile.MinPixels {
+		return false
+	}
+	pixels := int64(width) * int64(height)
+	if pixels < int64(profile.MinPixels) || pixels > int64(profile.MaxPixels) {
+		return false
+	}
+	return maxFloat(float64(width)/float64(height), float64(height)/float64(width)) <= maxAspectRatio
+}
+
+func validateConfiguredNativePixelBounds(capability ImageModelCapability, profile nativeimage.CapabilityProfile) error {
+	if capability.MinWidth == 0 && capability.MaxWidth == 0 && capability.MinHeight == 0 && capability.MaxHeight == 0 {
+		return nil
+	}
+	if capability.MinWidth == 0 || capability.MaxWidth == 0 || capability.MinHeight == 0 || capability.MaxHeight == 0 {
+		return errs.BadRequest("pixel bounds require min_width, max_width, min_height, and max_height")
+	}
+	maxAllowedEdge := max(imageMaxEdge, profile.MaxPixels)
+	if capability.MinWidth <= 0 || capability.MinHeight <= 0 || capability.MaxWidth > maxAllowedEdge || capability.MaxHeight > maxAllowedEdge || capability.MinWidth > capability.MaxWidth || capability.MinHeight > capability.MaxHeight {
+		return errs.BadRequest("pixel bounds are invalid")
+	}
+	return nil
+}
+
+func normalizeNativeSupportedRatios(values, allowedProfileRatios []string, maxAspectRatio float64, supportsCustomRatio bool) ([]string, error) {
+	seen := make(map[string]struct{}, len(values))
+	result := make([]string, 0, len(values))
+	for _, raw := range values {
+		width, height, ok := parseRatio(raw)
+		if !ok || maxFloat(float64(width)/float64(height), float64(height)/float64(width)) > maxAspectRatio {
+			return nil, errs.BadRequest("supported_ratios contains an invalid ratio")
+		}
+		reduced := NormalizeRatio(raw)
+		canonical := reduced
+		matchedProfile := false
+		for _, official := range allowedProfileRatios {
+			if strings.EqualFold(strings.TrimSpace(official), strings.TrimSpace(raw)) || NormalizeRatio(official) == reduced {
+				canonical = official
+				matchedProfile = true
+				break
+			}
+		}
+		if len(allowedProfileRatios) > 0 && !supportsCustomRatio && !matchedProfile {
+			return nil, errs.BadRequest("supported_ratios contains an invalid ratio")
+		}
+		if _, exists := seen[canonical]; exists {
+			continue
+		}
+		seen[canonical] = struct{}{}
+		result = append(result, canonical)
+	}
+	if len(result) == 0 {
+		return nil, errs.BadRequest("ratio mode requires supported_ratios")
+	}
+	return result, nil
+}
+
 func NormalizeResolveRequest(req ResolveRequest) (ResolveRequest, error) {
+	return normalizeResolveRequestWithMaxAspectRatio(req, imageMaxAspectRatio)
+}
+
+// NormalizePreRouteResolveRequest validates discriminated request fields before
+// route snapshot lookup while deferring the 3:1 vs native (up to 16:1) aspect
+// ratio ceiling to single-snapshot route resolution.
+func NormalizePreRouteResolveRequest(req ResolveRequest) (ResolveRequest, error) {
+	return normalizeResolveRequestWithMaxAspectRatio(req, nativeMaxPreRouteRatio)
+}
+
+func normalizeResolveRequestWithMaxAspectRatio(req ResolveRequest, maxAllowedAspectRatio float64) (ResolveRequest, error) {
 	if req.Operation != "" || req.NativeOptions != nil {
 		return req, nil
 	}
@@ -254,8 +426,14 @@ func NormalizeResolveRequest(req ResolveRequest) (ResolveRequest, error) {
 		if !ok {
 			return req, generationFieldError("aspect_ratio", "format", "比例格式不合法", map[string]any{"example": "16:9"})
 		}
-		if maxFloat(float64(widthRatio)/float64(heightRatio), float64(heightRatio)/float64(widthRatio)) > imageMaxAspectRatio {
-			return req, generationFieldError("aspect_ratio", "max_ratio", "比例超出平台限制", map[string]any{"max": int(imageMaxAspectRatio)})
+		if maxFloat(float64(widthRatio)/float64(heightRatio), float64(heightRatio)/float64(widthRatio)) > maxAllowedAspectRatio {
+			return req, generationFieldError("aspect_ratio", "max_ratio", "比例超出平台限制", map[string]any{"max": int(maxAllowedAspectRatio)})
+		}
+		if maxAllowedAspectRatio > imageMaxAspectRatio {
+			rawWidth, rawHeight, rawOK := parseRatio(req.AspectRatio)
+			if rawOK && rawWidth == 21 && rawHeight == 9 {
+				ratio = "21:9"
+			}
 		}
 		req.SizeMode = SizeModeRatio
 		req.AspectRatio = ratio

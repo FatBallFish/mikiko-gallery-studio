@@ -72,7 +72,13 @@ const STANDARD_RATIOS: Array<{ id: string; w: number; h: number }> = [
   { id: '3:4', w: 13, h: 18 },
   { id: '3:2', w: 18, h: 12 },
   { id: '2:3', w: 12, h: 18 },
+  { id: '4:5', w: 14, h: 17 },
+  { id: '5:4', w: 17, h: 14 },
   { id: '21:9', w: 22, h: 9 },
+  { id: '1:4', w: 6, h: 20 },
+  { id: '4:1', w: 20, h: 6 },
+  { id: '1:8', w: 4, h: 21 },
+  { id: '8:1', w: 21, h: 4 },
 ]
 
 const VIDEO_TASK_MODES: Array<{
@@ -165,8 +171,8 @@ function ratioDimensionsBox(ratioId: string) {
   const a = Number(m[1])
   const b = Number(m[2])
   if (!a || !b) return { w: 15, h: 15 }
-  const scale = 19 / Math.max(a, b)
-  return { w: Math.max(9, Math.round(a * scale)), h: Math.max(9, Math.round(b * scale)) }
+  const scale = 20 / Math.max(a, b)
+  return { w: Math.max(4, Math.round(a * scale)), h: Math.max(4, Math.round(b * scale)) }
 }
 
 async function uploadMediaAssetFile(file: File, projectId: string): Promise<MediaAsset> {
@@ -383,9 +389,13 @@ export function StudioCreationWorkbench({
     if (qualities.length > 0 && !qualities.includes(imgQuality)) {
       setImgQuality(qualities[0])
     }
+    const formats = selectedImgModel.output_format ?? []
+    if (formats.length > 0 && !formats.includes(imgFormat)) {
+      setImgFormat(formats.includes('png') ? 'png' : formats[0])
+    }
     const maxCnt = Math.max(1, Math.min(selectedImgModel.max_output_image_count || 4, 6))
     if (imgCount > maxCnt) setImgCount(maxCnt)
-  }, [imgAspectRatio, imgCap?.aspect_ratios, imgCount, imgModelCode, imgQuality, imgResolution, selectedImgModel])
+  }, [imgAspectRatio, imgCap?.aspect_ratios, imgCount, imgFormat, imgModelCode, imgQuality, imgResolution, selectedImgModel])
 
   // Consume staged draft from PublicGallery / AssetLibrary OR route `?asset_id=`
   useEffect(() => {
@@ -471,6 +481,9 @@ export function StudioCreationWorkbench({
           route_model_code: selectedImgModel.code,
           model_group: selectedImgModel.code,
           task_type: imgTaskType,
+          ...(selectedImgModel.native_image_profile
+            ? { operation: imgTaskType === 'image_edit' ? 'edit' : 'generate' }
+            : {}),
           size_mode: useRatioMode ? 'ratio' : pixelFallback ? 'pixel' : 'auto',
           aspect_ratio: useRatioMode ? imgAspectRatio : pixelFallback || imgAspectRatio,
           base_resolution: selectedImgModel.base_resolution?.length ? imgResolution : undefined,
@@ -1011,6 +1024,9 @@ export function StudioCreationWorkbench({
         project_id: projectId,
         prompt: finalPrompt,
         task_type: imgTaskType,
+        ...(selectedImgModel.native_image_profile
+          ? { operation: imgTaskType === 'image_edit' ? 'edit' : 'generate' }
+          : {}),
         route_model_code: selectedImgModel.code,
         model_group: selectedImgModel.code,
         size_mode: useRatioMode ? 'ratio' : pixelFallback ? 'pixel' : 'auto',
@@ -1369,7 +1385,7 @@ export function StudioCreationWorkbench({
       : imgCap?.aspect_ratios?.length
         ? imgCap.aspect_ratios
         : ['1:1', '16:9', '9:16', '4:3', '3:4']
-    return raw.slice(0, 8)
+    return raw
   }, [imgCap?.aspect_ratios, selectedImgModel?.aspect_ratios])
 
   const imgResolutionOptions = useMemo(() => {

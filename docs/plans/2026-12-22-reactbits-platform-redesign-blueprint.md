@@ -339,3 +339,21 @@
    - 自动备份 `/home/mikiko/config/runtime.env` 与 `/home/mikiko/deployment.json`，原子更新 `APPLICATION_VERSION` / `IMAGE_TAG`，调用 `mikiko-gallery-studio-db-migrate --reconcile-legacy-setup-binding` 执行迁移（若失败自动回滚配置），再通过 `MGSCTL_RUNTIME_DIR=/home/mikiko MGSCTL_RUNTIME_USER=0:0 docker compose ... up --detach --wait --force-recreate` 滚动更新应用服务并校验 `/readyz` 与 `https://mikiko.studio`。
 3. **Pipeline-as-Code 定义（`scripts/devops/yunxiao-pipeline.yml`）**：
    - 绑定 GitHub App 连接 `abioo5s9pqgikmtj`（`FatBallFish/mikiko-gallery-studio.git` `main` 分支）、Packages 连接 `c5fzjraimf3qb6xf` 与加密变量组 `2555`（`sub2api-overseas-deploy`），全部作业设为 `driven: manual` 支持按需零空耗触发。
+
+---
+
+## 28. 原生图像模型（`gemini_banana` / `qwen_image` / `seedream_image`）扩展比例保存与生图链路技术修复方案（2026-12-25）
+
+1. **根因分析**：
+   - **后台保存拦截根因**：`modeladmin.Service.CreateModelAccountModel` / `UpdateModelAccountModel` 在加载所属 `ModelAccount` 判断是否为原生图像适配器前，无条件调用了传统 OpenAI 兼容网格校验函数 `modelhub.NormalizeCapability`（硬编码 `imageMaxAspectRatio = 3.0` 且要求所有 `(base_resolution, ratio)` 组合能在 `3840x3840` 16px 网格下求解），导致 `gemini-3.1-flash-image` 的官方扩展比例 `1:4`、`4:1`、`1:8`、`8:1`（`max_aspect_ratio = 8`）在保存时立即抛出 `400 BAD_REQUEST: supported_ratios contains an invalid ratio`。
+   - **下游生图与前端展示隐患**：
+     - `imagetask.Service` 的 `CreateTask`、`prepareRequest`（`Preflight` / `PreflightMetadata`）与 `Execute` 在请求未显式传入 `operation` 字段（如用户创作工作台 `StudioCreationWorkbench.tsx` 提交的常规 `createTask` 请求）时，会先走 `modelhub.NormalizeResolveRequest` 触发 `max_ratio > 3` 拦截，早于 `Resolver.ResolveContext` 的 `hasNativeRoute` 分流。
+     - `StudioCreationWorkbench.tsx` 与 `CanvasCreationChecklist.tsx` 对图片模型的 `aspect_ratios` 使用了 `.slice(0, 8)`，导致第 9~14 项比例（`5:4`、`21:9`、`1:4`、`4:1`、`1:8`、`8:1`）在前端面板被截断隐藏；且切换模型时未收敛 `imgFormat` 到目标模型的 `output_format` 列表。
+2. **修复设计**：
+   - **原生能力感知的后台保存校验**：
+     - 在 `internal/domain/modelhub/capability.go` 新增 `NormalizeCapabilityForNativeProfile(raw ImageModelCapability, profile nativeimage.CapabilityProfile)`：依据 `profile.MaxAspectRatio`（如 Banana 3.1 Flash 的 `8`、Seedream 的 `16`）与 `profile.AspectRatios` 白名单校验 `supported_ratios`，跳过传统 `3840` 16px 网格求解，同时完整保留非原生模型的 `NormalizeCapability` 行为与单测契约。
+     - 在 `internal/service/modeladmin/service.go` 的 `CreateModelAccountModel` / `UpdateModelAccountModel` 中先读取 `account`；当 `IsNativeImageCandidate` 成立时解析并校验 `modelhub.NativeConfig(candidate)`，并使用 `NormalizeCapabilityForNativeProfile` 完成能力归一化。
+   - **生图与预检路由级原生识别**：
+     - 在 `internal/domain/modelhub/resolver.go` 新增 `IsNativeRouteContext(ctx, routeModelCode)`；在 `internal/service/imagetask/` 的 `CreateTask`、`prepareRequest`、`Execute` 及 `TestModelAccount` 中，若目标路由为原生图像路由（或候选为原生图像适配器），自动补齐原生 `Operation` 并绕过传统 `3:1` 网格预归一化，交由 `resolveNativeRoute` 与 `nativeimage.ValidateRequest` 按真实模型档案严格校验。
+   - **用户端全比例透出与参数自适应**：
+     - 移除 `StudioCreationWorkbench.tsx` 与 `CanvasCreationChecklist.tsx` 中的 `.slice(0, 8)` 比例截断，补充 `4:5`、`5:4`、`1:4`、`4:1`、`1:8`、`8:1` 的比例缩略框几何尺寸映射，并在 `StudioCreationWorkbench.tsx` 切换模型时自动收敛 `output_format` 且对原生图像模型携带 `operation`。

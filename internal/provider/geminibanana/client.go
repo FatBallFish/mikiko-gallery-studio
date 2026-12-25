@@ -517,6 +517,9 @@ func resolveBananaImageConfig(p nativeimage.CapabilityProfile, requestedRatio, r
 	if ratio == "" {
 		ratio = "1:1"
 	}
+	if ratio == "7:3" && !containsString(p.AspectRatios, "7:3") && containsString(p.AspectRatios, "21:9") {
+		ratio = "21:9"
+	}
 	if len(p.AspectRatios) > 0 && !containsString(p.AspectRatios, ratio) {
 		return "", "", fmt.Errorf("aspectRatio %q is not supported by model %s", ratio, p.Model)
 	}
