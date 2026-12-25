@@ -325,3 +325,17 @@
 5. **全端音频预览与在线试听闭环**：
    - 扩展 `StudioArtworkInspector.tsx` 与 `StudioLightboxModal.tsx` 的 `mediaType` 支持 `'audio'`，渲染带动态波形进度条、播放/暂停、进度拖拽、静音与时间码的专属音频播放器。
    - 更新 `StudioAssetVault.tsx` 增加「音频」类型筛选 Tab、音频数量统计、资产卡片内联一键试听按钮、正确的 `mediaType: 'audio'` 详情透传及推入画布时按媒体类型创建 `audio_v2` / `video_v2` / `image_v2` 节点。
+
+---
+
+## 27. 云效（Yunxiao Flow）打包与 `159.195.14.17` 线上 Docker Compose 部署技术方案（2026-12-25）
+
+1. **云效构建与推送驱动（`scripts/devops/yunxiao-ci.sh`）**：
+   - 在云效 `public/cn-hangzhou`（`alinux3:latest`）构建容器内使用国内阿里云 / `npmmirror` 镜像缓存 Go `1.26.0` 与 Node.js `22.14.0`。
+   - 后端使用 `CGO_ENABLED=0 GOOS=linux GOARCH=amd64` 交叉编译静态二进制（`mikiko-gallery-studio-api`、`db-migrate`、`media-backfill`、`local-bootstrap`、`worker`）；前端按线上 Docker 网关路径规范编译 `user-web`（`VITE_BASE_PATH=/`）、`admin-web`（`VITE_BASE_PATH=./`）与 `docs-web`（`VITE_BASE_PATH=./`），产出 `release/mgs-*.tar.gz` 与 `checksums.txt` 并归档至云效 Packages（`flow_generic_repo`）。
+2. **远端原子镜像构建与数据库迁移（`scripts/devops/remote-deploy-docker.sh`）**：
+   - 通过 SSH 流式上传至 `159.195.14.17` 临时目录并做 SHA-256 完整性校验。
+   - 基于轻量运行时镜像（`alpine:3.22` + `ffmpeg` 用于 `api` / `worker`，`nginx:1.27-alpine` 用于三端前端）秒级组装本地 Docker 镜像，零线上编译负载；部分组件发布时自动继承其余组件当前镜像 Tag。
+   - 自动备份 `/home/mikiko/config/runtime.env` 与 `/home/mikiko/deployment.json`，原子更新 `APPLICATION_VERSION` / `IMAGE_TAG`，调用 `mikiko-gallery-studio-db-migrate --reconcile-legacy-setup-binding` 执行迁移（若失败自动回滚配置），再通过 `MGSCTL_RUNTIME_DIR=/home/mikiko MGSCTL_RUNTIME_USER=0:0 docker compose ... up --detach --wait --force-recreate` 滚动更新应用服务并校验 `/readyz` 与 `https://mikiko.studio`。
+3. **Pipeline-as-Code 定义（`scripts/devops/yunxiao-pipeline.yml`）**：
+   - 绑定 GitHub App 连接 `abioo5s9pqgikmtj`（`FatBallFish/mikiko-gallery-studio.git` `main` 分支）、Packages 连接 `c5fzjraimf3qb6xf` 与加密变量组 `2555`（`sub2api-overseas-deploy`），全部作业设为 `driven: manual` 支持按需零空耗触发。
