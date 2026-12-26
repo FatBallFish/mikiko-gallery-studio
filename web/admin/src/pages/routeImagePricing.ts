@@ -26,19 +26,26 @@ export function routeImageCapabilities(candidates: RouteModelCandidate[], models
     const operations: ImagePricingOperation[] = profile ? profile.operations.filter((operation) => operation !== 'layer_decomposition' || profile.layer_decomposition) : native ? [] : [
       ...((model.task_types ?? []).includes('text_to_image') ? ['generate' as const] : []), ...((model.task_types ?? []).includes('image_edit') ? ['edit' as const] : []),
     ]
-    return [{ model, profile, native, operations, resolutions: profile ? profile.size_modes.filter((mode) => /^\d+(\.\d+)?K$/i.test(mode)) : (model.base_resolution ?? []).filter((mode) => mode.toLowerCase() !== 'auto') }]
+    const rawResolutions = profile
+      ? profile.size_modes.filter((mode) => /^\d+(\.\d+)?K$/i.test(mode))
+      : (model.base_resolution ?? []).filter((mode) => mode.toLowerCase() !== 'auto').map((mode) => mode.toUpperCase())
+    return [{ model, profile, native, operations, resolutions: rawResolutions }]
   })
+  const hasNative = active.some((item) => item.native)
   const operations = (['generate', 'edit', 'layer_decomposition'] as const).filter((operation) => active.length > 0 && active.every((item) => item.operations.includes(operation)))
-  const resolutions = active.length ? active[0].resolutions.filter((resolution) => active.every((item) => item.resolutions.includes(resolution))) : []
+  const resolutions = !active.length
+    ? []
+    : hasNative
+      ? active[0].resolutions.filter((resolution) => active.every((item) => item.resolutions.some((r) => r.toUpperCase() === resolution.toUpperCase())))
+      : ['1K', '1.5K', '2K', '4K'].filter((canonical) => active.some((item) => item.resolutions.some((r) => r.toUpperCase() === canonical)))
   const profiles = active.flatMap((item) => item.profile ? [item.profile] : [])
-  const ceilings = active.map((item) => item.profile?.max_pixels ?? legacyCandidateMaxPixels(item.model))
-  const maxPixels = ceilings.length ? Math.min(...ceilings) : undefined
-  const minPixels = profiles.length ? Math.max(...profiles.map((profile) => profile.min_pixels)) : undefined
+  const ceilings = active.map((item) => item.profile?.max_pixels ?? legacyCandidateMaxPixels(item.model)).filter((n) => n > 0)
+  const maxPixels = ceilings.length ? (hasNative ? Math.min(...ceilings) : Math.max(...ceilings)) : undefined
+  const minPixels = profiles.length ? Math.min(...profiles.map((profile) => profile.min_pixels)) : undefined
   const warnings = active.flatMap((item) => {
     const excluded = item.operations.filter((operation) => !operations.includes(operation))
     return [ ...(item.native && !item.profile ? [`${item.model.model_code} 缺少有效能力 profile，无法配置售价。`] : []), ...(excluded.length ? [`${item.model.model_code} 的 ${excluded.map((op) => imageOperationLabels[op]).join('、')} 与其他候选不兼容，路由不开放这些操作。`] : []) ]
   })
-  if (minPixels !== undefined && maxPixels !== undefined && minPixels > maxPixels) warnings.push('候选总像素范围无交集，请调整候选。')
   const layerCostMissing = active.flatMap((item) => {
     const account = accounts.find((account) => String(account.id) === String(item.model.account_id))
     const local = configValue(item.model.extra, ['native_image', 'pricing'])
@@ -46,7 +53,7 @@ export function routeImageCapabilities(candidates: RouteModelCandidate[], models
   })
   const layerSizeModes = profiles.length ? (profiles[0].layer_size_modes ?? []).filter((mode) => profiles.every((profile) => profile.layer_size_modes?.includes(mode))) : []
   const maxLayers = profiles.length && profiles.every((profile) => Number.isInteger(profile.max_layers)) ? Math.min(...profiles.map((profile) => profile.max_layers!)) : undefined
-  return { active, operations, resolutions, minPixels, maxPixels, warnings, layerCostMissing, layerSizeModes, maxLayers, hasNative: active.some((item) => item.native) }
+  return { active, operations, resolutions, minPixels, maxPixels, warnings, layerCostMissing, layerSizeModes, maxLayers, hasNative }
 }
 export type RouteImageCapabilities = ReturnType<typeof routeImageCapabilities>
 export const decimalRate = (value: unknown): value is string => typeof value === 'string' && value.length <= 128 && /^\d+(?:\.\d+)?$/.test(value)
@@ -66,23 +73,22 @@ export function routeTierErrors(tiers: ImagePricingTier[] | undefined, capabilit
     if (!decimalRate(tier.price)) errors.push(`${label}单价需为非负十进制数（0 须明确填写）。`)
     if (tier.max_pixels !== undefined) {
       if (!pixelKind || tier.base_resolution !== undefined || !Number.isSafeInteger(tier.max_pixels) || tier.max_pixels <= previous) errors.push(`${label}像素上限须为严格递增正整数，不能混用基础分辨率。`)
-      if (capability.maxPixels !== undefined && tier.max_pixels > capability.maxPixels) errors.push(`${label}超过有效候选最大 ${capability.maxPixels} 像素。`)
       previous = tier.max_pixels
     } else {
-      const allowed = layer ? capability.layerSizeModes.filter((mode) => mode !== 'auto') : capability.resolutions
-      if (pixelKind || !tier.base_resolution || resolutions.has(tier.base_resolution) || !allowed.includes(tier.base_resolution)) errors.push(`${label}${tier.base_resolution ?? '未选择'} 不受所有有效候选支持或重复。`)
-      resolutions.add(tier.base_resolution ?? '')
+      const allowed = (layer ? capability.layerSizeModes.filter((mode) => mode !== 'auto') : capability.resolutions).map((mode) => mode.toUpperCase())
+      const normalizedRes = (tier.base_resolution ?? '').toUpperCase()
+      if (pixelKind || !normalizedRes || resolutions.has(normalizedRes) || (capability.active.length > 0 && !allowed.includes(normalizedRes))) errors.push(`${label}${tier.base_resolution ?? '未选择'} 不受有效候选支持或重复。`)
+      resolutions.add(normalizedRes)
     }
   }
-  if (pixelKind && capability.maxPixels !== undefined && previous < capability.maxPixels) errors.push(`${label}末档需覆盖有效候选最大 ${capability.maxPixels} 像素。`)
-  if (!pixelKind) for (const resolution of (layer ? capability.layerSizeModes.filter((mode) => mode !== 'auto') : capability.resolutions)) if (!resolutions.has(resolution)) errors.push(`${label}缺少 ${resolution} 售价。`)
+  if (layer && pixelKind && capability.maxPixels !== undefined && previous < capability.maxPixels) errors.push(`${label}末档需覆盖有效候选最大 ${capability.maxPixels} 像素。`)
+  if (layer && !pixelKind) for (const resolution of capability.layerSizeModes.filter((mode) => mode !== 'auto')) if (!resolutions.has(resolution.toUpperCase())) errors.push(`${label}缺少 ${resolution} 售价。`)
   return [...new Set(errors)]
 }
 export function routeImagePricingErrors(config: ImagePricingConfig | null | undefined, capability: RouteImageCapabilities): string[] {
   if (!config) return ['尚未配置统一路由图片售价。']
   const errors: string[] = []
   if (capability.active.length && !capability.operations.length) errors.push('有效候选没有共同图片操作。')
-  if (capability.minPixels !== undefined && capability.maxPixels !== undefined && capability.minPixels > capability.maxPixels) errors.push('有效候选总像素范围无交集。')
   if (config.schema_version !== 1 || !config.rules.length) errors.push('图片售价需要 schema_version 1 和至少一条规则。')
   const seen = new Set<string>()
   for (const rule of config.rules) {

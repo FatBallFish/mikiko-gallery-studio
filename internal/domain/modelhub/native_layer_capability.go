@@ -219,7 +219,7 @@ func unifiedRouteCapabilityPrices(route RouteModelConfig, task string, capabilit
 		case "2k":
 			edge = 2048
 		case "4k":
-			edge = 4096
+			edge = 2880
 		}
 		if _, err := imagepricing.Calculate(route.ImagePricing, imagepricing.Request{Operation: op, BaseResolution: resolution, Outputs: []imagepricing.Dimensions{{Width: edge, Height: edge}}}); err == nil {
 			prices = append(prices, RoutePriceConfig{RouteModelID: route.ID, TaskType: task, BaseResolution: resolution, BasePoints: "0", Enabled: true})

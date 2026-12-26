@@ -55,7 +55,7 @@ func TestRouteMigrationIsConservativeAndIdempotent(t *testing.T) {
 		t.Fatal("different candidate sales accepted")
 	}
 }
-func TestRoutePricingRejectsUnsupported4K(t *testing.T) {
+func TestRoutePricingAllowsPixelTiersAboveCandidateCeiling(t *testing.T) {
 	s := migrationSnapshot()
 	plan, err := PlanImagePricingMigration(s)
 	if err != nil {
@@ -63,8 +63,8 @@ func TestRoutePricingRejectsUnsupported4K(t *testing.T) {
 	}
 	c := plan[0].ImagePricing
 	c.Rules[0].OutputTiers = append(c.Rules[0].OutputTiers, imagepricing.Tier{Name: "4K", MaxPixels: 16777216, Price: "1"})
-	if ValidateRouteImagePricing(c, s.ProviderModels) == nil {
-		t.Fatal("unsupported4K accepted")
+	if err := ValidateRouteImagePricing(c, s.ProviderModels); err != nil {
+		t.Fatalf("expected pixel tier above candidate ceiling to be allowed, got %v", err)
 	}
 }
 
@@ -136,8 +136,8 @@ func TestGenericCandidatePricingCapabilities(t *testing.T) {
 		t.Fatal(err)
 	}
 	config.Rules[0].OutputTiers[0].MaxPixels = 16777216
-	if ValidateRouteImagePricing(config, []modelhub.ProviderCandidate{c}) == nil {
-		t.Fatal("unsupported 4K accepted")
+	if err := ValidateRouteImagePricing(config, []modelhub.ProviderCandidate{c}); err != nil {
+		t.Fatalf("expected arbitrary 4K max_pixels tier to be allowed on 1K generic candidate, got %v", err)
 	}
 }
 func TestMemoryRoutePricingOmissionAndNull(t *testing.T) {
