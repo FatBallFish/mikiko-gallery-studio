@@ -21,7 +21,7 @@ const config = { schema_version: 1, rules: [generate, edit] }
 assert.deepEqual(routeImagePricingErrors(config, caps), [])
 assert.equal(config.rules[0].currency, 'CNY')
 assert.equal(config.rules[0].input.free_images, 1)
-assert.ok(routeImagePricingErrors({ ...config, rules: [{ ...generate, output_tiers: [{ ...tier, max_pixels: 1048576 }] }, edit] }, caps).some((error) => error.includes('覆盖')))
+assert.deepEqual(routeImagePricingErrors({ ...config, rules: [{ ...generate, output_tiers: [{ ...tier, max_pixels: 1048576 }] }, edit] }, caps), [], 'lower pixel tier ceiling is allowed; unpriced higher outputs simply are not matched')
 assert.ok(routeTierErrors([{ name: '4K', base_resolution: '4K', price: '1' }], caps, '输出').some((error) => error.includes('不受')))
 assert.ok(routeTierErrors([{ ...tier, base_resolution: '2K' }], caps, '输出').some((error) => error.includes('混用')))
 assert.ok(legacyRoutePriceErrors([{ enabled: true, task_type: 'text_to_image', base_resolution: '1K', base_points: '10' }], caps).length)
@@ -72,11 +72,19 @@ assert.ok(routeTierErrors([{ name: 'auto', base_resolution: 'auto', price: '1' }
 assert.ok(routeTierErrors(['1K', '1.5K', '2K'].map((mode) => ({ name: mode, base_resolution: mode, price: '1' })), caps, '拆层', true).some((message) => message.includes('auto')))
 assert.deepEqual(routeTierErrors([tier], caps, '拆层', true), [])
 const legacyAccount = { ...account, adapter_type: 'openai' }
-const legacyModel = { ...model, model_code: 'gpt-image-2', base_resolution: ['1K'], supported_pixel_sizes: [], supports_custom_size: false }
+const legacyModel = { ...model, model_code: 'gpt-image-2', base_resolution: ['1k'], supported_pixel_sizes: [], supports_custom_size: true, max_width: 1536, max_height: 1536 }
+const legacyModel4k = { ...model, id: 13, model_code: 'gpt-image-2-ad', base_resolution: ['1k', '2k', '4k'], supported_pixel_sizes: [], supports_custom_size: true, max_width: 3840, max_height: 3840 }
 const legacyCaps = routeImageCapabilities([candidate], [legacyModel], [legacyAccount])
-assert.equal(legacyCaps.maxPixels, 1048576)
-assert.ok(routeTierErrors([{ ...tier, max_pixels: 16777216 }], legacyCaps, '普通').some((message) => message.includes('超过')))
-const presetCaps = routeImageCapabilities([candidate], [{ ...legacyModel, supported_pixel_sizes: ['1536x1024'] }], [legacyAccount])
+assert.equal(legacyCaps.maxPixels, 2359296)
+assert.deepEqual(routeTierErrors([
+  { name: '1K', max_pixels: 1048576, price: '0.05' },
+  { name: '2K', max_pixels: 4194304, price: '0.23' },
+  { name: '4K', max_pixels: 16777216, price: '0.30' },
+], legacyCaps, '图片生成'), [], '1K/2K/4K pixel tiers above 2359296 candidate ceiling must save without error')
+const heteroCaps = routeImageCapabilities([candidate, { account_model_id: 13, enabled: true }], [legacyModel, legacyModel4k], [legacyAccount])
+assert.equal(heteroCaps.maxPixels, 16777216)
+assert.deepEqual(heteroCaps.resolutions, ['1K', '2K', '4K'])
+const presetCaps = routeImageCapabilities([candidate], [{ ...legacyModel, supports_custom_size: false, supported_pixel_sizes: ['1536x1024'] }], [legacyAccount])
 assert.equal(presetCaps.maxPixels, 1572864)
 const customCaps = routeImageCapabilities([candidate], [{ ...legacyModel, supports_custom_size: true, max_width: 2048, max_height: 2048 }], [legacyAccount])
 assert.equal(customCaps.maxPixels, 4194304)

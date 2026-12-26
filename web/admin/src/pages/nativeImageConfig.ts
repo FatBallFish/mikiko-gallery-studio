@@ -85,7 +85,6 @@ export function pricingErrors(value: unknown, profile: NativeImageProfile | unde
       if (!nonnegative(tier.cny)) errors.push(`${label}每张单价必须为有限非负数字。`)
       previous = Number(tier.max_pixels)
     }
-    if (previous > profile.max_pixels) errors.push(`${label}不能超过型号最大 ${profile.max_pixels} 总像素。`)
     if (previous < profile.max_pixels) errors.push(`${label}末档需覆盖 ${profile.max_pixels} 总像素。`)
   }
   validateTiers(pricing.output_tiers, '普通输出')
