@@ -80,6 +80,7 @@ import (
 	mediaassetservice "github.com/fatballfish/pic-gallery/internal/service/mediaasset"
 	mediaerrors "github.com/fatballfish/pic-gallery/internal/service/mediaerrors"
 	modeladminservice "github.com/fatballfish/pic-gallery/internal/service/modeladmin"
+	modelhealthservice "github.com/fatballfish/pic-gallery/internal/service/modelhealth"
 	oidcservice "github.com/fatballfish/pic-gallery/internal/service/oidc"
 	projectservice "github.com/fatballfish/pic-gallery/internal/service/project"
 	promptoptimizerservice "github.com/fatballfish/pic-gallery/internal/service/promptoptimizer"
@@ -139,6 +140,7 @@ type API struct {
 	videoTasks           *videotaskservice.Service
 	videoCallbacks       *videocallbackservice.Service
 	adminVideo           *adminvideoservice.Service
+	modelHealth          *modelhealthservice.Service
 	videoModelTest       *videomodeltestservice.Service
 	adminPerms           domainadminauth.PermissionResolver
 	docsReady            DocsReadinessChecker
@@ -161,6 +163,10 @@ func (a *API) SetAdminVideoService(service *adminvideoservice.Service) {
 	defer a.readinessMu.Unlock()
 	a.adminVideo = service
 	a.invalidateReadinessLocked()
+}
+
+func (a *API) SetModelHealthService(service *modelhealthservice.Service) {
+	a.modelHealth = service
 }
 
 func (a *API) SetMediaAssetService(service *mediaassetservice.Service) {

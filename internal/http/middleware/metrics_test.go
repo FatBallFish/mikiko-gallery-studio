@@ -72,7 +72,11 @@ func TestMetricsExcludesOperationalSelfTraffic(t *testing.T) {
 	for _, path := range []string{
 		"/metrics",
 		"/readyz",
+		"/healthz",
+		"/health",
 		"/api/ops/admin/v1/monitoring/snapshot?window=5m",
+		"/api/ops/admin/v1/monitoring/model-health?window=60m",
+		"/api/ops/admin/v1/readiness",
 	} {
 		handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, path, nil))
 	}

@@ -21,6 +21,8 @@ import (
 	repoent "github.com/fatballfish/pic-gallery/internal/repository/ent"
 	"github.com/fatballfish/pic-gallery/internal/repository/ent/imageresult"
 	"github.com/fatballfish/pic-gallery/internal/repository/ent/imagetask"
+	"github.com/fatballfish/pic-gallery/internal/repository/ent/modelaccount"
+	"github.com/fatballfish/pic-gallery/internal/repository/ent/modelaccountmodel"
 	"github.com/fatballfish/pic-gallery/internal/repository/ent/predicate"
 	admincallrecordservice "github.com/fatballfish/pic-gallery/internal/service/admincallrecord"
 )
@@ -66,7 +68,115 @@ func (s *AdminCallRecordStore) ListCallRecords(ctx context.Context, req domainad
 	for _, entity := range entities {
 		items = append(items, mapAdminCallRecord(entity, resultImages[entity.ID]))
 	}
+	if err := s.enrichCallRecordAccounts(ctx, items); err != nil {
+		return domainadmincallrecord.ListPage{}, err
+	}
 	return domainadmincallrecord.ListPage{Items: items, Page: page, PageSize: pageSize, Total: total}, nil
+}
+
+func (s *AdminCallRecordStore) enrichCallRecordAccounts(ctx context.Context, items []domainadmincallrecord.Record) error {
+	if len(items) == 0 {
+		return nil
+	}
+	modelIDSet := make(map[int]struct{})
+	accountIDSet := make(map[int]struct{})
+	addIDs := func(amID, accID *int64) {
+		if amID != nil && *amID > 0 {
+			modelIDSet[int(*amID)] = struct{}{}
+		}
+		if accID != nil && *accID > 0 {
+			accountIDSet[int(*accID)] = struct{}{}
+		}
+	}
+	for i := range items {
+		addIDs(items[i].AccountModelID, items[i].ModelAccountID)
+		for j := range items[i].Attempts {
+			addIDs(items[i].Attempts[j].AccountModelID, items[i].Attempts[j].ModelAccountID)
+		}
+	}
+
+	modelByID := make(map[int64]*repoent.ModelAccountModel, len(modelIDSet))
+	if len(modelIDSet) > 0 {
+		ids := make([]int, 0, len(modelIDSet))
+		for id := range modelIDSet {
+			ids = append(ids, id)
+		}
+		models, err := s.client.ModelAccountModel.Query().Where(modelaccountmodel.IDIn(ids...)).All(ctx)
+		if err != nil {
+			return fmt.Errorf("load call record account models: %w", err)
+		}
+		for _, mdl := range models {
+			modelByID[int64(mdl.ID)] = mdl
+			if mdl.AccountID > 0 {
+				accountIDSet[int(mdl.AccountID)] = struct{}{}
+			}
+		}
+	}
+
+	accountByID := make(map[int64]*repoent.ModelAccount, len(accountIDSet))
+	if len(accountIDSet) > 0 {
+		ids := make([]int, 0, len(accountIDSet))
+		for id := range accountIDSet {
+			ids = append(ids, id)
+		}
+		accounts, err := s.client.ModelAccount.Query().Where(modelaccount.IDIn(ids...)).All(ctx)
+		if err != nil {
+			return fmt.Errorf("load call record model accounts: %w", err)
+		}
+		for _, acc := range accounts {
+			accountByID[int64(acc.ID)] = acc
+		}
+	}
+
+	for i := range items {
+		rec := &items[i]
+		var mdl *repoent.ModelAccountModel
+		if rec.AccountModelID != nil {
+			mdl = modelByID[*rec.AccountModelID]
+		}
+		if rec.ModelAccountID == nil && mdl != nil && mdl.AccountID > 0 {
+			accID := mdl.AccountID
+			rec.ModelAccountID = &accID
+		}
+		if mdl != nil {
+			rec.AccountModelDisplayName = firstNonEmpty(mdl.DisplayName, mdl.ModelCode)
+			if strings.TrimSpace(rec.UpstreamModelCode) == "" {
+				rec.UpstreamModelCode = mdl.ModelCode
+			}
+		}
+		if rec.ModelAccountID != nil {
+			if acc := accountByID[*rec.ModelAccountID]; acc != nil {
+				rec.ModelAccountName = acc.Name
+				rec.ModelAccountAdapter = acc.AdapterType
+			}
+		}
+		for j := range rec.Attempts {
+			att := &rec.Attempts[j]
+			var attMdl *repoent.ModelAccountModel
+			if att.AccountModelID != nil {
+				attMdl = modelByID[*att.AccountModelID]
+			}
+			if att.ModelAccountID == nil && attMdl != nil && attMdl.AccountID > 0 {
+				accID := attMdl.AccountID
+				att.ModelAccountID = &accID
+			}
+			if attMdl != nil {
+				att.AccountModelDisplayName = firstNonEmpty(attMdl.DisplayName, attMdl.ModelCode)
+				if strings.TrimSpace(att.ModelCode) == "" {
+					att.ModelCode = attMdl.ModelCode
+				}
+			}
+			if att.ModelAccountID != nil {
+				if acc := accountByID[*att.ModelAccountID]; acc != nil {
+					att.ModelAccountName = acc.Name
+					if strings.TrimSpace(att.AdapterType) == "" {
+						att.AdapterType = acc.AdapterType
+					}
+				}
+			}
+		}
+	}
+	return nil
 }
 
 func (s *AdminCallRecordStore) resultImagesByTask(ctx context.Context, entities []*repoent.ImageTask) (map[uuid.UUID][]domainadmincallrecord.ResultImage, error) {

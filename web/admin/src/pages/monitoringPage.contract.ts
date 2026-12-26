@@ -30,6 +30,9 @@ for (const contract of [
   '热点接口',
   '状态码分布',
   '依赖与诊断',
+  'ModelHealthPanel',
+  'clearFailedMediaProcessingJobs',
+  'data-admin-hotspot-compact',
   'data-admin-monitoring-runtime',
   'a-status-strip',
 ]) {

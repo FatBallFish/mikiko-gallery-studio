@@ -39,7 +39,10 @@ func metricsWithRuntime(metrics *observability.RuntimeMetrics, next http.Handler
 
 func shouldObserveRuntimeRequest(path string) bool {
 	switch path {
-	case "/metrics", "/readyz", "/api/ops/admin/v1/monitoring/snapshot":
+	case "/metrics", "/readyz", "/healthz", "/health",
+		"/api/ops/admin/v1/monitoring/snapshot",
+		"/api/ops/admin/v1/monitoring/model-health",
+		"/api/ops/admin/v1/readiness":
 		return false
 	default:
 		return true

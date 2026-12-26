@@ -172,17 +172,34 @@ type TaskFilter struct {
 }
 
 type TaskSummary struct {
-	ID               uuid.UUID `json:"id"`
-	UserID           int64     `json:"user_id"`
-	ProjectID        uuid.UUID `json:"project_id"`
-	RouteModelID     int64     `json:"route_model_id"`
-	RouteModelCode   string    `json:"route_model_code"`
-	Status           string    `json:"status"`
-	SettlementStatus string    `json:"settlement_status"`
-	EstimatedPoints  string    `json:"estimated_points"`
-	ActualPoints     string    `json:"actual_points"`
-	CreatedAt        time.Time `json:"created_at"`
-	UpdatedAt        time.Time `json:"updated_at"`
+	ID                       uuid.UUID  `json:"id"`
+	UserID                   int64      `json:"user_id"`
+	ProjectID                uuid.UUID  `json:"project_id"`
+	SourceChannel            string     `json:"source_channel,omitempty"`
+	TaskType                 string     `json:"task_type,omitempty"`
+	Prompt                   string     `json:"prompt,omitempty"`
+	DurationSeconds          int        `json:"duration_seconds,omitempty"`
+	Resolution               string     `json:"resolution,omitempty"`
+	AspectRatio              string     `json:"aspect_ratio,omitempty"`
+	GenerateAudio            bool       `json:"generate_audio,omitempty"`
+	RequestedOutputCount     int        `json:"requested_output_count,omitempty"`
+	SuccessOutputCount       int        `json:"success_output_count,omitempty"`
+	RouteModelID             int64      `json:"route_model_id"`
+	RouteModelCode           string     `json:"route_model_code"`
+	ModelAccountID           int64      `json:"model_account_id,omitempty"`
+	ModelAccountName         string     `json:"model_account_name,omitempty"`
+	ModelAccountAdapter      string     `json:"model_account_adapter,omitempty"`
+	AccountModelID           int64      `json:"account_model_id,omitempty"`
+	UpstreamModelCode        string     `json:"upstream_model_code,omitempty"`
+	UpstreamModelDisplayName string     `json:"upstream_model_display_name,omitempty"`
+	Status                   string     `json:"status"`
+	SettlementStatus         string     `json:"settlement_status"`
+	EstimatedPoints          string     `json:"estimated_points"`
+	ActualPoints             string     `json:"actual_points"`
+	StartedAt                *time.Time `json:"started_at,omitempty"`
+	FinishedAt               *time.Time `json:"finished_at,omitempty"`
+	CreatedAt                time.Time  `json:"created_at"`
+	UpdatedAt                time.Time  `json:"updated_at"`
 }
 
 type TaskPage struct {
@@ -191,22 +208,27 @@ type TaskPage struct {
 }
 
 type Attempt struct {
-	ID              uuid.UUID      `json:"id"`
-	ItemID          uuid.UUID      `json:"item_id"`
-	AttemptNo       int            `json:"attempt_no"`
-	ProviderCode    string         `json:"provider_code"`
-	ModelCode       string         `json:"model_code"`
-	ProviderJobID   string         `json:"provider_job_id,omitempty"`
-	Status          string         `json:"status"`
-	UsageRaw        map[string]any `json:"usage_raw"`
-	UsageNormalized map[string]any `json:"usage_normalized"`
-	CostSnapshot    map[string]any `json:"cost_snapshot"`
-	ProviderCost    string         `json:"provider_cost"`
-	ErrorCategory   string         `json:"error_category,omitempty"`
-	ErrorCode       string         `json:"error_code,omitempty"`
-	ErrorMessage    string         `json:"error_message,omitempty"`
-	StartedAt       *time.Time     `json:"started_at,omitempty"`
-	FinishedAt      *time.Time     `json:"finished_at,omitempty"`
+	ID                      uuid.UUID      `json:"id"`
+	ItemID                  uuid.UUID      `json:"item_id"`
+	AttemptNo               int            `json:"attempt_no"`
+	AccountModelID          int64          `json:"account_model_id,omitempty"`
+	ModelAccountID          int64          `json:"model_account_id,omitempty"`
+	ModelAccountName        string         `json:"model_account_name,omitempty"`
+	ModelAccountAdapter     string         `json:"model_account_adapter,omitempty"`
+	AccountModelDisplayName string         `json:"account_model_display_name,omitempty"`
+	ProviderCode            string         `json:"provider_code"`
+	ModelCode               string         `json:"model_code"`
+	ProviderJobID           string         `json:"provider_job_id,omitempty"`
+	Status                  string         `json:"status"`
+	UsageRaw                map[string]any `json:"usage_raw"`
+	UsageNormalized         map[string]any `json:"usage_normalized"`
+	CostSnapshot            map[string]any `json:"cost_snapshot"`
+	ProviderCost            string         `json:"provider_cost"`
+	ErrorCategory           string         `json:"error_category,omitempty"`
+	ErrorCode               string         `json:"error_code,omitempty"`
+	ErrorMessage            string         `json:"error_message,omitempty"`
+	StartedAt               *time.Time     `json:"started_at,omitempty"`
+	FinishedAt              *time.Time     `json:"finished_at,omitempty"`
 }
 
 type TaskItem struct {
@@ -392,4 +414,19 @@ func (s *Service) Readiness(ctx context.Context, now time.Time) (ReadinessSnapsh
 		return ReadinessSnapshot{}, errs.Internal("video administration is unavailable")
 	}
 	return s.store.Readiness(ctx, now)
+}
+
+type FailedMediaProcessingJobCleaner interface {
+	ClearFailedMediaProcessingJobs(ctx context.Context) (int, error)
+}
+
+func (s *Service) ClearFailedMediaProcessingJobs(ctx context.Context) (int, error) {
+	if s == nil || s.store == nil {
+		return 0, errs.Internal("video administration is unavailable")
+	}
+	cleaner, ok := s.store.(FailedMediaProcessingJobCleaner)
+	if !ok {
+		return 0, errs.Internal("media processing cleanup is unavailable")
+	}
+	return cleaner.ClearFailedMediaProcessingJobs(ctx)
 }

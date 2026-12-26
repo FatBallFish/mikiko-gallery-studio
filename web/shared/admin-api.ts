@@ -2,6 +2,10 @@ import type {
   AdminLoginResult,
   AdminDashboard,
   AdminMonitoringSnapshot,
+  AdminModelHealthReport,
+  ModelHealthDimension,
+  ModelHealthMediaType,
+  ModelHealthWindow,
   AdminMetric,
   AdminPermission,
   AdminSession,
@@ -201,6 +205,15 @@ export const adminApi = {
   },
   getMonitoringSnapshot: (window: MonitoringWindow): Promise<AdminMonitoringSnapshot> =>
     sharedApiClient.request<AdminMonitoringSnapshot>(API_PATHS.ops.monitoringSnapshot, { query: { window } }),
+  getModelHealth: (params: {
+    window?: ModelHealthWindow
+    from?: string
+    to?: string
+    bucket_minutes?: number
+    dimension?: ModelHealthDimension
+    media_type?: ModelHealthMediaType
+  } = {}): Promise<AdminModelHealthReport> =>
+    sharedApiClient.request<AdminModelHealthReport>(API_PATHS.ops.monitoringModelHealth, { query: params }),
   getReadiness: async () => toReadinessReport(await sharedApiClient.request(API_PATHS.ops.readiness)),
   listClusterNodes: async (page = 1, page_size = 20, role = ''): Promise<PageResult<ClusterNode>> => {
     const result = normalizePage<ClusterNode>(await sharedApiClient.request(API_PATHS.ops.clusterNodes, { query: { page, page_size, role: role || undefined } }))
@@ -386,6 +399,7 @@ export const adminApi = {
   retryAdminVideoArtifact: (task_id: string, item_id?: string) => sharedApiClient.request<AdminVideoRecovery>(API_PATHS.ops.adminVideoTaskRetryArtifact, { method: 'POST', pathParams: { task_id }, body: item_id ? { item_id } : {} }),
   retryAdminVideoSettlement: (task_id: string) => sharedApiClient.request<AdminVideoRecovery>(API_PATHS.ops.adminVideoTaskRetrySettlement, { method: 'POST', pathParams: { task_id } }),
   retryMediaProcessingJob: (job_id: string) => sharedApiClient.request<AdminVideoRecovery>(API_PATHS.ops.mediaProcessingJobRetry, { method: 'POST', pathParams: { job_id } }),
+  clearFailedMediaProcessingJobs: () => sharedApiClient.request<{ cleared_count: number }>(API_PATHS.ops.mediaProcessingJobsClearFailed, { method: 'POST', body: {} }),
   getMediaPolicy: () => sharedApiClient.request<MediaPolicy>(API_PATHS.ops.mediaPolicy),
   updateMediaPolicy: (policy: MediaPolicy) => sharedApiClient.request<MediaPolicy>(API_PATHS.ops.mediaPolicy, { method: 'PUT', body: { version: policy.version, policy } }),
   listRoutes: async () => {

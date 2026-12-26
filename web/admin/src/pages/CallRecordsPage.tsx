@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import type { AdminMetric, AdminUser, CallRecord, CallRecordAttempt, ModelProvider, RouteModel } from '../../../shared/api-types'
+import type { AdminMetric, AdminUser, CallRecord, CallRecordAttempt, ModelAccount, ModelProvider, RouteModel } from '../../../shared/api-types'
 import { cn } from '../../../shared/classnames'
 import { adminApi } from '../../../shared/admin-api'
 import { Copy } from 'lucide-react'
@@ -117,13 +117,14 @@ export function CallRecordsPage({ accessToken }: { accessToken?: string | null }
   const [copyNotice, setCopyNotice] = useState('')
   const [directoryUsers, setDirectoryUsers] = useState<Map<string, AdminUser>>(new Map())
   const [directoryRoutes, setDirectoryRoutes] = useState<Map<string, RouteModel>>(new Map())
+  const [directoryAccounts, setDirectoryAccounts] = useState<Map<string, ModelAccount>>(new Map())
   const [providerDirectory, setProviderDirectory] = useState<ModelProvider[]>([])
   const requestGenerationRef = useRef(0)
   const [reloadKey, setReloadKey] = useState(0)
   const displayRows = rows
   const viewRows = useMemo(() => callRecordRows(displayRows), [displayRows])
   const stats = useMemo(() => callRecordStats(displayRows), [displayRows])
-  const distributions = useMemo(() => callRecordDistributions(rows, directoryRoutes), [directoryRoutes, rows])
+  const distributions = useMemo(() => callRecordDistributions(rows, directoryRoutes, directoryAccounts), [directoryAccounts, directoryRoutes, rows])
   const userOptions = useMemo(() => Array.from(directoryUsers.values()), [directoryUsers])
   const routeFilterOptions = useMemo(() => callRecordRouteModelOptions(directoryRoutes.values(), rows), [directoryRoutes, rows])
   const providerFilterOptions = useMemo(() => callRecordProviderOptions(providerDirectory, rows), [providerDirectory, rows])
@@ -163,11 +164,13 @@ export function CallRecordsPage({ accessToken }: { accessToken?: string | null }
       adminApi.listUsersPage('', 1, 100).catch(() => null),
       adminApi.listRouteModels({ page: 1, page_size: 500 }).catch(() => null),
       adminApi.listModelProviders({ page: 1, page_size: 100 }).catch(() => null),
-    ]).then(([userPage, routeRows, providerPage]) => {
+      adminApi.listModelAccounts({ page_size: 200 }).catch(() => null),
+    ]).then(([userPage, routeRows, providerPage, accountRows]) => {
       if (!active) return
       if (userPage) setDirectoryUsers(new Map(userPage.items.map((user) => [String(user.id), user])))
       if (routeRows) setDirectoryRoutes(new Map(routeRows.map((route) => [route.code, route])))
       if (providerPage) setProviderDirectory(providerPage.items)
+      if (accountRows) setDirectoryAccounts(new Map(accountRows.map((acc) => [String(acc.id), acc])))
     })
     return () => { active = false }
   }, [])
@@ -357,15 +360,27 @@ export function CallRecordsPage({ accessToken }: { accessToken?: string | null }
                         )}
                       </td>
                       <td>
-                        <div className="lr-route">
-                          <strong className={route ? undefined : 'lr-entity-fallback'}>{route?.name || routeCode || row.routeLabel}</strong>
-                          <span>{routeCode || '—'} · {record.upstream_model_code || record.abstract_model || '—'}</span>
-                          <div className="lr-chain">
-                            <span className="a-tag">{channelLabel(record.source_channel)}</span>
-                            <i>→</i>
-                            <span className="a-tag">{record.provider || '未记录账号'}{record.model_account_id ? ` #${record.model_account_id}` : ''}</span>
-                          </div>
-                        </div>
+                        {(() => {
+                          const resolvedAcc = resolveCallRecordAccount(record, directoryAccounts)
+                          const modelLabel = record.account_model_display_name || record.upstream_model_code || record.abstract_model || '—'
+                          return (
+                            <div className="lr-route">
+                              <strong className={route ? undefined : 'lr-entity-fallback'}>{route?.name || routeCode || row.routeLabel}</strong>
+                              <span>
+                                {modelLabel}
+                                {record.upstream_model_code && record.upstream_model_code !== modelLabel ? ` (${record.upstream_model_code})` : ''}
+                              </span>
+                              <div className="lr-chain">
+                                <span className="a-tag">{channelLabel(record.source_channel)}</span>
+                                <i>→</i>
+                                <span className="a-tag" title={resolvedAcc.tooltip}>
+                                  {resolvedAcc.name}
+                                  {resolvedAcc.id ? ` #${resolvedAcc.id}` : ''}
+                                </span>
+                              </div>
+                            </div>
+                          )
+                        })()}
                       </td>
                       <td>
                         <div className="lr-cell">
@@ -412,6 +427,7 @@ export function CallRecordsPage({ accessToken }: { accessToken?: string | null }
           record={selected}
           user={directoryUsers.get(String(selected.user_id))}
           route={directoryRoutes.get(callRecordRouteModelCode(selected))}
+          accounts={directoryAccounts}
           tab={detailTab}
           copyNotice={copyNotice}
           onTab={setDetailTab}
@@ -447,6 +463,7 @@ function CallRecordDrawer({
   record,
   user,
   route,
+  accounts,
   tab,
   copyNotice,
   onTab,
@@ -458,6 +475,7 @@ function CallRecordDrawer({
   record: CallRecord
   user?: AdminUser
   route?: RouteModel
+  accounts: Map<string, ModelAccount>
   tab: DetailTab
   copyNotice: string
   onTab: (tab: DetailTab) => void
@@ -473,6 +491,8 @@ function CallRecordDrawer({
   const prompt = row.prompt
   const userLabel = user ? (user.display_name || user.nickname || user.email) : `用户 #${record.user_id}`
   const attempts = record.attempt_count || record.attempts?.length || 0
+  const resolvedAcc = resolveCallRecordAccount(record, accounts)
+  const resolvedModelName = record.account_model_display_name || record.upstream_model_code || record.abstract_model || '未记录模型'
   const previewEmptyTitle = record.success_output_image_count > 0
     ? '结果文件暂不可访问'
     : record.error_code ? '任务未产生可预览结果' : '暂无可预览结果'
@@ -513,9 +533,41 @@ function CallRecordDrawer({
 
       {tab === 'overview' ? (
         <div className="lr-stack">
+          {/* Top Execution Chain Summary: Route -> Real Account -> Real Model */}
+          <section className="td-exec-chain" aria-label="调用链路概览" data-task-execution-chain>
+            <div className="td-exec-node">
+              <span className="td-exec-node__label">① 路由模型</span>
+              <strong className="td-exec-node__value">{route?.name || row.routeModelCode || row.routeLabel}</strong>
+              <div className="td-exec-node__sub">
+                <span>{row.routeModelCode || '—'}</span>
+                <span>·</span>
+                <span>{channelLabel(record.source_channel)}</span>
+              </div>
+            </div>
+            <div className="td-exec-node">
+              <span className="td-exec-node__label">② 实际调用账号</span>
+              <strong className="td-exec-node__value">{resolvedAcc.name}</strong>
+              <div className="td-exec-node__sub">
+                {resolvedAcc.adapter ? <span className="a-tag">{resolvedAcc.adapter}</span> : null}
+                {resolvedAcc.id ? <span>账号 #{resolvedAcc.id}</span> : <span>未落盘账号 ID</span>}
+              </div>
+            </div>
+            <div className="td-exec-node">
+              <span className="td-exec-node__label">③ 实际调用模型</span>
+              <strong className="td-exec-node__value">{resolvedModelName}</strong>
+              <div className="td-exec-node__sub">
+                <span>{record.upstream_model_code || '—'}</span>
+                {record.account_model_id ? <span>· 模型 #{record.account_model_id}</span> : null}
+              </div>
+            </div>
+          </section>
+
           <div className="cr-detail-grid">
             <section className="a-panel a-panel--pad lr-panel-flat cr-preview-panel">
-              <div className="a-section-title" style={{ margin: 0 }}><h2>结果预览</h2><span className="a-hint">{record.success_output_image_count} / {record.requested_output_image_count} 张输出</span></div>
+              <div className="td-section__head">
+                <span className="td-section__label">结果预览</span>
+                <span className="td-section__pill">{record.success_output_image_count} / {record.requested_output_image_count} 张输出</span>
+              </div>
               {resultImages.length ? (
                 <div className={cn('cr-preview__grid', resultImages.length === 1 && 'is-single')}>
                   {resultImages.map((image, index) => {
@@ -538,60 +590,89 @@ function CallRecordDrawer({
                   <p>{previewEmptyDetail}</p>
                 </div>
               )}
-              <dl className="a-kv cr-preview__facts">
-                <div><dt>输出数量</dt><dd>{record.success_output_image_count} / {record.requested_output_image_count} 张</dd></div>
-                <div><dt>尺寸</dt><dd>{record.base_resolution || '—'} · {record.quality || '—'}</dd></div>
-                <div><dt>任务状态</dt><dd><Badge tone={row.statusTone}>{row.statusLabel}</Badge>{record.failure_phase ? <span className="a-hint"> · {failurePhaseLabel(record.failure_phase)}</span> : null}</dd></div>
-              </dl>
+              <div className="td-param-chips" style={{ marginTop: 12 }}>
+                <span className="td-param-chip"><span>状态</span><strong>{row.statusLabel}</strong></span>
+                <span className="td-param-chip"><span>分辨率</span><strong>{record.base_resolution || '—'}</strong></span>
+                <span className="td-param-chip"><span>画质</span><strong>{record.quality || '—'}</strong></span>
+                <span className="td-param-chip"><span>耗时</span><strong>{row.durationLabel}</strong></span>
+              </div>
             </section>
-            <section className="a-panel a-panel--pad lr-panel-flat cr-attribution">
-              <div className="a-section-title" style={{ margin: 0 }}><h2>任务归属</h2><span className="a-hint">{record.task_type}</span></div>
-              <div className="cr-user-card">
-                <span className="cr-user-card__avatar">{user ? avatarText(user) : '?'}</span>
-                <div className="cr-user-card__body">
-                  <strong>{userLabel}</strong>
-                  <span>{user ? user.email : '未映射到用户目录'}</span>
-                  <span className="cr-user-card__meta">
-                    用户 #{record.user_id}
-                    {user ? ` · ${user.group || '未分组'} · ${userStatusLabel(user.status)} · 余额 ${user.balance}` : ''}
-                  </span>
+
+            <div className="lr-stack--sm cr-attribution">
+              <section className="td-section">
+                <div className="td-section__head">
+                  <span className="td-section__label">任务归属与入口</span>
+                  <span className="td-section__pill">{channelLabel(record.source_channel)}{record.api_key_id ? ` · Key #${record.api_key_id}` : ''}</span>
                 </div>
-                {user ? <button className="a-row-btn" type="button" onClick={() => onPeekUser(user)}>摘要</button> : null}
-              </div>
-              <dl className="a-kv cr-attribution__meta">
-                <div><dt>路由模型</dt><dd>{route?.name || row.routeModelCode || row.routeLabel}{row.routeModelCode ? <span className="a-tag">{row.routeModelCode}</span> : null}</dd></div>
-                <div><dt>真实模型</dt><dd>{record.upstream_model_code || record.abstract_model || '—'}{record.provider ? <span className="a-tag">{record.provider}</span> : null}</dd></div>
-                <div><dt>账号</dt><dd>{record.account_model_id ? `账号模型 #${record.account_model_id}` : '账号模型未记录'}{record.model_account_id ? ` · 模型账号 #${record.model_account_id}` : ''}</dd></div>
-                <div><dt>入口</dt><dd>{channelLabel(record.source_channel)}{record.api_key_id ? ` · API Key #${record.api_key_id}` : ''}</dd></div>
-                <div><dt>任务状态</dt><dd><Badge tone={row.statusTone}>{row.statusLabel}</Badge>{record.failure_phase ? <span className="a-hint">{failurePhaseLabel(record.failure_phase)}</span> : null}{record.error_code ? <span className="a-tag">{record.error_code}</span> : null}</dd></div>
-                <div><dt>创建时间</dt><dd>{row.createdAt}</dd></div>
-                <div><dt>开始 / 结束</dt><dd>{row.startedAtLabel} → {row.finishedAtLabel}</dd></div>
-                <div><dt>上游成功 / 更新</dt><dd>{row.upstreamSucceededAtLabel} / {row.updatedAtLabel}</dd></div>
-                <div><dt>耗时</dt><dd>{row.durationLabel} · {attempts} 次尝试</dd></div>
-              </dl>
-              <div className="cr-billing" aria-label="计费快照">
-                <div><span>预估积分</span><strong>{emptyDash(record.estimated_points)}</strong></div>
-                <div><span>实际扣除</span><strong>{emptyDash(record.actual_points)}</strong></div>
-                <div><span>上游成本</span><strong>¥ {emptyDash(record.provider_cost)}</strong></div>
-                <div><span>毛利</span><strong>{emptyDash(record.gross_margin)}</strong></div>
-              </div>
-              {record.platform_loss ? <div className="a-banner a-banner--warn cr-billing__loss"><span>!</span><div>该任务标记为平台亏损，详细快照见「计费快照」。</div></div> : null}
-            </section>
+                <div className="cr-user-card" style={{ marginTop: 0 }}>
+                  <span className="cr-user-card__avatar">{user ? avatarText(user) : '?'}</span>
+                  <div className="cr-user-card__body">
+                    <strong>{userLabel}</strong>
+                    <span>{user ? user.email : '未映射到用户目录'}</span>
+                    <span className="cr-user-card__meta">
+                      用户 #{record.user_id}
+                      {user ? ` · ${user.group || '未分组'} · ${userStatusLabel(user.status)} · 余额 ${user.balance}` : ''}
+                    </span>
+                  </div>
+                  {user ? <button className="a-row-btn" type="button" onClick={() => onPeekUser(user)}>摘要</button> : null}
+                </div>
+              </section>
+
+              <section className="td-section">
+                <div className="td-section__head">
+                  <span className="td-section__label">上游账号与模型映射</span>
+                  <span className="td-section__pill">{attempts} 次尝试</span>
+                </div>
+                <dl className="a-kv cr-attribution__meta" style={{ marginTop: 0 }}>
+                  <div><dt>接入账号</dt><dd><strong>{resolvedAcc.name}</strong>{resolvedAcc.adapter ? <span className="a-tag">{resolvedAcc.adapter}</span> : null}{resolvedAcc.id ? <span className="a-hint">#{resolvedAcc.id}</span> : null}</dd></div>
+                  <div><dt>真实模型</dt><dd><strong>{resolvedModelName}</strong>{record.upstream_model_code ? <span className="a-tag">{record.upstream_model_code}</span> : null}{record.account_model_id ? <span className="a-hint">#{record.account_model_id}</span> : null}</dd></div>
+                  <div><dt>路由模型</dt><dd>{route?.name || row.routeModelCode || row.routeLabel}{row.routeModelCode ? <span className="a-tag">{row.routeModelCode}</span> : null}</dd></div>
+                  {record.provider_request_id ? <div><dt>上游请求 ID</dt><dd><span className="a-mono" style={{ fontSize: 11.5 }}>{record.provider_request_id}</span></dd></div> : null}
+                </dl>
+              </section>
+
+              <section className="td-section">
+                <div className="td-section__head">
+                  <span className="td-section__label">执行时间线与计费</span>
+                  <Badge tone={row.statusTone}>{row.statusLabel}</Badge>
+                </div>
+                <dl className="a-kv cr-attribution__meta" style={{ marginTop: 0 }}>
+                  <div><dt>创建时间</dt><dd>{row.createdAt}</dd></div>
+                  <div><dt>执行起止</dt><dd>{row.startedAtLabel} → {row.finishedAtLabel}</dd></div>
+                  <div><dt>上游成功</dt><dd>{row.upstreamSucceededAtLabel} · 更新 {row.updatedAtLabel}</dd></div>
+                  {record.failure_phase || record.error_code ? (
+                    <div><dt>失败诊断</dt><dd>{record.failure_phase ? <span className="a-hint">{failurePhaseLabel(record.failure_phase)}</span> : null}{record.error_code ? <span className="a-tag">{record.error_code}</span> : null}</dd></div>
+                  ) : null}
+                </dl>
+                <div className="cr-billing" aria-label="计费快照" style={{ marginTop: 4 }}>
+                  <div><span>预估积分</span><strong>{emptyDash(record.estimated_points)}</strong></div>
+                  <div><span>实际扣除</span><strong>{emptyDash(record.actual_points)}</strong></div>
+                  <div><span>上游成本</span><strong>¥ {emptyDash(record.provider_cost)}</strong></div>
+                  <div><span>毛利</span><strong>{emptyDash(record.gross_margin)}</strong></div>
+                </div>
+                {record.platform_loss ? <div className="a-banner a-banner--warn cr-billing__loss"><span>!</span><div>该任务标记为平台亏损，详细快照见「计费快照」。</div></div> : null}
+              </section>
+            </div>
           </div>
-          <section className="a-drawer__section cr-prompt-section">
-            <div className="a-section-title" style={{ margin: 0 }}><h2>提示词与生成参数</h2><span className="a-hint">完整宽度</span></div>
+
+          <section className="td-section cr-prompt-section">
+            <div className="td-section__head">
+              <span className="td-section__label">提示词与生成参数</span>
+              <span className="td-section__pill">{row.taskDetail.split(' · ')[0]}</span>
+            </div>
             <div className={cn('lr-prompt', !prompt && 'cr-prompt--empty')}>
               {prompt || '该任务没有记录提示词。请结合生成参数、错误码与「原始数据」中的请求快照排查。'}
             </div>
-            <dl className="a-kv cr-params">
-              <div><dt>任务类型</dt><dd>{row.taskDetail.split(' · ')[0]}</dd></div>
-              <div><dt>质量</dt><dd>{record.quality || '—'}</dd></div>
-              <div><dt>基础分辨率</dt><dd>{record.base_resolution || '—'}</dd></div>
-              <div><dt>参考图</dt><dd>{record.reference_image_count} 张</dd></div>
-              <div><dt>输出数量</dt><dd>{record.success_output_image_count} / {record.requested_output_image_count}</dd></div>
-              <div><dt>调用入口</dt><dd>{channelLabel(record.source_channel)}</dd></div>
-            </dl>
+            <div className="td-param-chips">
+              <span className="td-param-chip"><span>任务类型</span><strong>{row.taskDetail.split(' · ')[0]}</strong></span>
+              <span className="td-param-chip"><span>基础分辨率</span><strong>{record.base_resolution || '—'}</strong></span>
+              <span className="td-param-chip"><span>质量档位</span><strong>{record.quality || '—'}</strong></span>
+              <span className="td-param-chip"><span>参考图</span><strong>{record.reference_image_count} 张</strong></span>
+              <span className="td-param-chip"><span>输出数量</span><strong>{record.success_output_image_count} / {record.requested_output_image_count} 张</strong></span>
+              <span className="td-param-chip"><span>调用入口</span><strong>{channelLabel(record.source_channel)}</strong></span>
+            </div>
           </section>
+
           {record.error_code ? (
             <div className="a-banner a-banner--warn">
               <span>!</span>
@@ -606,7 +687,7 @@ function CallRecordDrawer({
       {tab === 'attempts' ? (
         <div className="lr-stack--sm">
           {!record.attempts?.length ? <EmptyBlock variant="inline" title="暂无调用尝试" detail="该任务尚未提交到上游或没有保存尝试明细。" /> : record.attempts.map((attempt, index) => (
-            <AttemptCard key={`${attempt.provider || 'provider'}-${index}`} attempt={attempt} index={index} last={index === (record.attempts?.length ?? 0) - 1} />
+            <AttemptCard key={`${attempt.provider || 'provider'}-${index}`} attempt={attempt} accounts={accounts} index={index} last={index === (record.attempts?.length ?? 0) - 1} />
           ))}
         </div>
       ) : null}
@@ -642,24 +723,22 @@ function CallRecordDrawer({
   )
 }
 
-function AttemptCard({ attempt, index, last }: { attempt: CallRecordAttempt; index: number; last: boolean }) {
-  const routeParts = [
-    attempt.adapter_type,
-    attempt.account_model_id ? `账号模型 #${attempt.account_model_id}` : '',
-    attempt.model_account_id ? `模型账号 #${attempt.model_account_id}` : '',
-    attempt.model_code,
-  ].filter(Boolean)
+function AttemptCard({ attempt, accounts, index, last }: { attempt: CallRecordAttempt; accounts: Map<string, ModelAccount>; index: number; last: boolean }) {
+  const accFromDir = attempt.model_account_id ? accounts.get(String(attempt.model_account_id)) : undefined
+  const accountName = attempt.model_account_name || accFromDir?.name || attempt.provider || '未知接入账号'
+  const adapterLabel = attempt.adapter_type || accFromDir?.adapter_type || attempt.provider || '—'
+  const modelLabel = attempt.account_model_display_name || attempt.model_code || '未知模型'
   const errorSummary = [attempt.error_code, attempt.error_message || attempt.error].filter(Boolean).join(' · ')
   return (
     <article className={cn('lr-attempt', last && !errorSummary && 'lr-attempt--active')}>
       <div className="lr-attempt__head">
-        <strong>尝试 {index + 1} · {attempt.provider || '未知 Provider'} / {attempt.model_code || '未知模型'}</strong>
+        <strong>尝试 {index + 1} · {accountName} / {modelLabel}</strong>
         <Badge tone={errorSummary ? 'danger' : 'success'}>{errorSummary ? (attempt.error_code || '失败') : '成功'}</Badge>
       </div>
       <dl className="a-kv">
+        <div><dt>接入账号</dt><dd><strong>{accountName}</strong>{attempt.model_account_id ? <span className="a-tag">账号 #{attempt.model_account_id}</span> : null}<span className="a-tag">{adapterLabel}</span></dd></div>
+        <div><dt>真实模型</dt><dd><strong>{modelLabel}</strong>{attempt.model_code && attempt.model_code !== modelLabel ? <span className="a-tag">{attempt.model_code}</span> : null}{attempt.account_model_id ? <span className="a-hint">模型 #{attempt.account_model_id}</span> : null}</dd></div>
         <div><dt>开始 / 结束</dt><dd>{formatAttemptTime(attempt.started_at)} → {formatAttemptTime(attempt.finished_at)}</dd></div>
-        <div><dt>适配器</dt><dd>{attempt.adapter_type || '—'}</dd></div>
-        <div><dt>账号模型</dt><dd>{routeParts.length ? routeParts.join(' · ') : '未记录底层账号信息'}</dd></div>
         <div><dt>状态</dt><dd>{attempt.status || '—'}</dd></div>
         {errorSummary ? <div><dt>错误</dt><dd className="lr-neg">{errorSummary}</dd></div> : null}
       </dl>
@@ -767,14 +846,35 @@ function failurePhaseLabel(phase: string) {
   return phase
 }
 
-function callRecordDistributions(records: CallRecord[], routeDirectory: Map<string, RouteModel>) {
+function resolveCallRecordAccount(record: CallRecord, accounts: Map<string, ModelAccount>) {
+  const id = record.model_account_id ?? record.attempts?.find((a) => a.model_account_id)?.model_account_id ?? null
+  const dirAcc = id ? accounts.get(String(id)) : undefined
+  const name =
+    record.model_account_name ||
+    dirAcc?.name ||
+    record.attempts?.find((a) => a.model_account_name)?.model_account_name ||
+    record.provider ||
+    '未记录接入账号'
+  const adapter = record.model_account_adapter || dirAcc?.adapter_type || record.provider || ''
+  return {
+    id,
+    name,
+    adapter,
+    tooltip: `${name}${id ? ` (#${id})` : ''}${adapter ? ` · ${adapter}` : ''}`,
+  }
+}
+
+function callRecordDistributions(records: CallRecord[], routeDirectory: Map<string, RouteModel>, accounts: Map<string, ModelAccount>) {
   return {
     routes: topDistribution(records.map((record) => {
       const routeName = record.route_model_code ? routeDirectory.get(record.route_model_code)?.name : ''
       return routeName || record.route_model_code || record.abstract_model || '-'
     })),
-    providers: topDistribution(records.map((record) => record.provider || '-')),
-    models: topDistribution(records.map((record) => record.upstream_model_code || record.provider || '-')),
+    providers: topDistribution(records.map((record) => {
+      const acc = resolveCallRecordAccount(record, accounts)
+      return acc.id ? `${acc.name} (#${acc.id})` : acc.name
+    })),
+    models: topDistribution(records.map((record) => record.account_model_display_name || record.upstream_model_code || record.provider || '-')),
   }
 }
 
