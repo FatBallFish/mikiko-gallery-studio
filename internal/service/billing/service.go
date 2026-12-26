@@ -2,6 +2,7 @@ package billing
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
@@ -106,6 +107,68 @@ func (s *Service) CurrentBillingConfig(ctx context.Context) config.BillingConfig
 	return s.currentBillingConfig(ctx)
 }
 
+func (s *Service) CurrentGenerationLimits(ctx context.Context, fallback config.GenerationLimitsConfig) config.GenerationLimitsConfig {
+	limits := fallback
+	if limits.MaxImageCount <= 0 {
+		limits.MaxImageCount = s.generationLimits.MaxImageCount
+	}
+	if limits.ReferenceImageMaxCount <= 0 {
+		limits.ReferenceImageMaxCount = s.generationLimits.ReferenceImageMaxCount
+	}
+	if limits.ReferenceImageMaxMB <= 0 {
+		limits.ReferenceImageMaxMB = s.generationLimits.ReferenceImageMaxMB
+	}
+	if limits.PromptMaxChars <= 0 {
+		limits.PromptMaxChars = s.generationLimits.PromptMaxChars
+	}
+	if s == nil || s.admin == nil {
+		return limits
+	}
+	tab, err := s.admin.GetTab(ctx, "generation_limits")
+	if err != nil {
+		return limits
+	}
+	for _, item := range tab.Items {
+		raw, ok := item.ConfigValue["value"]
+		if !ok {
+			continue
+		}
+		if v, ok := intConfigValue(raw); ok && v > 0 {
+			switch item.ConfigKey {
+			case "max_image_count":
+				limits.MaxImageCount = v
+			case "reference_image_max_count":
+				limits.ReferenceImageMaxCount = v
+			case "reference_image_max_mb":
+				limits.ReferenceImageMaxMB = v
+			case "prompt_max_chars":
+				limits.PromptMaxChars = v
+			}
+		}
+	}
+	return limits
+}
+
+func intConfigValue(raw any) (int, bool) {
+	switch value := raw.(type) {
+	case int:
+		return value, true
+	case int64:
+		return int(value), true
+	case float64:
+		return int(value), true
+	case json.Number:
+		if parsed, err := value.Int64(); err == nil {
+			return int(parsed), true
+		}
+	case string:
+		if parsed, err := decimal.NewFromString(strings.TrimSpace(value)); err == nil {
+			return int(parsed.IntPart()), true
+		}
+	}
+	return 0, false
+}
+
 func (s *Service) Estimate(req domainbilling.EstimateRequest) (domainbilling.EstimateResult, error) {
 	return s.EstimateContext(context.Background(), req)
 }
@@ -133,6 +196,7 @@ func (s *Service) ResolveAndEstimateRouteTask(ctx context.Context, req domainbil
 		return modelhub.ResolvedRequest{}, domainbilling.EstimateResult{}, errs.New(409, errs.CodeConflict, "model routing is not configured")
 	}
 	cfg := s.currentBillingConfig(ctx)
+	limits = s.CurrentGenerationLimits(ctx, limits)
 	routing, err := s.routing.ModelRoutingConfig(ctx)
 	if err != nil {
 		return modelhub.ResolvedRequest{}, domainbilling.EstimateResult{}, errs.Internal("failed to load model routing config")

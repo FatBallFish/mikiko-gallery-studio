@@ -5,11 +5,162 @@ import (
 	"encoding/json"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
+
+	"github.com/shopspring/decimal"
 
 	domainvideo "github.com/fatballfish/pic-gallery/internal/domain/video"
 	"github.com/fatballfish/pic-gallery/pkg/errs"
 )
+
+const (
+	RoutePricingModeCostMarkup     = "cost_markup"
+	RoutePricingModeCustomRateCard = "custom_rate_card"
+)
+
+type RoutePricingConfig struct {
+	Mode             string         `json:"mode"`
+	MarkupMultiplier string         `json:"markup_multiplier,omitempty"`
+	PricingSchema    string         `json:"pricing_schema,omitempty"`
+	CustomRateConfig map[string]any `json:"custom_rate_config,omitempty"`
+}
+
+func DefaultRoutePricingConfig() RoutePricingConfig {
+	return RoutePricingConfig{
+		Mode:             RoutePricingModeCostMarkup,
+		MarkupMultiplier: "1.00000",
+	}
+}
+
+func NormalizeRoutePricingConfig(cfg *RoutePricingConfig) (RoutePricingConfig, error) {
+	if cfg == nil {
+		return DefaultRoutePricingConfig(), nil
+	}
+	mode := strings.ToLower(strings.TrimSpace(cfg.Mode))
+	if mode == "" {
+		if strings.TrimSpace(cfg.PricingSchema) != "" && len(cfg.CustomRateConfig) > 0 {
+			mode = RoutePricingModeCustomRateCard
+		} else {
+			mode = RoutePricingModeCostMarkup
+		}
+	}
+	switch mode {
+	case RoutePricingModeCostMarkup:
+		raw := strings.TrimSpace(cfg.MarkupMultiplier)
+		if raw == "" {
+			raw = "1.00000"
+		}
+		parsed, err := decimal.NewFromString(raw)
+		if err != nil || !parsed.GreaterThan(decimal.Zero) || parsed.GreaterThan(decimal.NewFromInt(100)) {
+			return RoutePricingConfig{}, errs.BadRequest("pricing_config.markup_multiplier must be between 0 and 100")
+		}
+		return RoutePricingConfig{
+			Mode:             RoutePricingModeCostMarkup,
+			MarkupMultiplier: parsed.StringFixed(5),
+		}, nil
+	case RoutePricingModeCustomRateCard:
+		schema := strings.ToLower(strings.TrimSpace(cfg.PricingSchema))
+		providerCode := providerCodeForPricingSchema(schema)
+		if providerCode == "" {
+			return RoutePricingConfig{}, errs.BadRequest("pricing_config.pricing_schema is unsupported")
+		}
+		if len(cfg.CustomRateConfig) == 0 {
+			return RoutePricingConfig{}, errs.BadRequest("pricing_config.custom_rate_config is required")
+		}
+		card, err := decodeNativeRateCard(providerCode, "", schema, cfg.CustomRateConfig)
+		if err != nil {
+			return RoutePricingConfig{}, err
+		}
+		if err := validateRouteCustomSaleRateCard(card); err != nil {
+			return RoutePricingConfig{}, errs.WithDetails(
+				errs.New(422, errs.CodeValidationFailed, "video route custom sale rate config is invalid"),
+				map[string]any{"reason": err.Error()},
+			)
+		}
+		cloned := map[string]any{}
+		if raw, err := json.Marshal(cfg.CustomRateConfig); err == nil {
+			_ = json.Unmarshal(raw, &cloned)
+		}
+		return RoutePricingConfig{
+			Mode:             RoutePricingModeCustomRateCard,
+			PricingSchema:    schema,
+			CustomRateConfig: cloned,
+		}, nil
+	default:
+		return RoutePricingConfig{}, errs.BadRequest("pricing_config.mode must be cost_markup or custom_rate_card")
+	}
+}
+
+func providerCodeForPricingSchema(schema string) string {
+	switch domainvideo.PricingSchema(strings.ToLower(strings.TrimSpace(schema))) {
+	case domainvideo.PricingSchemaBailianPerSecond:
+		return "bailian"
+	case domainvideo.PricingSchemaSeedanceTokenV1:
+		return "seedance"
+	case domainvideo.PricingSchemaMiniMaxH3SecondV1:
+		return "minimax"
+	case domainvideo.PricingSchemaGasicPerTaskV1:
+		return "gasic"
+	default:
+		return ""
+	}
+}
+
+func validateRouteCustomSaleRateCard(card domainvideo.RateCard) error {
+	switch card.PricingSchema {
+	case domainvideo.PricingSchemaBailianPerSecond:
+		return domainvideo.ValidateRateCard(card, domainvideo.Capability{})
+	case domainvideo.PricingSchemaGasicPerTaskV1:
+		return domainvideo.ValidateRateCard(card, domainvideo.Capability{})
+	case domainvideo.PricingSchemaSeedanceTokenV1:
+		if card.Seedance == nil || len(card.Seedance.Resolutions) == 0 {
+			return errs.BadRequest("seedance custom sale resolutions are required")
+		}
+		for res, rate := range card.Seedance.Resolutions {
+			if strings.TrimSpace(string(res)) == "" {
+				return errs.BadRequest("seedance custom sale resolution key is required")
+			}
+			if _, err := parsePositivePointDecimal(rate.WithoutInputVideoMillionTokensCNY, "without_input_video_million_tokens_cny"); err != nil {
+				return err
+			}
+			if strings.TrimSpace(rate.WithInputVideoMillionTokensCNY) != "" {
+				if _, err := parsePositivePointDecimal(rate.WithInputVideoMillionTokensCNY, "with_input_video_million_tokens_cny"); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	case domainvideo.PricingSchemaMiniMaxH3SecondV1:
+		if card.MiniMaxH3 == nil || len(card.MiniMaxH3.Resolutions) == 0 {
+			return errs.BadRequest("minimax custom sale resolutions are required")
+		}
+		if card.MiniMaxH3.FreeImageCount < 0 {
+			return errs.BadRequest("free_image_count must be non-negative")
+		}
+		if strings.TrimSpace(card.MiniMaxH3.ExtraImageCNY) != "" {
+			if _, err := parseNonNegativePointDecimal(card.MiniMaxH3.ExtraImageCNY, "extra_image_cny"); err != nil {
+				return err
+			}
+		}
+		for res, rate := range card.MiniMaxH3.Resolutions {
+			if strings.TrimSpace(string(res)) == "" {
+				return errs.BadRequest("minimax custom sale resolution key is required")
+			}
+			if _, err := parsePositivePointDecimal(rate.OutputSecondCNY, "output_second_cny"); err != nil {
+				return err
+			}
+			if strings.TrimSpace(rate.InputVideoSecondCNY) != "" {
+				if _, err := parsePositivePointDecimal(rate.InputVideoSecondCNY, "input_video_second_cny"); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	default:
+		return errs.BadRequest("unsupported pricing schema")
+	}
+}
 
 type ConfigKind string
 
@@ -47,17 +198,18 @@ type RateCardWrite struct {
 }
 
 type RouteConfigWrite struct {
-	RouteModelID               int64          `json:"route_model_id"`
-	ExpectedVersion            string         `json:"expected_version"`
-	ConfigVersion              string         `json:"config_version"`
-	CandidateParameterMappings map[string]any `json:"candidate_parameter_mappings"`
-	MinimumTaskPoints          string         `json:"minimum_task_points"`
-	RoundingStepPoints         int            `json:"rounding_step_points"`
-	TaskTypes                  []string       `json:"task_types"`
-	VisibleOptions             map[string]any `json:"visible_options"`
-	Defaults                   map[string]any `json:"defaults"`
-	MaxOutputCount             int            `json:"max_output_count"`
-	Enabled                    bool           `json:"enabled"`
+	RouteModelID               int64               `json:"route_model_id"`
+	ExpectedVersion            string              `json:"expected_version"`
+	ConfigVersion              string              `json:"config_version"`
+	CandidateParameterMappings map[string]any      `json:"candidate_parameter_mappings"`
+	PricingConfig              *RoutePricingConfig `json:"pricing_config,omitempty"`
+	MinimumTaskPoints          string              `json:"minimum_task_points"`
+	RoundingStepPoints         int                 `json:"rounding_step_points"`
+	TaskTypes                  []string            `json:"task_types"`
+	VisibleOptions             map[string]any      `json:"visible_options"`
+	Defaults                   map[string]any      `json:"defaults"`
+	MaxOutputCount             int                 `json:"max_output_count"`
+	Enabled                    bool                `json:"enabled"`
 }
 
 func (s *Service) SaveCapability(ctx context.Context, input CapabilityWrite) (CapabilitySummary, error) {
@@ -186,6 +338,11 @@ func (s *Service) SaveRouteConfig(ctx context.Context, input RouteConfigWrite) (
 	if input.RoundingStepPoints != 1 && input.RoundingStepPoints != 5 && input.RoundingStepPoints != 10 {
 		return RouteConfigSummary{}, errs.BadRequest("rounding_step_points must be 1, 5, or 10")
 	}
+	normalizedPricing, err := NormalizeRoutePricingConfig(input.PricingConfig)
+	if err != nil {
+		return RouteConfigSummary{}, err
+	}
+	input.PricingConfig = &normalizedPricing
 	if input.Enabled {
 		snapshot, err := s.Snapshot(ctx)
 		if err != nil {

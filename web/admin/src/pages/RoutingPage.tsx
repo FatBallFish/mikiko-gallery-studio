@@ -1,4 +1,10 @@
 import { RouteImagePricingFields } from './RouteImagePricingFields'
+import {
+  RouteVideoPricingFields,
+  defaultVideoRoutePricingConfig,
+  normalizeVideoRoutePricingDraft,
+  videoRoutePricingValidationError,
+} from './RouteVideoPricingFields'
 import { AdminCollapsibleSection, AdminNumberInput, AdminSearchInput, AdminSelect } from '../ui/adminPrimitives'
 import { AdminSpotlightCard } from '../ui/reactbits'
 import { RouteProfitCalculatorPanel } from './RouteProfitCalculatorPanel'
@@ -14,6 +20,7 @@ import type {
   AdminVideoQuoteSimulationResult,
   AdminVideoRateCard,
   AdminVideoRouteConfig,
+  AdminVideoRoutePricingConfig,
   ImageTaskType,
   ModelAccount,
   ModelAccountModel,
@@ -86,6 +93,7 @@ type RouteEditorDraft = {
   imagePricing?: ImagePricingConfig | null
   priceRows: PriceDraftRow[]
   mappings: MappingDraftRow[]
+  videoPricing: AdminVideoRoutePricingConfig
   maxOutputCount: string
   videoEnabled: boolean
   minimumTaskPoints: string
@@ -385,6 +393,7 @@ function MediaRoutingPanel({ media, onFeedback }: { media: RouteModelMediaType; 
             expected_version: existingConfig?.config_version ?? '',
             config_version: nextVersion('video-route', existingConfig?.config_version),
             candidate_parameter_mappings: buildMappings(routeEditor.mappings),
+            pricing_config: routeEditor.videoPricing,
             minimum_task_points: routeEditor.minimumTaskPoints || '0.00000',
             rounding_step_points: Number(routeEditor.roundingStepPoints) || 1,
             task_types: Array.from(new Set(currentCandidates.map((candidate) => {
@@ -603,6 +612,25 @@ function MediaRoutingPanel({ media, onFeedback }: { media: RouteModelMediaType; 
                 onFeedback('建议图片售价已保存生效', selectedRoute.name)
                 await load(String(selectedRoute.id))
               }}
+              onQuickApplyVideoMarkup={routeVideoConfig ? async (nextMarkup) => {
+                const visibleOptions = { ...(routeVideoConfig.visible_options ?? {}) }
+                delete visibleOptions.combinations
+                await adminApi.saveRouteVideoConfig(selectedRoute.id, {
+                  expected_version: routeVideoConfig.config_version ?? '',
+                  config_version: nextVersion('video-route', routeVideoConfig.config_version),
+                  candidate_parameter_mappings: routeVideoConfig.candidate_parameter_mappings ?? {},
+                  pricing_config: { mode: 'cost_markup', markup_multiplier: nextMarkup },
+                  minimum_task_points: routeVideoConfig.minimum_task_points || '1.00000',
+                  rounding_step_points: routeVideoConfig.rounding_step_points || 1,
+                  task_types: routeVideoConfig.task_types ?? [],
+                  visible_options: visibleOptions,
+                  defaults: routeVideoConfig.defaults ?? {},
+                  max_output_count: routeVideoConfig.max_output_count || 1,
+                  enabled: routeVideoConfig.enabled,
+                })
+                onFeedback('建议视频成本加价倍率已保存生效', `${selectedRoute.name} ×${nextMarkup}`)
+                await load(String(selectedRoute.id))
+              } : undefined}
               onEditRoute={(tab) => openEditRoute(selectedRoute, tab)}
               onAddCandidate={() => { setMutationError(null); setCandidateDialog(newCandidateDialog(selectedRoute, eligibleAccountModels)) }}
               onEditCandidate={(candidate) => { setMutationError(null); setCandidateDialog(editCandidateDialog(selectedRoute, candidate)) }}
@@ -757,13 +785,13 @@ function MediaRoutingPanel({ media, onFeedback }: { media: RouteModelMediaType; 
 
           {routeEditor.tab === 'params' ? (
             <form className="a-form" onSubmit={(event) => event.preventDefault()}>
-              <FormSection index={1} title="输出与状态" description="平台最大输出数受候选能力限制；最低任务积分与取整步长决定最终报价。">
+              <FormSection index={1} title="输出与状态" description="平台最大输出数受候选能力限制；售价规则在「视频报价」页签中独立配置。">
                 <div className="a-form__pair">
                   <LedgerField label="平台最大输出数" error={editorErrors.maxOutputCount} hint="1–4；实际可用数量受候选能力限制。"><input className="a-input" type="number" min="1" max="4" value={routeEditor.maxOutputCount} onChange={(event) => setRouteEditor({ ...routeEditor, maxOutputCount: String(Math.min(4, Math.max(1, Number(event.target.value) || 1))), quote: undefined })} /></LedgerField>
                   <LedgerField label="状态"><select className="a-select" value={routeEditor.videoEnabled ? 'enabled' : 'disabled'} onChange={(event) => setRouteEditor({ ...routeEditor, videoEnabled: event.target.value === 'enabled' })}><option value="enabled">启用</option><option value="disabled">停用</option></select></LedgerField>
                 </div>
                 <div className="a-form__pair">
-                  <LedgerField label="最低任务积分" error={editorErrors.minimumTaskPoints}><AdminNumberInput mode="decimal" value={routeEditor.minimumTaskPoints} onValueChange={(minimumTaskPoints) => setRouteEditor({ ...routeEditor, minimumTaskPoints, quote: undefined })} placeholder="10.00000" /></LedgerField>
+                  <LedgerField label="最低任务积分" error={editorErrors.minimumTaskPoints} hint="保底门槛（推荐填 1），仅当售价折算低于该值时兜底；调整毛利请前往「视频报价」配置成本倍率或自定义售价。"><AdminNumberInput mode="decimal" value={routeEditor.minimumTaskPoints} onValueChange={(minimumTaskPoints) => setRouteEditor({ ...routeEditor, minimumTaskPoints, quote: undefined })} placeholder="1.00000" /></LedgerField>
                   <LedgerField label="积分取整步长" error={editorErrors.roundingStepPoints}><select className="a-select" value={routeEditor.roundingStepPoints} onChange={(event) => setRouteEditor({ ...routeEditor, roundingStepPoints: event.target.value, quote: undefined })}>{roundingOptions.map((value) => <option key={value} value={value}>{value}</option>)}</select></LedgerField>
                 </div>
               </FormSection>
@@ -817,25 +845,46 @@ function MediaRoutingPanel({ media, onFeedback }: { media: RouteModelMediaType; 
 
           {routeEditor.tab === 'quote' ? (
             <div className="cfg-tab-panel">
+              <RouteVideoPricingFields
+                value={routeEditor.videoPricing}
+                minimumTaskPoints={routeEditor.minimumTaskPoints}
+                roundingStepPoints={routeEditor.roundingStepPoints}
+                candidates={routeCandidates}
+                rateCards={videoSnapshot?.rate_cards ?? []}
+                mappedResolutions={Array.from(new Set(routeEditor.mappings.map((row) => row.routeResolution).filter(Boolean)))}
+                pricingError={editorErrors.videoPricing}
+                minPointsError={editorErrors.minimumTaskPoints}
+                roundingError={editorErrors.roundingStepPoints}
+                onChangePricing={(videoPricing) => setRouteEditor({ ...routeEditor, videoPricing, quote: undefined })}
+                onChangeMinPoints={(minimumTaskPoints) => setRouteEditor({ ...routeEditor, minimumTaskPoints, quote: undefined })}
+                onChangeRoundingStep={(roundingStepPoints) => setRouteEditor({ ...routeEditor, roundingStepPoints, quote: undefined })}
+              />
               <RouteProfitCalculatorPanel
                 route={routeEditor.row ?? ({ media_type: 'video' } as RouteModel)}
                 candidates={routeCandidates}
                 accountModels={accountModels}
                 modelAccounts={modelAccounts}
                 videoConfig={routeVideoConfig}
+                videoPricingOverride={routeEditor.videoPricing}
                 minimumTaskPointsOverride={routeEditor.minimumTaskPoints}
                 roundingStepPointsOverride={routeEditor.roundingStepPoints}
                 videoMappingsOverride={routeEditor.mappings}
                 rateCards={videoSnapshot?.rate_cards ?? []}
-                onApplyRecommendedVideoMinPoints={(minPts) => setRouteEditor({ ...routeEditor, minimumTaskPoints: minPts, quote: undefined })}
+                onApplyRecommendedVideoMarkup={(markup) =>
+                  setRouteEditor({
+                    ...routeEditor,
+                    videoPricing: { ...routeEditor.videoPricing, mode: 'cost_markup', markup_multiplier: markup },
+                    quote: undefined,
+                  })
+                }
               />
               <div className="a-banner a-banner--info">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 11v5M12 7.5h.01" /></svg>
-                <div><strong style={{ fontSize: 13 }}>视频销售价来自候选厂商原生费率</strong><div className="a-hint">系统按可用候选中的最高人民币成本，经全局汇率换算为积分，再应用最低任务积分与取整步长；这里不手工填写每秒售价。</div></div>
+                <div><strong style={{ fontSize: 13 }}>上游成本与路由售价已彻底分离</strong><div className="a-hint">真实账号里的原生费率仅作上游进货成本核算；最终向用户收取的积分按上方路由售价配置（成本倍率加价或自定义销售单价）经全局汇率折算并应用保底与取整步长。修改后请先点击右下角「保存路由」，再运行下方在线试算核对后端实际报价。</div></div>
               </div>
               <div className="cfg-scroll-x">
                 <table className="a-table" style={{ minWidth: 760 }}>
-                  <thead><tr><th>真实模型</th><th>厂商</th><th>费率版本</th><th>原生费率摘要</th><th>状态</th></tr></thead>
+                  <thead><tr><th>真实模型</th><th>厂商</th><th>成本费率版本</th><th>上游成本费率摘要</th><th>状态</th></tr></thead>
                   <tbody>
                     {routeCandidates.map((candidate) => {
                       const model = accountModels.find((item) => String(item.id) === String(candidate.account_model_id))
@@ -855,7 +904,7 @@ function MediaRoutingPanel({ media, onFeedback }: { media: RouteModelMediaType; 
                 </table>
               </div>
               <section className="a-grid a-grid--4">
-                <div className="a-panel" style={{ boxShadow: 'none', padding: 13 }}><div className="a-hint">最高销售价</div><strong style={{ fontSize: 14 }}>{routeEditor.quote?.result ? `¥ ${routeEditor.quote.result.highest_cny}` : '运行试算后显示'}</strong></div>
+                <div className="a-panel" style={{ boxShadow: 'none', padding: 13 }}><div className="a-hint">上游最高成本 / 最高销售价</div><strong style={{ fontSize: 14 }}>{routeEditor.quote?.result ? `¥${routeEditor.quote.result.highest_cost_cny ?? routeEditor.quote.result.highest_cny} → ¥${routeEditor.quote.result.sell_cny ?? routeEditor.quote.result.highest_cny}` : '运行试算后显示'}</strong></div>
                 <div className="a-panel" style={{ boxShadow: 'none', padding: 13 }}><div className="a-hint">全局汇率</div><strong style={{ fontSize: 14 }}>{routeEditor.quote?.result ? `1 积分 = ¥${routeEditor.quote.result.cny_per_point}` : '运行试算后显示'}</strong></div>
                 <div className="a-panel" style={{ boxShadow: 'none', padding: 13 }}><div className="a-hint">单结果积分</div><strong style={{ fontSize: 14 }}>{routeEditor.quote?.result?.unit_points ?? '—'}</strong></div>
                 <div className="a-panel" style={{ boxShadow: 'none', padding: 13 }}><div className="a-hint">总积分</div><strong style={{ fontSize: 14 }}>{routeEditor.quote?.result?.total_points ?? '—'}</strong></div>
@@ -977,6 +1026,7 @@ function RouteDetailWorkspace({
   videoImpacts,
   rateCards,
   onQuickApplyImagePricing,
+  onQuickApplyVideoMarkup,
   onEditRoute,
   onAddCandidate,
   onEditCandidate,
@@ -994,6 +1044,7 @@ function RouteDetailWorkspace({
   videoImpacts: AdminVideoConfiguration['impacts']
   rateCards: AdminVideoRateCard[]
   onQuickApplyImagePricing?: (recommended: ImagePricingConfig) => Promise<void>
+  onQuickApplyVideoMarkup?: (nextMarkup: string) => Promise<void>
   onEditRoute: (tab?: RouteEditorTab) => void
   onAddCandidate: () => void
   onEditCandidate: (candidate: RouteModelCandidate) => void
@@ -1014,7 +1065,11 @@ function RouteDetailWorkspace({
     (g.route_model_ids ?? []).some((id) => String(id) === String(route.id)),
   )
   const pricingSummaryLabel = route.media_type === 'video'
-    ? (videoConfig?.enabled ? `原生费率 · 最低 ${Number(videoConfig.minimum_task_points).toFixed(0)} 积分` : '视频报价待启用')
+    ? (videoConfig?.enabled
+      ? videoConfig.pricing_config?.mode === 'custom_rate_card'
+        ? `自定义售价表 · 保底 ${Number(videoConfig.minimum_task_points).toFixed(0)} 积分`
+        : `成本 ×${Number(videoConfig.pricing_config?.markup_multiplier || 1).toFixed(4).replace(/\.?0+$/, '')} · 保底 ${Number(videoConfig.minimum_task_points).toFixed(0)} 积分`
+      : '视频报价待启用')
     : route.image_pricing
       ? `统一售价 · ${route.image_pricing.rules.length} 类操作`
       : `${enabledPrices.length} 条传统价格`
@@ -1181,6 +1236,7 @@ function RouteDetailWorkspace({
           videoConfig={videoConfig}
           rateCards={rateCards}
           onApplyRecommendedImagePricing={onQuickApplyImagePricing ? (rec) => { void onQuickApplyImagePricing(rec) } : undefined}
+          onApplyRecommendedVideoMarkup={onQuickApplyVideoMarkup ? (mul) => { void onQuickApplyVideoMarkup(mul) } : undefined}
         />
       )}
     </section>
@@ -1202,9 +1258,10 @@ function buildNewRouteEditor(media: RouteModelMediaType, groups: UserGroup[]): R
     iconSvg: '',
     priceRows: [],
     mappings: [],
+    videoPricing: defaultVideoRoutePricingConfig(),
     maxOutputCount: '1',
     videoEnabled: false,
-    minimumTaskPoints: '10.00000',
+    minimumTaskPoints: '1.00000',
     roundingStepPoints: '1',
     defaults: { taskType: 'text_to_video', durationSeconds: '5', resolution: '720p', aspectRatio: '16:9', audioMode: 'silent' },
   }
@@ -1248,9 +1305,10 @@ function buildRouteEditor({
     imagePricing: route.image_pricing,
     priceRows,
     mappings,
+    videoPricing: normalizeVideoRoutePricingDraft(videoConfig?.pricing_config),
     maxOutputCount: String(videoConfig?.max_output_count ?? 1),
     videoEnabled: Boolean(videoConfig?.enabled),
-    minimumTaskPoints: videoConfig?.minimum_task_points ?? '10.00000',
+    minimumTaskPoints: videoConfig?.minimum_task_points ?? '1.00000',
     roundingStepPoints: String(videoConfig?.rounding_step_points ?? 1),
     defaults: {
       taskType: String(defaults.task_type ?? 'text_to_video'),
@@ -1278,6 +1336,7 @@ function routeEditorSignature(editor: RouteEditorDraft) {
     imagePricing: editor.imagePricing,
     priceRows: editor.priceRows.map((row) => ({ taskType: row.taskType, baseResolution: row.baseResolution, basePoints: row.basePoints, referenceMultiplier: row.referenceMultiplier, enabled: row.enabled })),
     mappings: editor.mappings.map((row) => ({ candidateID: row.candidateID, routeResolution: row.routeResolution, nativeResolution: row.nativeResolution })),
+    videoPricing: editor.videoPricing,
     maxOutputCount: editor.maxOutputCount,
     videoEnabled: editor.videoEnabled,
     minimumTaskPoints: editor.minimumTaskPoints,
@@ -1377,6 +1436,8 @@ function routeEditorErrors(editor: RouteEditorDraft, media: RouteModelMediaType,
       }
       if (!universe.includes(editor.defaults.resolution)) errors.defaults = '默认分辨率必须是已映射的路由分辨率。'
     }
+    const videoPricingErr = videoRoutePricingValidationError(editor.videoPricing)
+    if (videoPricingErr) errors.videoPricing = videoPricingErr
     if (!(Number(editor.minimumTaskPoints) >= 0)) errors.minimumTaskPoints = '最低任务积分不能为负数。'
     if (!(Number(editor.roundingStepPoints) > 0)) errors.roundingStepPoints = '积分取整步长必须大于 0。'
     if (Number(editor.maxOutputCount) < 1 || Number(editor.maxOutputCount) > 4) errors.maxOutputCount = '平台最大输出数必须在 1–4 之间。'

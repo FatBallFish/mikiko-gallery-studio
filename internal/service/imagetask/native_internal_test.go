@@ -16,6 +16,7 @@ import (
 	"net/http/httptest"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -112,6 +113,59 @@ func TestNativeTaskExecutionReachesHTTPWithoutOpenAIDefaults(t *testing.T) {
 	}
 	if calls != 1 || result.Task.ID != task.ID || result.Task.Status != image.StatusSucceeded {
 		t.Fatalf("native execution calls=%d task=%#v", calls, result.Task)
+	}
+}
+
+func TestNativeTaskFansOutAndAggregatesWhenOutputExceedsCandidateBatchCap(t *testing.T) {
+	svc, store, _, _, _ := newArtifactRecoveryTestService(t, 0)
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		var payload map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			t.Error(err)
+		}
+		params, _ := payload["parameters"].(map[string]any)
+		if n, _ := params["n"].(float64); n != 1 {
+			t.Errorf("expected fanout chunk n=1, got %v", params["n"])
+		}
+		fmt.Fprint(w, `{"request_id":"batch-ok","output":{"choices":[{"message":{"content":[{"image":"https://cdn.example.com/image.png"}]}}]}}`)
+	}))
+	defer server.Close()
+	png, _ := base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAFgwJ/lqR5DQAAAABJRU5ErkJggg==")
+	svc.SetHTTPClient(&http.Client{Transport: artifactRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Host == strings.TrimPrefix(server.URL, "http://") {
+			return http.DefaultTransport.RoundTrip(r)
+		}
+		return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": []string{"image/png"}}, Body: io.NopCloser(bytes.NewReader(png))}, nil
+	})})
+	req := artifactRecoveryCreateRequest()
+	req.OutputImageCount = 3
+	_, err := svc.CreateTask(context.Background(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	claimed, ok, err := svc.AcquireNextTask(context.Background(), "worker", time.Minute)
+	if err != nil || !ok {
+		t.Fatalf("acquire %v %v", ok, err)
+	}
+	claimed.Operation = nativeimage.OperationGenerate
+	claimed.OutputImageCount = 3
+	claimed.PricingSnapshot.NativeImage = nil
+	if err := store.Save(context.Background(), claimed); err != nil {
+		t.Fatal(err)
+	}
+	candidate := modelhub.ProviderCandidate{
+		Provider: "qwen_image", AdapterType: "qwen_image", AuthType: "api_key",
+		BaseURL: server.URL, Credentials: map[string]string{"api_key": "fixture"},
+		ModelCode: "qwen-image-3.0", MaxImageCount: 1, ConcurrencyLimit: 4,
+	}
+	result, err := svc.executeResolvedTask(context.Background(), claimed, "worker", modelhub.ResolvedRequest{Providers: []modelhub.ProviderCandidate{candidate}}, executionOptions{prompt: "fixture"})
+	if err != nil {
+		t.Fatalf("native fanout failed: %v", err)
+	}
+	if calls.Load() != 3 || len(result.Task.Results) != 3 || result.Task.Status != image.StatusSucceeded {
+		t.Fatalf("expected 3 fanout calls aggregated into 3 results, got calls=%d results=%d status=%s", calls.Load(), len(result.Task.Results), result.Task.Status)
 	}
 }
 

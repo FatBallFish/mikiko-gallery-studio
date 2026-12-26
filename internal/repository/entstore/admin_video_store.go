@@ -104,13 +104,14 @@ func (s *AdminVideoStore) Snapshot(ctx context.Context) (adminvideoservice.Snaps
 			CandidateCount: len(candidateRows), CandidateAccountModelIDs: candidateIDs,
 		}
 		if row := configsByRouteID[routeID]; row != nil {
+			pricingCfg, cleanVisible := extractRoutePricingConfig(row.VisibleOptions)
 			summary.ConfigVersion = row.ConfigVersion
 			summary.CandidateParameterMappings = deepCloneAnyMap(row.CandidateParameterMappings)
+			summary.PricingConfig = pricingCfg
 			summary.MinimumTaskPoints = row.MinimumTaskPoints
 			summary.RoundingStepPoints = row.RoundingStepPoints
 			summary.TaskTypes = row.TaskTypes
-			summary.VisibleOptions = cloneAnyMap(row.VisibleOptions)
-			delete(summary.VisibleOptions, "combinations")
+			summary.VisibleOptions = cleanVisible
 			summary.Defaults = row.Defaults
 			summary.MaxOutputCount = row.MaxOutputCount
 			summary.Enabled = row.Enabled && route.Enabled

@@ -1108,7 +1108,7 @@ export function VideoProviderAccountsPanel({ onFeedback = () => undefined, count
               </AdminCollapsibleSection>
             </FormSection>
 
-            <FormSection index={3} title="厂商原生费率（用于路由成本与毛利实时核算）" description={`计费模型由账号适配器自动匹配：${adapterRateHint(modelDraft.account.adapter_type)}。`}>
+            <FormSection index={3} title="厂商上游真实成本费率（CNY）" description={`填写供应商实际向平台收取的进货成本（${adapterRateHint(modelDraft.account.adapter_type)}）；对外向用户收取的售价倍率或自定义销售单价请在「路由模型 → 视频报价」中独立配置。`}>
               {modelValidation.rates ? <InlineFeedback tone="danger" message={modelValidation.rates} /> : null}
               <div className="cfg-scroll-x">
                 <table className="a-table" style={{ minWidth: activeVideoRules?.hasVideoInputs ? 620 : 420 }}>

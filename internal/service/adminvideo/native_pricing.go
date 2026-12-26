@@ -73,7 +73,11 @@ type QuoteSimulationResult struct {
 	ConfigVersion         string                     `json:"config_version"`
 	Candidates            []QuoteSimulationCandidate `json:"candidates"`
 	HighestAccountModelID int64                      `json:"highest_account_model_id"`
+	HighestCostCNY        string                     `json:"highest_cost_cny"`
 	HighestCNY            string                     `json:"highest_cny"`
+	SellCNY               string                     `json:"sell_cny"`
+	PricingMode           string                     `json:"pricing_mode"`
+	MarkupMultiplier      string                     `json:"markup_multiplier,omitempty"`
 	CNYPerPoint           string                     `json:"cny_per_point"`
 	ConversionVersion     string                     `json:"conversion_version"`
 	MinimumTaskPoints     string                     `json:"minimum_task_points"`
@@ -163,6 +167,8 @@ func (s *Service) SimulateRouteQuote(ctx context.Context, input QuoteSimulationR
 	}
 	highest := decimal.Zero
 	eligibleCount := 0
+	var highestCandidate RouteQuoteCandidate
+	var highestMappedResolution string
 	for _, candidate := range contextValue.Candidates {
 		row, value, candidateErr := evaluateRouteQuoteCandidate(input, candidate)
 		if candidateErr != nil {
@@ -171,9 +177,11 @@ func (s *Service) SimulateRouteQuote(ctx context.Context, input QuoteSimulationR
 		if row.Eligible {
 			eligibleCount++
 		}
-		if row.Eligible && value.GreaterThan(highest) {
+		if row.Eligible && (result.HighestAccountModelID == 0 || value.GreaterThan(highest)) {
 			highest = value
 			result.HighestAccountModelID = candidate.AccountModelID
+			highestCandidate = candidate
+			highestMappedResolution = row.MappedResolution
 		}
 		result.Candidates = append(result.Candidates, row)
 	}
@@ -182,6 +190,52 @@ func (s *Service) SimulateRouteQuote(ctx context.Context, input QuoteSimulationR
 			errs.New(409, errs.CodeVideoRoutePriceUnavailable, "no eligible video candidate has a valid price"),
 			map[string]any{"candidates": result.Candidates},
 		)
+	}
+	routePricing, err := NormalizeRoutePricingConfig(contextValue.Route.PricingConfig)
+	if err != nil {
+		return QuoteSimulationResult{}, err
+	}
+	sellCNY := highest
+	markupMultiplier := ""
+	switch routePricing.Mode {
+	case RoutePricingModeCustomRateCard:
+		providerCode := providerCodeForPricingSchema(routePricing.PricingSchema)
+		customCard, decodeErr := decodeNativeRateCard(providerCode, highestCandidate.ModelCode, routePricing.PricingSchema, routePricing.CustomRateConfig)
+		if decodeErr != nil {
+			return QuoteSimulationResult{}, decodeErr
+		}
+		saleResolution := input.Resolution
+		if !customRateCardHasResolution(customCard, saleResolution) && highestMappedResolution != "" {
+			saleResolution = highestMappedResolution
+		}
+		saleReq := domainvideo.Request{
+			TaskType: domainvideo.TaskType(input.TaskType), DurationSeconds: input.DurationSeconds,
+			Resolution: domainvideo.Resolution(saleResolution), AspectRatio: domainvideo.AspectRatio(input.AspectRatio),
+			AudioMode: domainvideo.AudioMode(input.AudioMode), OutputCount: input.OutputCount,
+			Inputs: append([]domainvideo.Input(nil), input.Inputs...),
+		}
+		saleQuote, quoteErr := domainvideo.QuoteNativePricing(domainvideo.NativePricingRequest{
+			Video: saleReq, InputVideoSeconds: input.InputVideoSeconds,
+			ReferenceImageCount: input.ReferenceImageCount, HasInputAudio: input.HasInputAudio,
+		}, customCard)
+		if quoteErr != nil {
+			return QuoteSimulationResult{}, errs.WithDetails(
+				errs.New(409, errs.CodeVideoRoutePriceUnavailable, "video route custom sale pricing does not cover the requested parameters"),
+				map[string]any{"reason": quoteErr.Error(), "candidates": result.Candidates},
+			)
+		}
+		parsedSell, parseErr := decimal.NewFromString(saleQuote.CNY)
+		if parseErr != nil {
+			return QuoteSimulationResult{}, errs.Internal("invalid custom video sale quote")
+		}
+		sellCNY = parsedSell
+	default:
+		multiplier, parseErr := decimal.NewFromString(routePricing.MarkupMultiplier)
+		if parseErr != nil || !multiplier.GreaterThan(decimal.Zero) {
+			multiplier = decimal.NewFromInt(1)
+		}
+		sellCNY = highest.Mul(multiplier).Round(5)
+		markupMultiplier = multiplier.StringFixed(5)
 	}
 	cnyPerPoint, err := parsePositivePointDecimal(contextValue.CNYPerPoint, "cny_per_point")
 	if err != nil {
@@ -192,14 +246,46 @@ func (s *Service) SimulateRouteQuote(ctx context.Context, input QuoteSimulationR
 		return QuoteSimulationResult{}, err
 	}
 	step := decimal.NewFromInt(int64(result.RoundingStepPoints))
-	unit := highest.Div(cnyPerPoint).Div(step).Ceil().Mul(step)
+	unit := sellCNY.Div(cnyPerPoint).Div(step).Ceil().Mul(step)
 	if unit.LessThan(minimum) {
 		unit = minimum
 	}
-	result.HighestCNY = highest.StringFixed(5)
+	result.HighestCostCNY = highest.StringFixed(5)
+	result.HighestCNY = sellCNY.StringFixed(5)
+	result.SellCNY = sellCNY.StringFixed(5)
+	result.PricingMode = routePricing.Mode
+	result.MarkupMultiplier = markupMultiplier
 	result.UnitPoints = unit.StringFixed(5)
 	result.TotalPoints = unit.Mul(decimal.NewFromInt(int64(input.OutputCount))).StringFixed(5)
 	return result, nil
+}
+
+func customRateCardHasResolution(card domainvideo.RateCard, resolution string) bool {
+	res := domainvideo.Resolution(strings.ToLower(strings.TrimSpace(resolution)))
+	switch card.PricingSchema {
+	case domainvideo.PricingSchemaBailianPerSecond:
+		if card.Bailian == nil {
+			return false
+		}
+		_, ok := card.Bailian.Resolutions[res]
+		return ok
+	case domainvideo.PricingSchemaSeedanceTokenV1:
+		if card.Seedance == nil {
+			return false
+		}
+		_, ok := card.Seedance.Resolutions[res]
+		return ok
+	case domainvideo.PricingSchemaMiniMaxH3SecondV1:
+		if card.MiniMaxH3 == nil {
+			return false
+		}
+		_, ok := card.MiniMaxH3.Resolutions[res]
+		return ok
+	case domainvideo.PricingSchemaGasicPerTaskV1:
+		return card.Gasic != nil
+	default:
+		return false
+	}
 }
 
 func evaluateRouteQuoteCandidate(input QuoteSimulationRequest, candidate RouteQuoteCandidate) (QuoteSimulationCandidate, decimal.Decimal, error) {

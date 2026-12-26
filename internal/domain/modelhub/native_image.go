@@ -137,7 +137,15 @@ func nativeCandidateRequest(c ProviderCandidate, req ResolveRequest) (Normalized
 			return NormalizedGenerationRequest{}, err
 		}
 	}
-	err = nativeimage.ValidateRequest(*cfg.Profile, nativeimage.ValidationRequest{Operation: NativeOperation(req.Operation, req.ReferenceImageCount), Prompt: "validation", Size: size, AspectRatio: aspectRatio, OutputFormat: req.OutputFormat, Background: req.Background, Count: req.RequestedOutputImageCount, ReferenceCount: req.ReferenceImageCount, Options: options})
+	op := NativeOperation(req.Operation, req.ReferenceImageCount)
+	validationCount := req.RequestedOutputImageCount
+	if op != nativeimage.OperationLayerDecomposition && validationCount > cfg.Profile.MaxOutputImages {
+		// Multi-image requests beyond a single upstream request's native batch cap
+		// are split into concurrent per-request chunks by the worker fanout executor;
+		// the platform-wide task limit is enforced in resolveNativeRoute.
+		validationCount = cfg.Profile.MaxOutputImages
+	}
+	err = nativeimage.ValidateRequest(*cfg.Profile, nativeimage.ValidationRequest{Operation: op, Prompt: "validation", Size: size, AspectRatio: aspectRatio, OutputFormat: req.OutputFormat, Background: req.Background, Count: validationCount, ReferenceCount: req.ReferenceImageCount, Options: options})
 	return NormalizedGenerationRequest{OutboundSize: size}, err
 }
 func nativeCapabilityCNYPerPoint(route RouteModelConfig, routing ModelRoutingSnapshot, value string) string {
@@ -296,6 +304,9 @@ func (r *Resolver) resolveNativeRoute(req ResolveRequest, route RouteModelConfig
 		}
 	}
 	partial.MaxOutputImageCount = r.cfg.GenerationLimits.MaxImageCount
+	if partial.MaxOutputImageCount <= 0 {
+		partial.MaxOutputImageCount = 5
+	}
 	partial.MaxReferenceImageCount = r.cfg.GenerationLimits.ReferenceImageMaxCount
 	if req.ReferenceImageCount > partial.MaxReferenceImageCount || req.RequestedOutputImageCount > partial.MaxOutputImageCount {
 		return partial, errs.BadRequest("image count exceeds platform limits")
