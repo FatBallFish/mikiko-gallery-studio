@@ -946,10 +946,23 @@ func (s *Service) executeResolvedTask(ctx context.Context, task domainimagetask.
 			return domainimagetask.ExecuteResult{}, fmt.Errorf("persist upstream start before submission: %w", markerErr)
 		}
 		openAIFormat := strings.EqualFold(candidate.Provider, string(provider.ProviderTypeOpenAI)) || strings.EqualFold(candidate.AdapterType, "openai_compatible")
-		if openAIFormat && normalizedCount(task.OutputImageCount) > 1 {
+		perRequestMax := effectiveCandidateMaxImagesPerRequest(candidate)
+		requestedCount := normalizedCount(task.OutputImageCount)
+		shouldFanout := (openAIFormat && requestedCount > 1) ||
+			(requestedCount > perRequestMax && task.Operation != nativeimage.OperationLayerDecomposition)
+		if shouldFanout {
 			progress, progressErr := s.executeOpenAIFanout(ctx, providerClient, candidate, task, providerReq)
 			attemptFinished := s.nowUTC()
 			if progressErr != nil {
+				if modelhub.IsNativeImageCandidate(candidate) && nativeSubmissionUncertain(progressErr) {
+					task = s.decorateTaskProvider(task, candidate)
+					if len(progress.Attempts) > 0 {
+						task.Attempts = append(task.Attempts, progress.Attempts...)
+					} else {
+						task.Attempts = append(task.Attempts, buildProviderAttempt(candidate, domainimagetask.StatusFailed, progressErr, attemptStarted, attemptFinished))
+					}
+					return s.rejectUncertainSubmission(ctx, task, owner)
+				}
 				task.UpstreamStartedAt = nil
 				task = s.decorateTaskProvider(task, candidate)
 				if len(progress.Attempts) > 0 {
@@ -1169,7 +1182,7 @@ func (s *Service) executeOpenAIFanout(ctx context.Context, client provider.Image
 	}
 
 	count := normalizedCount(req.OutputImageCount)
-	chunks := splitOutputImageCount(count, candidate.MaxImageCount)
+	chunks := splitOutputImageCount(count, effectiveCandidateMaxImagesPerRequest(candidate))
 	progress := openAIFanoutProgress{
 		Results:  make([]provider.ImageResult, 0, count),
 		Failures: make([]error, 0),
@@ -1549,7 +1562,7 @@ func (s *Service) executeProviderRequest(ctx context.Context, client provider.Im
 	}
 
 	count := normalizedCount(req.OutputImageCount)
-	chunks := splitOutputImageCount(count, candidate.MaxImageCount)
+	chunks := splitOutputImageCount(count, effectiveCandidateMaxImagesPerRequest(candidate))
 	if len(chunks) == 1 {
 		return call(ctx, req)
 	}
@@ -3412,6 +3425,21 @@ func normalizedCount(value int) int {
 		return 1
 	}
 	return value
+}
+
+func effectiveCandidateMaxImagesPerRequest(candidate modelhub.ProviderCandidate) int {
+	limit := candidate.MaxImageCount
+	if limit <= 0 {
+		limit = 1
+	}
+	if modelhub.IsNativeImageCandidate(candidate) {
+		if cfg, err := modelhub.NativeConfig(candidate); err == nil && cfg.Profile != nil && cfg.Profile.MaxOutputImages > 0 {
+			if cfg.Profile.MaxOutputImages < limit {
+				limit = cfg.Profile.MaxOutputImages
+			}
+		}
+	}
+	return limit
 }
 
 func splitOutputImageCount(total, maxPerRequest int) []int {

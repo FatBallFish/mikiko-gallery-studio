@@ -58,20 +58,21 @@ type RateCardSummary struct {
 }
 
 type RouteConfigSummary struct {
-	RouteModelID               int64          `json:"route_model_id"`
-	RouteCode                  string         `json:"route_code"`
-	RouteName                  string         `json:"route_name"`
-	ConfigVersion              string         `json:"config_version"`
-	CandidateParameterMappings map[string]any `json:"candidate_parameter_mappings"`
-	MinimumTaskPoints          string         `json:"minimum_task_points"`
-	RoundingStepPoints         int            `json:"rounding_step_points"`
-	CandidateCount             int            `json:"candidate_count"`
-	CandidateAccountModelIDs   []int64        `json:"candidate_account_model_ids"`
-	TaskTypes                  []string       `json:"task_types"`
-	VisibleOptions             map[string]any `json:"visible_options"`
-	Defaults                   map[string]any `json:"defaults"`
-	MaxOutputCount             int            `json:"max_output_count"`
-	Enabled                    bool           `json:"enabled"`
+	RouteModelID               int64               `json:"route_model_id"`
+	RouteCode                  string              `json:"route_code"`
+	RouteName                  string              `json:"route_name"`
+	ConfigVersion              string              `json:"config_version"`
+	CandidateParameterMappings map[string]any      `json:"candidate_parameter_mappings"`
+	PricingConfig              *RoutePricingConfig `json:"pricing_config,omitempty"`
+	MinimumTaskPoints          string              `json:"minimum_task_points"`
+	RoundingStepPoints         int                 `json:"rounding_step_points"`
+	CandidateCount             int                 `json:"candidate_count"`
+	CandidateAccountModelIDs   []int64             `json:"candidate_account_model_ids"`
+	TaskTypes                  []string            `json:"task_types"`
+	VisibleOptions             map[string]any      `json:"visible_options"`
+	Defaults                   map[string]any      `json:"defaults"`
+	MaxOutputCount             int                 `json:"max_output_count"`
+	Enabled                    bool                `json:"enabled"`
 }
 
 type Impact struct {

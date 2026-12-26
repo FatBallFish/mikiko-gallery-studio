@@ -34,8 +34,8 @@ export function PricingPage({ onFeedback }: { onFeedback?: (title: string, detai
           </div>
           <div className="a-panel" style={{ boxShadow: 'none', padding: 15 }}>
             <div className="a-hint">视频价格</div>
-            <strong style={{ fontSize: 15 }}>按原生费率推导</strong>
-            <div className="a-hint" style={{ marginTop: 5 }}>候选厂商原生费率 + 最高成本 + 全局汇率 + 最低积分 / 取整步长。</div>
+            <strong style={{ fontSize: 15 }}>成本与售价分离</strong>
+            <div className="a-hint" style={{ marginTop: 5 }}>真实账号填上游成本；路由层独立配置成本加成倍率或各分辨率销售单价，再应用保底最低积分与取整步长。</div>
           </div>
           <div className="a-panel" style={{ boxShadow: 'none', padding: 15 }}>
             <div className="a-hint">缺价阻断</div>

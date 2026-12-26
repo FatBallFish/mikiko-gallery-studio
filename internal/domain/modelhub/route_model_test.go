@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/fatballfish/pic-gallery/internal/config"
+	"github.com/fatballfish/pic-gallery/internal/domain/nativeimage"
 	"github.com/fatballfish/pic-gallery/pkg/errs"
 )
 
@@ -1333,5 +1334,67 @@ func TestResolutionPartitionedRouteDispatches1KToLowAnd2K4KToMediumHigh(t *testi
 		if err != nil || len(resHiWorker.Providers) != 2 || resHiWorker.Providers[0].AccountModelID != 201 || resHiWorker.Providers[1].AccountModelID != 202 {
 			t.Fatalf("expected worker %s to route strictly to High/Medium [201 202], got %+v err=%v", tier, resHiWorker.Providers, err)
 		}
+	}
+}
+
+func TestCandidatePerRequestMaxImageCountDoesNotClampUserTaskLimit(t *testing.T) {
+	// Setting MaxImageCount=1 on real models limits only each upstream request's
+	// batch size; users can still request up to GenerationLimits.MaxImageCount
+	// images per task (both OpenAI-compatible and native models like Seedream).
+	snapshot := ModelRoutingSnapshot{
+		RouteModels: []RouteModelConfig{
+			{ID: 1, Code: "gpt-image-2", Name: "GPT Image 2", Visibility: "public", Enabled: true},
+			{ID: 2, Code: "seedream-5-0", Name: "Seedream 5.0", Visibility: "public", Enabled: true},
+		},
+		Prices: []RoutePriceConfig{
+			{RouteModelID: 1, TaskType: "text_to_image", BaseResolution: "1k", BasePoints: "20.00000", Enabled: true},
+		},
+		ProviderModels: []ProviderCandidate{
+			{
+				AccountModelID: 10, AdapterType: "openai_compatible", ModelCode: "gpt-image-2",
+				SupportedTaskTypes: []string{"text_to_image"}, SupportedBaseResolution: []string{"1k"},
+				SizeModes: []string{SizeModeRatio}, SupportedAspectRatios: []string{"1:1"},
+				Quality: []string{"auto"}, OutputFormat: []string{"png"}, Moderation: []string{"auto"},
+				MaxImageCount: 1, HealthStatus: "enabled",
+			},
+			{
+				AccountModelID: 20, AdapterType: nativeimage.AdapterSeedream, ModelCode: "doubao-seedream-5-0-flash-260915",
+				MaxImageCount: 1, HealthStatus: "enabled",
+			},
+		},
+		Candidates: []RouteCandidateConfig{
+			{RouteModelID: 1, AccountModelID: 10, Priority: 1, Weight: 100, Enabled: true},
+			{RouteModelID: 2, AccountModelID: 20, Priority: 1, Weight: 100, Enabled: true},
+		},
+	}
+
+	resolver := NewResolver(config.Config{
+		Billing:          config.BillingConfig{CNYPerPoint: "0.01"},
+		GenerationLimits: config.GenerationLimitsConfig{MaxImageCount: 5, ReferenceImageMaxCount: 4},
+	})
+	resolver.SetModelRoutingSource(staticRoutingSource{snapshot: snapshot})
+
+	visible, err := resolver.ListVisibleRouteModels(context.Background(), nil, nil)
+	if err != nil || len(visible) != 2 {
+		t.Fatalf("ListVisibleRouteModels: len=%d err=%v", len(visible), err)
+	}
+	for _, item := range visible {
+		if item.MaxOutputImageCount != 5 {
+			t.Fatalf("route %s MaxOutputImageCount = %d, want 5 (platform limit, not candidate n=1)", item.Code, item.MaxOutputImageCount)
+		}
+	}
+
+	// Both GPT and Seedream must accept 4 images in a single task request (worker fans out n=1 x 4).
+	resGPT, err := resolver.ResolveContext(context.Background(), ResolveRequest{
+		RouteModelCode: "gpt-image-2", TaskType: "text_to_image", SizeMode: SizeModeRatio, AspectRatio: "1:1", BaseResolution: "1k", RequestedOutputImageCount: 4,
+	})
+	if err != nil || len(resGPT.Providers) != 1 || resGPT.Providers[0].MaxImageCount != 1 {
+		t.Fatalf("resolve GPT 4 images: err=%v providers=%+v", err, resGPT.Providers)
+	}
+	resSeedream, err := resolver.ResolveContext(context.Background(), ResolveRequest{
+		RouteModelCode: "seedream-5-0", TaskType: "text_to_image", Operation: nativeimage.OperationGenerate, RequestedSize: "2K", RequestedOutputImageCount: 4,
+	})
+	if err != nil || len(resSeedream.Providers) != 1 {
+		t.Fatalf("resolve Seedream 4 images: err=%v providers=%+v", err, resSeedream.Providers)
 	}
 }

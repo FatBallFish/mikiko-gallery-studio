@@ -325,6 +325,84 @@ func TestRouteConfigValidatesMinimumPointsAndRoundingStep(t *testing.T) {
 	}
 }
 
+func TestSimulateRouteQuoteSeparatesCostFromMarkupAndCustomSaleRates(t *testing.T) {
+	capability := domainVideoCapabilityMap("720p")
+	capability["task_types"].(map[string]any)["text_to_video"].(map[string]any)["durations"] = map[string]any{"values": []any{2, 5, 10}}
+	capability["task_types"].(map[string]any)["text_to_video"].(map[string]any)["resolutions"] = []any{"480p", "720p", "1080p"}
+	costCard := RateCardSummary{
+		AccountModelID: 39, ProviderCode: "bailian", PricingSchema: "bailian_per_second_v1", RateVersion: 3, Enabled: true,
+		RateConfig: map[string]any{"resolutions": map[string]any{
+			"480p":  map[string]any{"output_second_cny": "0.24", "input_video_second_cny": "0.24"},
+			"720p":  map[string]any{"output_second_cny": "0.48", "input_video_second_cny": "0.48"},
+			"1080p": map[string]any{"output_second_cny": "0.96", "input_video_second_cny": "0.96"},
+		}},
+	}
+	baseStore := func(cfg *RoutePricingConfig) *fakeConfigStore {
+		return &fakeConfigStore{
+			routeContext: RouteQuoteContext{
+				CNYPerPoint:       "0.01",
+				ConversionVersion: "v1",
+				Route: RouteConfigSummary{
+					RouteModelID:       27,
+					ConfigVersion:      "v2",
+					MinimumTaskPoints:  "1.00000",
+					RoundingStepPoints: 1,
+					PricingConfig:      cfg,
+					Enabled:            true,
+				},
+				Candidates: []RouteQuoteCandidate{{
+					RouteCandidateID:  1,
+					AccountModelID:    39,
+					ProviderCode:      "bailian",
+					ModelCode:         "happywan",
+					CapabilityVersion: "cap-v1",
+					Capability:        capability,
+					RateCard:          costCard,
+				}},
+			},
+		}
+	}
+
+	// 1) Cost markup 1.125 (80% cost -> 90% official price) scales linearly across durations and resolutions.
+	markupSvc := NewService(baseStore(&RoutePricingConfig{Mode: RoutePricingModeCostMarkup, MarkupMultiplier: "1.125"}))
+	q5, err := markupSvc.SimulateRouteQuote(t.Context(), QuoteSimulationRequest{
+		RouteModelID: 27, TaskType: "text_to_video", Resolution: "720p", AspectRatio: "16:9", AudioMode: "silent", DurationSeconds: 5, OutputCount: 1,
+	})
+	if err != nil {
+		t.Fatalf("markup 5s quote failed: %v", err)
+	}
+	if q5.HighestCostCNY != "2.40000" || q5.SellCNY != "2.70000" || q5.TotalPoints != "270.00000" {
+		t.Fatalf("unexpected 5s markup quote: cost=%s sell=%s pts=%s", q5.HighestCostCNY, q5.SellCNY, q5.TotalPoints)
+	}
+	q10, err := markupSvc.SimulateRouteQuote(t.Context(), QuoteSimulationRequest{
+		RouteModelID: 27, TaskType: "text_to_video", Resolution: "720p", AspectRatio: "16:9", AudioMode: "silent", DurationSeconds: 10, OutputCount: 1,
+	})
+	if err != nil {
+		t.Fatalf("markup 10s quote failed: %v", err)
+	}
+	if q10.HighestCostCNY != "4.80000" || q10.SellCNY != "5.40000" || q10.TotalPoints != "540.00000" {
+		t.Fatalf("unexpected 10s markup quote: cost=%s sell=%s pts=%s", q10.HighestCostCNY, q10.SellCNY, q10.TotalPoints)
+	}
+
+	// 2) Custom route sale rate card overrides selling price independently from candidate cost card.
+	customSvc := NewService(baseStore(&RoutePricingConfig{
+		Mode:          RoutePricingModeCustomRateCard,
+		PricingSchema: "bailian_per_second_v1",
+		CustomRateConfig: map[string]any{"resolutions": map[string]any{
+			"720p": map[string]any{"output_second_cny": "0.60", "input_video_second_cny": "0.60"},
+		}},
+	}))
+	qCustom, err := customSvc.SimulateRouteQuote(t.Context(), QuoteSimulationRequest{
+		RouteModelID: 27, TaskType: "text_to_video", Resolution: "720p", AspectRatio: "16:9", AudioMode: "silent", DurationSeconds: 5, OutputCount: 1,
+	})
+	if err != nil {
+		t.Fatalf("custom rate quote failed: %v", err)
+	}
+	if qCustom.HighestCostCNY != "2.40000" || qCustom.SellCNY != "3.00000" || qCustom.TotalPoints != "300.00000" {
+		t.Fatalf("unexpected custom rate quote: cost=%s sell=%s pts=%s", qCustom.HighestCostCNY, qCustom.SellCNY, qCustom.TotalPoints)
+	}
+}
+
 func TestSaveCapabilityAcceptsRequiredFrameInputs(t *testing.T) {
 	store := &fakeConfigStore{}
 	service := NewService(store)

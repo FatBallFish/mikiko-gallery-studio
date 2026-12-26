@@ -3,6 +3,7 @@ import { Calculator, Lock, Sparkles, TrendingDown, TrendingUp } from 'lucide-rea
 import type {
   AdminVideoRateCard,
   AdminVideoRouteConfig,
+  AdminVideoRoutePricingConfig,
   ConfigItem,
   ImagePricingConfig,
   ImagePricingOperation,
@@ -252,12 +253,13 @@ export function RouteProfitCalculatorPanel({
   imagePricing,
   legacyPrices = [],
   videoConfig,
+  videoPricingOverride,
   minimumTaskPointsOverride,
   roundingStepPointsOverride,
   videoMappingsOverride,
   rateCards = [],
   onApplyRecommendedImagePricing,
-  onApplyRecommendedVideoMinPoints,
+  onApplyRecommendedVideoMarkup,
 }: {
   route?: RouteModel
   mediaType?: 'image' | 'video'
@@ -267,12 +269,13 @@ export function RouteProfitCalculatorPanel({
   imagePricing?: ImagePricingConfig | null
   legacyPrices?: RouteModelPrice[]
   videoConfig?: AdminVideoRouteConfig
+  videoPricingOverride?: AdminVideoRoutePricingConfig
   minimumTaskPointsOverride?: string
   roundingStepPointsOverride?: string
   videoMappingsOverride?: Array<{ candidateID: string; routeResolution: string; nativeResolution: string }>
   rateCards?: AdminVideoRateCard[]
   onApplyRecommendedImagePricing?: (nextPricing: ImagePricingConfig) => void
-  onApplyRecommendedVideoMinPoints?: (nextMinPoints: string) => void
+  onApplyRecommendedVideoMarkup?: (nextMarkupMultiplier: string) => void
 }) {
   const media = route?.media_type === 'video' ? 'video' : 'image'
   const [cnyPerPoint, setCnyPerPoint] = useState<string>(cachedGlobalCnyPerPoint ?? DEFAULT_GLOBAL_CNY_PER_POINT)
@@ -411,6 +414,7 @@ export function RouteProfitCalculatorPanel({
     let points = 0
     let revenueCny = 0
     let sourceLabel = ''
+    let floorTriggered = false
 
     if (media === 'image') {
       const rev = estimateImageRouteRevenue({
@@ -426,19 +430,57 @@ export function RouteProfitCalculatorPanel({
       revenueCny = rev.revenueCny
       sourceLabel = rev.sourceLabel
     } else {
+      const activePricing = videoPricingOverride ?? videoConfig?.pricing_config
       const minPts = Number(minimumTaskPointsOverride ?? videoConfig?.minimum_task_points ?? 0)
       const stepPts = Math.max(1, Number(roundingStepPointsOverride ?? videoConfig?.rounding_step_points ?? 1))
-      const rawPts = pointRate > 0 ? maxCostCny / pointRate : 0
-      const floored = Math.max(rawPts, minPts)
-      points = floored > 0 ? Math.ceil(floored / stepPts) * stepPts : 0
+      let sellCny = maxCostCny
+      if (activePricing?.mode === 'custom_rate_card' && activePricing.pricing_schema && activePricing.custom_rate_config) {
+        const syntheticRate = {
+          id: 0,
+          account_model_id: 0,
+          currency: 'CNY',
+          rate_version: 1,
+          source_reference: '',
+          effective_at: '',
+          enabled: true,
+          provider_code:
+            activePricing.pricing_schema === 'seedance_token_v1'
+              ? 'seedance'
+              : activePricing.pricing_schema === 'minimax_h3_second_v1'
+                ? 'minimax'
+                : activePricing.pricing_schema === 'gasic_per_task_v1'
+                  ? 'gasic'
+                  : 'bailian',
+          pricing_schema: activePricing.pricing_schema,
+          rate_config: activePricing.custom_rate_config,
+        } as unknown as AdminVideoRateCard
+        const customEst = estimateVideoCandidateCostCny({
+          rate: syntheticRate,
+          nativeResolution: vidRes,
+          durationSec: Math.max(1, Number(vidDuration) || 5),
+          refImages: Number(vidRefImages) || 0,
+          inputVideoSec: Number(vidInputSec) || 0,
+        })
+        sellCny = customEst.costCny
+        sourceLabel = `自定义销售单价 (${customEst.note}) · 保底 ${minPts} 积分`
+      } else {
+        const markup = Number(activePricing?.markup_multiplier || 1)
+        const safeMarkup = Number.isFinite(markup) && markup > 0 ? markup : 1
+        sellCny = maxCostCny * safeMarkup
+        sourceLabel = `成本 ×${Number(safeMarkup.toFixed(4))} 售价折算 · 保底 ${minPts} 积分 (步长 ${stepPts})`
+      }
+      const rawPts = pointRate > 0 ? sellCny / pointRate : 0
+      const ceiledPts = rawPts > 0 ? Math.ceil(rawPts / stepPts) * stepPts : 0
+      floorTriggered = minPts > ceiledPts && ceiledPts > 0
+      points = Math.max(ceiledPts, minPts)
       revenueCny = points * pointRate
-      sourceLabel = `原生最高成本折算 + 最低 ${minPts} 积分兜底 (步长 ${stepPts})`
     }
 
     const netProfitCny = revenueCny - maxCostCny
     const marginPct = revenueCny > 0 ? (netProfitCny / revenueCny) * 100 : maxCostCny > 0 ? -100 : 0
     const recommendedRevenueCny = desiredMargin < 0.99 ? maxCostCny / (1 - desiredMargin) : maxCostCny * 20
     const recommendedPoints = pointRate > 0 ? Math.ceil(recommendedRevenueCny / pointRate) : 0
+    const recommendedMarkup = desiredMargin < 0.99 ? 1 / (1 - desiredMargin) : 20
 
     return {
       evalRows,
@@ -447,10 +489,12 @@ export function RouteProfitCalculatorPanel({
       points,
       revenueCny,
       sourceLabel,
+      floorTriggered,
       netProfitCny,
       marginPct,
       recommendedRevenueCny,
       recommendedPoints,
+      recommendedMarkup,
     }
   }, [
     activeCandidates,
@@ -473,8 +517,10 @@ export function RouteProfitCalculatorPanel({
     vidRes,
     videoConfig?.candidate_parameter_mappings,
     videoConfig?.minimum_task_points,
+    videoConfig?.pricing_config,
     videoConfig?.rounding_step_points,
     videoMappingsOverride,
+    videoPricingOverride,
   ])
 
   const isLoss = analysis.revenueCny < analysis.maxCostCny - 0.00001
@@ -754,10 +800,21 @@ export function RouteProfitCalculatorPanel({
               按 {Math.round(desiredMargin * 100)}% 目标毛利率反推建议价
             </span>
             <strong className="a-num text-base font-bold text-[var(--a-ink)]">
-              建议 ≥ {analysis.recommendedPoints} 积分{' '}
-              <span className="text-xs font-normal text-[var(--a-ink-3)]">
-                (¥{formatMoney(analysis.recommendedRevenueCny)})
-              </span>
+              {media === 'video' ? (
+                <>
+                  建议倍率 ×{analysis.recommendedMarkup.toFixed(4)}{' '}
+                  <span className="text-xs font-normal text-[var(--a-ink-3)]">
+                    (本档 ≈ {analysis.recommendedPoints} 积分 / ¥{formatMoney(analysis.recommendedRevenueCny)})
+                  </span>
+                </>
+              ) : (
+                <>
+                  建议 ≥ {analysis.recommendedPoints} 积分{' '}
+                  <span className="text-xs font-normal text-[var(--a-ink-3)]">
+                    (¥{formatMoney(analysis.recommendedRevenueCny)})
+                  </span>
+                </>
+              )}
             </strong>
           </div>
           {media === 'image' && onApplyRecommendedImagePricing ? (
@@ -770,21 +827,26 @@ export function RouteProfitCalculatorPanel({
               <Sparkles className="size-3.5" />
               一键生成 1K/2K/4K 建议售价
             </Button>
-          ) : media === 'video' && onApplyRecommendedVideoMinPoints ? (
+          ) : media === 'video' && onApplyRecommendedVideoMarkup ? (
             <Button
               variant="primary"
               size="sm"
-              disabled={!activeCandidates.length || analysis.recommendedPoints <= 0}
-              onClick={() => onApplyRecommendedVideoMinPoints(String(analysis.recommendedPoints))}
+              disabled={!activeCandidates.length}
+              onClick={() => onApplyRecommendedVideoMarkup(analysis.recommendedMarkup.toFixed(4))}
             >
               <Sparkles className="size-3.5" />
-              填入建议最低任务积分 ({analysis.recommendedPoints})
+              一键应用成本加价倍率 (×{analysis.recommendedMarkup.toFixed(4)})
             </Button>
           ) : (
             <span className="text-[11px] text-[var(--a-ink-3)]">
-              在路由价格编辑抽屉中可一键套用该反推建议价
+              在路由报价编辑抽屉中可一键套用该成本加价倍率
             </span>
           )}
+          {media === 'video' && analysis.floorTriggered ? (
+            <span className="text-[11px] text-[var(--a-warn)]">
+              提示：当前最低任务积分高于本档折算价，短片会被强制拉高；建议将最低积分设为 1，改用成本倍率统一定价。
+            </span>
+          ) : null}
         </div>
       </div>
 

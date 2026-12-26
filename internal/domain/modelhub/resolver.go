@@ -263,7 +263,11 @@ func (r *Resolver) visibleNativeImageCapability(route RouteModelConfig, routing 
 		sizeModes = []string{"ratio"}
 		aspectRatios = append([]string(nil), p.AspectRatios...)
 	}
-	return VisibleRouteModelTaskCapability{NativeImageLayerUnavailableReason: nativeRouteLayerUnavailableReason(route, routing), NativeImageLayerPricingConfirmed: nativeRouteLayerPricingConfirmed(route, routing), NativeImageProfile: p, SizeModes: sizeModes, AspectRatios: aspectRatios, BaseResolution: nativePricedResolutions(route, p, taskType), OutputFormat: p.OutputFormats, Quality: []string{"auto"}, Moderation: []string{"auto"}, MaxOutputImageCount: min(p.MaxOutputImages, r.cfg.GenerationLimits.MaxImageCount), MaxReferenceImageCount: maxReferences, SupportsCustomSize: containsString(p.SizeModes, "dimensions")}
+	maxOutputImages := r.cfg.GenerationLimits.MaxImageCount
+	if maxOutputImages <= 0 {
+		maxOutputImages = p.MaxOutputImages
+	}
+	return VisibleRouteModelTaskCapability{NativeImageLayerUnavailableReason: nativeRouteLayerUnavailableReason(route, routing), NativeImageLayerPricingConfirmed: nativeRouteLayerPricingConfirmed(route, routing), NativeImageProfile: p, SizeModes: sizeModes, AspectRatios: aspectRatios, BaseResolution: nativePricedResolutions(route, p, taskType), OutputFormat: p.OutputFormats, Quality: []string{"auto"}, Moderation: []string{"auto"}, MaxOutputImageCount: maxOutputImages, MaxReferenceImageCount: maxReferences, SupportsCustomSize: containsString(p.SizeModes, "dimensions")}
 }
 
 func containsNativeOperation(operations []nativeimage.Operation, operation nativeimage.Operation) bool {
@@ -528,6 +532,9 @@ func (r *Resolver) visibleRouteModelLimits(routeModel RouteModelConfig, routing 
 		if unionMaxHeight > maxHeight {
 			maxHeight = unionMaxHeight
 		}
+	}
+	if hasCandidate && r.cfg.GenerationLimits.MaxImageCount > 0 {
+		maxOutputCount = r.cfg.GenerationLimits.MaxImageCount
 	}
 	result := VisibleRouteModelTaskCapability{
 		BaseResolution: sortedSet(baseResolution), Quality: sortedSet(quality), SizeModes: sortedSet(sizeModes), AspectRatios: sortedSet(ratios), PixelSizes: sortedSet(pixelSizes),

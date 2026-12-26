@@ -27,7 +27,11 @@ type QuoteResult struct {
 	EstimatedPoints       string                                `json:"estimated_points"`
 	MaxReservedPoints     string                                `json:"max_reserved_points"`
 	HighestAccountModelID int64                                 `json:"highest_account_model_id"`
+	HighestCostCNY        string                                `json:"highest_cost_cny,omitempty"`
 	HighestCNY            string                                `json:"highest_cny"`
+	SellCNY               string                                `json:"sell_cny,omitempty"`
+	PricingMode           string                                `json:"pricing_mode,omitempty"`
+	MarkupMultiplier      string                                `json:"markup_multiplier,omitempty"`
 	CNYPerPoint           string                                `json:"cny_per_point"`
 	ConversionVersion     string                                `json:"conversion_version"`
 	MinimumTaskPoints     string                                `json:"minimum_task_points"`
@@ -77,8 +81,11 @@ func (s *Service) Quote(ctx context.Context, routeModelID int64, request domainv
 	versionPayload, err := json.Marshal(struct {
 		ConfigVersion     string                                `json:"config_version"`
 		ConversionVersion string                                `json:"conversion_version"`
+		PricingMode       string                                `json:"pricing_mode,omitempty"`
+		MarkupMultiplier  string                                `json:"markup_multiplier,omitempty"`
+		SellCNY           string                                `json:"sell_cny,omitempty"`
 		Candidates        []adminvideo.QuoteSimulationCandidate `json:"candidates"`
-	}{simulation.ConfigVersion, simulation.ConversionVersion, simulation.Candidates})
+	}{simulation.ConfigVersion, simulation.ConversionVersion, simulation.PricingMode, simulation.MarkupMultiplier, simulation.SellCNY, simulation.Candidates})
 	if err != nil {
 		return QuoteResult{}, errs.Internal("build video price version")
 	}
@@ -86,7 +93,9 @@ func (s *Service) Quote(ctx context.Context, routeModelID int64, request domainv
 	return QuoteResult{
 		SchemaVersion: 2, QuoteMode: "route_candidate_max_fixed", PriceVersion: "native-" + hex.EncodeToString(digest[:8]),
 		UnitPoints: simulation.UnitPoints, EstimatedPoints: simulation.TotalPoints, MaxReservedPoints: simulation.TotalPoints,
-		HighestAccountModelID: simulation.HighestAccountModelID, HighestCNY: simulation.HighestCNY,
+		HighestAccountModelID: simulation.HighestAccountModelID, HighestCostCNY: simulation.HighestCostCNY,
+		HighestCNY: simulation.HighestCNY, SellCNY: simulation.SellCNY,
+		PricingMode: simulation.PricingMode, MarkupMultiplier: simulation.MarkupMultiplier,
 		CNYPerPoint: simulation.CNYPerPoint, ConversionVersion: simulation.ConversionVersion,
 		MinimumTaskPoints: simulation.MinimumTaskPoints, RoundingStepPoints: simulation.RoundingStepPoints,
 		CandidateQuotes: append([]adminvideo.QuoteSimulationCandidate(nil), simulation.Candidates...),

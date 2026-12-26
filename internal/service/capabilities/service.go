@@ -106,6 +106,11 @@ func (s *Service) ListForGroups(ctx context.Context, groupCodes []string) (Respo
 	cfg := s.cfg
 	if s.billing != nil {
 		cfg.Billing = s.billing.CurrentBillingConfig(ctx)
+		if genResolver, ok := s.billing.(interface {
+			CurrentGenerationLimits(context.Context, config.GenerationLimitsConfig) config.GenerationLimitsConfig
+		}); ok {
+			cfg.GenerationLimits = genResolver.CurrentGenerationLimits(ctx, cfg.GenerationLimits)
+		}
 	}
 	resolver := modelhub.NewResolver(cfg)
 	if s.routing != nil {

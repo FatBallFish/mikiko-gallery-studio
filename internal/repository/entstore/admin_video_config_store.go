@@ -191,12 +191,14 @@ func (s *AdminVideoStore) GetVideoRouteQuoteContext(ctx context.Context, routeMo
 	}
 	result := adminvideo.RouteQuoteContext{Route: adminvideo.RouteConfigSummary{RouteModelID: routeModelID}}
 	if config != nil {
+		pricingCfg, cleanVisible := extractRoutePricingConfig(config.VisibleOptions)
 		result.Route.ConfigVersion = config.ConfigVersion
 		result.Route.CandidateParameterMappings = deepCloneAnyMap(config.CandidateParameterMappings)
+		result.Route.PricingConfig = pricingCfg
 		result.Route.MinimumTaskPoints = config.MinimumTaskPoints
 		result.Route.RoundingStepPoints = config.RoundingStepPoints
 		result.Route.TaskTypes = append([]string(nil), config.TaskTypes...)
-		result.Route.VisibleOptions = deepCloneAnyMap(config.VisibleOptions)
+		result.Route.VisibleOptions = cleanVisible
 		result.Route.Defaults = deepCloneAnyMap(config.Defaults)
 		result.Route.MaxOutputCount = config.MaxOutputCount
 		result.Route.Enabled = config.Enabled
@@ -332,8 +334,7 @@ func (s *AdminVideoStore) SaveRouteConfig(ctx context.Context, input adminvideo.
 
 func saveVideoRouteConfig(ctx context.Context, client *repoent.Client, input adminvideo.RouteConfigWrite) (adminvideo.RouteConfigSummary, error) {
 	row, err := client.VideoRouteConfig.Query().Where(videorouteconfig.RouteModelIDEQ(input.RouteModelID), videorouteconfig.DeletedAtIsNil()).Only(ctx)
-	visible := cloneAnyMap(input.VisibleOptions)
-	delete(visible, "combinations")
+	visible := embedRoutePricingConfig(input.VisibleOptions, input.PricingConfig)
 	if repoent.IsNotFound(err) {
 		if input.ExpectedVersion != "" {
 			return adminvideo.RouteConfigSummary{}, errs.New(409, errs.CodeConflict, "video route config version conflict")
@@ -348,7 +349,52 @@ func saveVideoRouteConfig(ctx context.Context, client *repoent.Client, input adm
 	if err != nil {
 		return adminvideo.RouteConfigSummary{}, err
 	}
-	return adminvideo.RouteConfigSummary{RouteModelID: row.RouteModelID, ConfigVersion: row.ConfigVersion, CandidateParameterMappings: deepCloneAnyMap(row.CandidateParameterMappings), MinimumTaskPoints: row.MinimumTaskPoints, RoundingStepPoints: row.RoundingStepPoints, TaskTypes: row.TaskTypes, VisibleOptions: row.VisibleOptions, Defaults: row.Defaults, MaxOutputCount: row.MaxOutputCount, Enabled: row.Enabled}, nil
+	pricingCfg, cleanVisible := extractRoutePricingConfig(row.VisibleOptions)
+	return adminvideo.RouteConfigSummary{RouteModelID: row.RouteModelID, ConfigVersion: row.ConfigVersion, CandidateParameterMappings: deepCloneAnyMap(row.CandidateParameterMappings), PricingConfig: pricingCfg, MinimumTaskPoints: row.MinimumTaskPoints, RoundingStepPoints: row.RoundingStepPoints, TaskTypes: row.TaskTypes, VisibleOptions: cleanVisible, Defaults: row.Defaults, MaxOutputCount: row.MaxOutputCount, Enabled: row.Enabled}, nil
+}
+
+const routePricingConfigStorageKey = "pricing_config"
+
+func extractRoutePricingConfig(visible map[string]any) (*adminvideo.RoutePricingConfig, map[string]any) {
+	clean := deepCloneAnyMap(visible)
+	delete(clean, "combinations")
+	raw, exists := clean[routePricingConfigStorageKey]
+	delete(clean, routePricingConfigStorageKey)
+	if !exists || raw == nil {
+		def := adminvideo.DefaultRoutePricingConfig()
+		return &def, clean
+	}
+	payload, err := json.Marshal(raw)
+	if err != nil {
+		def := adminvideo.DefaultRoutePricingConfig()
+		return &def, clean
+	}
+	var decoded adminvideo.RoutePricingConfig
+	if err := json.Unmarshal(payload, &decoded); err != nil {
+		def := adminvideo.DefaultRoutePricingConfig()
+		return &def, clean
+	}
+	normalized, err := adminvideo.NormalizeRoutePricingConfig(&decoded)
+	if err != nil {
+		def := adminvideo.DefaultRoutePricingConfig()
+		return &def, clean
+	}
+	return &normalized, clean
+}
+
+func embedRoutePricingConfig(visible map[string]any, cfg *adminvideo.RoutePricingConfig) map[string]any {
+	stored := deepCloneAnyMap(visible)
+	delete(stored, "combinations")
+	delete(stored, routePricingConfigStorageKey)
+	if cfg != nil {
+		if payload, err := json.Marshal(cfg); err == nil {
+			var asMap map[string]any
+			if err := json.Unmarshal(payload, &asMap); err == nil && len(asMap) > 0 {
+				stored[routePricingConfigStorageKey] = asMap
+			}
+		}
+	}
+	return stored
 }
 
 func cloneAnyMap(source map[string]any) map[string]any {
