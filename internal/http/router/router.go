@@ -224,12 +224,14 @@ func newNormalMux(api *handlers.API, system *handlers.SystemAPI, corsAllowedOrig
 		mux.HandleFunc("/api/ops/admin/v1/model-routes/", api.HandleAdminModelRouteDetail)
 		mux.HandleFunc("/api/ops/admin/v1/metrics/dashboard", api.HandleAdminDashboard)
 		mux.HandleFunc("/api/ops/admin/v1/monitoring/snapshot", api.HandleAdminMonitoringSnapshot)
+		mux.HandleFunc("/api/ops/admin/v1/monitoring/model-health", api.HandleAdminMonitoringModelHealth)
 		mux.HandleFunc("/api/ops/admin/v1/readiness", api.HandleAdminReadiness)
 		mux.HandleFunc("/api/ops/admin/v1/video/configuration", api.HandleAdminVideoConfiguration)
 		mux.HandleFunc("/api/ops/admin/v1/video-models/", api.HandleAdminVideoRateCards)
 		mux.HandleFunc("/api/ops/admin/v1/video-routes/", api.HandleAdminVideoRouteQuoteSimulation)
 		mux.HandleFunc("/api/ops/admin/v1/video-tasks", api.HandleAdminVideoTasks)
 		mux.HandleFunc("/api/ops/admin/v1/video-tasks/", api.HandleAdminVideoTaskDetail)
+		mux.HandleFunc("/api/ops/admin/v1/media-processing-jobs:clear-failed", api.HandleAdminClearFailedMediaProcessingJobs)
 		mux.HandleFunc("/api/ops/admin/v1/media-processing-jobs/", api.HandleAdminMediaProcessingJobDetail)
 		mux.HandleFunc("/api/ops/admin/v1/media-policy", api.HandleAdminMediaPolicy)
 		mux.HandleFunc("/api/ops/admin/v1/cashier/overview", api.HandleAdminCashierOverview)
@@ -377,7 +379,9 @@ var supplementalNormalExactRoutes = map[string]map[string]bool{
 	"/api/ops/admin/v1/auth/logout":                     {http.MethodPost: true},
 	"/api/ops/admin/v1/redeem-codes:batch-create":       {http.MethodPost: true},
 	"/api/ops/admin/v1/redeem-codes:export":             {http.MethodPost: true},
-	"/api/ops/admin/v1/monitoring/snapshot":             {http.MethodGet: true},
+	"/api/ops/admin/v1/monitoring/snapshot":              {http.MethodGet: true},
+	"/api/ops/admin/v1/monitoring/model-health":          {http.MethodGet: true},
+	"/api/ops/admin/v1/media-processing-jobs:clear-failed": {http.MethodPost: true},
 	"/api/ops/admin/v1/storage-configs:probe":           {http.MethodPost: true},
 	"/api/ops/admin/v1/video/configuration":             {http.MethodGet: true},
 	"/api/ops/admin/v1/video-tasks":                     {http.MethodGet: true},

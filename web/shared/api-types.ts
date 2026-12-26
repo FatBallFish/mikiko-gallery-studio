@@ -211,6 +211,7 @@ export const API_PATHS = {
     imageReviewUnpublish: '/api/ops/admin/v1/image-reviews/{image_id}:unpublish',
     dashboard: '/api/ops/admin/v1/metrics/dashboard',
     monitoringSnapshot: '/api/ops/admin/v1/monitoring/snapshot',
+    monitoringModelHealth: '/api/ops/admin/v1/monitoring/model-health',
     readiness: '/api/ops/admin/v1/readiness',
     videoConfiguration: '/api/ops/admin/v1/video/configuration',
     videoModelCapability: '/api/ops/admin/v1/model-account-models/{id}/video-capability',
@@ -226,6 +227,7 @@ export const API_PATHS = {
     adminVideoTaskRetryArtifact: '/api/ops/admin/v1/video-tasks/{task_id}:retry-artifact',
     adminVideoTaskRetrySettlement: '/api/ops/admin/v1/video-tasks/{task_id}:retry-settlement',
     mediaProcessingJobRetry: '/api/ops/admin/v1/media-processing-jobs/{job_id}:retry',
+    mediaProcessingJobsClearFailed: '/api/ops/admin/v1/media-processing-jobs:clear-failed',
     mediaPolicy: '/api/ops/admin/v1/media-policy',
     cashierOverview: '/api/ops/admin/v1/cashier/overview',
     cashierPlans: '/api/ops/admin/v1/cashier/plans',
@@ -551,8 +553,59 @@ export type AdminVideoQuoteSimulationResult = {
   rounding_step_points: number; unit_points: string; total_points: string
 }
 export type AdminVideoRouteConfigWrite = { expected_version: string; config_version: string; candidate_parameter_mappings: Record<string, { resolutions?: Record<string, string> }>; pricing_config?: AdminVideoRoutePricingConfig; minimum_task_points: string; rounding_step_points: number; task_types: string[]; visible_options: Record<string, unknown>; defaults: Record<string, unknown>; max_output_count: number; enabled: boolean }
-export type AdminVideoTaskSummary = { id: string; user_id: number; project_id: string; route_model_id: number; route_model_code: string; status: string; settlement_status: string; estimated_points: string; actual_points: string; created_at: string; updated_at: string }
-export type AdminVideoAttempt = { id: string; item_id: string; attempt_no: number; provider_code: string; model_code: string; provider_job_id?: string; status: string; usage_raw: Record<string, unknown>; usage_normalized: Record<string, unknown>; cost_snapshot: Record<string, unknown>; provider_cost: string; error_category?: string; error_code?: string; error_message?: string; started_at?: string; finished_at?: string }
+export type AdminVideoTaskSummary = {
+  id: string
+  user_id: number
+  project_id: string
+  source_channel?: string
+  task_type?: string
+  prompt?: string
+  duration_seconds?: number
+  resolution?: string
+  aspect_ratio?: string
+  generate_audio?: boolean
+  requested_output_count?: number
+  success_output_count?: number
+  route_model_id: number
+  route_model_code: string
+  model_account_id?: number
+  model_account_name?: string
+  model_account_adapter?: string
+  account_model_id?: number
+  upstream_model_code?: string
+  upstream_model_display_name?: string
+  status: string
+  settlement_status: string
+  estimated_points: string
+  actual_points: string
+  started_at?: string | null
+  finished_at?: string | null
+  created_at: string
+  updated_at: string
+}
+export type AdminVideoAttempt = {
+  id: string
+  item_id: string
+  attempt_no: number
+  account_model_id?: number
+  model_account_id?: number
+  model_account_name?: string
+  model_account_adapter?: string
+  account_model_display_name?: string
+  provider_code: string
+  model_code: string
+  provider_job_id?: string
+  status: string
+  usage_raw: Record<string, unknown>
+  usage_normalized: Record<string, unknown>
+  cost_snapshot: Record<string, unknown>
+  provider_cost: string
+  error_category?: string
+  error_code?: string
+  error_message?: string
+  started_at?: string
+  finished_at?: string
+}
 export type AdminVideoTaskDetail = AdminVideoTaskSummary & { pricing_snapshot: Record<string, unknown>; routing_snapshot: Record<string, unknown>; reserved_points: string; items: Array<{ id: string; ordinal: number; status: string; stage: string; result_asset_id?: string; actual_points: string; provider_cost: string; artifact_snapshot: Record<string, unknown>; error_code?: string; error_message?: string; attempts: AdminVideoAttempt[] }> }
 export type AdminVideoTaskPage = { items: AdminVideoTaskSummary[]; next_cursor?: string }
 export type AdminVideoRecovery = { task_id?: string; job_id?: string; recovery: 'artifact' | 'derivative' | 'settlement'; provider_generation_requested: false }
@@ -1457,6 +1510,66 @@ export type AdminMonitoringSnapshot = {
   routes: AdminMonitoringRoute[]
   providers: AdminMonitoringProvider[]
 }
+export type ModelHealthWindow = '5m' | '15m' | '30m' | '60m' | '6h' | '24h' | '48h' | '7d' | 'custom'
+export type ModelHealthDimension = 'account_model' | 'route'
+export type ModelHealthMediaType = 'all' | 'image' | 'video' | 'text'
+export type ModelHealthStatus = 'no_data' | 'healthy' | 'degraded' | 'critical'
+export type ModelHealthBucketCell = {
+  index: number
+  total: number
+  success: number
+  failed: number
+  pending?: number
+  error_rate: number
+  status: ModelHealthStatus
+  top_error?: string
+}
+export type ModelHealthSeries = {
+  key: string
+  media_type: 'image' | 'video' | 'text' | string
+  model_code: string
+  display_name: string
+  account_id?: number
+  account_name?: string
+  adapter_type?: string
+  route_code?: string
+  route_name?: string
+  enabled: boolean
+  total_requests: number
+  success_requests: number
+  failed_requests: number
+  pending_requests?: number
+  error_rate: number
+  status: ModelHealthStatus
+  last_error_code?: string
+  last_error_at?: string | null
+  buckets: ModelHealthBucketCell[]
+}
+export type ModelHealthSummary = {
+  total_models: number
+  active_models: number
+  healthy_models: number
+  degraded_models: number
+  critical_models: number
+  no_data_models: number
+  total_requests: number
+  success_requests: number
+  failed_requests: number
+  overall_error_rate: number
+}
+export type AdminModelHealthReport = {
+  generated_at: string
+  from: string
+  to: string
+  window: ModelHealthWindow | string
+  bucket_minutes: number
+  bucket_count: number
+  bucket_starts: string[]
+  dimension: ModelHealthDimension
+  media_type: ModelHealthMediaType
+  summary: ModelHealthSummary
+  models: ModelHealthSeries[]
+}
 export type AdminDashboardOperations = {
   today_order_count: number
   payment_success_rate: string
@@ -1773,11 +1886,11 @@ export type RedeemCodeBatchCreateRequest = Omit<RedeemCodeCreateRequest, 'code'>
 export type RedeemCodeBatchCreateResult = { items: RedeemCode[]; count: number; batch_id: number }
 export type RedeemCodeExportRequest = { status?: string; code?: string; batch_id?: number }
 export type RedeemCodeExportResult = { items: RedeemCode[]; count: number; filters: RedeemCodeExportRequest }
-export type CallRecordAttempt = { provider?: string; adapter_type?: string; account_model_id?: number | null; model_account_id?: number | null; model_code?: string; status?: string; error?: string; error_code?: string; error_message?: string; error_detail?: Record<string, unknown>; started_at?: string | null; finished_at?: string | null }
+export type CallRecordAttempt = { provider?: string; adapter_type?: string; account_model_id?: number | null; model_account_id?: number | null; model_account_name?: string; account_model_display_name?: string; model_code?: string; status?: string; error?: string; error_code?: string; error_message?: string; error_detail?: Record<string, unknown>; started_at?: string | null; finished_at?: string | null }
 export type ArtifactDiagnostic = { code?: string; stage?: string; attempt?: number; url_host?: string; url_path?: string; http_status?: number; content_type?: string; content_length?: number; bytes_read?: number; duration_ms?: number; storage_config_id?: string; storage_version?: number; retryable: boolean; cause?: string; started_at?: string; finished_at?: string }
 export type ArtifactRecoverySummary = { status: string; attempt_count: number; last_diagnostic?: ArtifactDiagnostic; diagnostics?: ArtifactDiagnostic[] }
 export type CallRecordResultImage = { id: string; image_role?: string; mime_type?: string; width: number; height: number; size_bytes?: number }
-export type CallRecord = { id?: number; task_id: string; prompt?: string; result_images?: CallRecordResultImage[]; user_id: number; api_key_id?: number | null; source_channel: string; task_type: ImageTaskType | string; status: string; provider: string; route_model_code?: string; account_model_id?: number | null; model_account_id?: number | null; upstream_model_code?: string; abstract_model: string; base_resolution: string; quality: string; requested_output_image_count: number; success_output_image_count: number; reference_image_count: number; estimated_points: string; actual_points: string; provider_request_id?: string; provider_cost: string; gross_margin: string; pricing_snapshot?: Record<string, unknown>; upstream_succeeded_at?: string | null; failure_phase?: 'preflight' | 'upstream' | 'artifact_persistence' | string; platform_loss: boolean; artifact_recovery?: ArtifactRecoverySummary; error_code?: string | null; error_message?: string | null; error_detail?: Record<string, unknown>; attempts?: CallRecordAttempt[]; created_at: string; updated_at: string; started_at?: string | null; finished_at?: string | null; attempt_count: number }
+export type CallRecord = { id?: number; task_id: string; prompt?: string; result_images?: CallRecordResultImage[]; user_id: number; api_key_id?: number | null; source_channel: string; task_type: ImageTaskType | string; status: string; provider: string; route_model_code?: string; account_model_id?: number | null; model_account_id?: number | null; model_account_name?: string; model_account_adapter?: string; account_model_display_name?: string; upstream_model_code?: string; abstract_model: string; base_resolution: string; quality: string; requested_output_image_count: number; success_output_image_count: number; reference_image_count: number; estimated_points: string; actual_points: string; provider_request_id?: string; provider_cost: string; gross_margin: string; pricing_snapshot?: Record<string, unknown>; upstream_succeeded_at?: string | null; failure_phase?: 'preflight' | 'upstream' | 'artifact_persistence' | string; platform_loss: boolean; artifact_recovery?: ArtifactRecoverySummary; error_code?: string | null; error_message?: string | null; error_detail?: Record<string, unknown>; attempts?: CallRecordAttempt[]; created_at: string; updated_at: string; started_at?: string | null; finished_at?: string | null; attempt_count: number }
 export type AuditLog = { id: ID; actor: string; action: string; target: string; detail: string; created_at: string; actor_type?: string; actor_id?: string; target_type?: string; target_id?: string; result?: string; metadata?: Record<string, unknown>; ip_addr?: string; user_agent?: string; updated_at?: string }
 export type AdminDashboardQueueItem = { item: string; count: string; detail: string }
 export type AdminDashboard = { operations: AdminDashboardOperations; call_distribution: AdminCallDistribution; metrics: AdminMetric[]; providers: ProviderHealth[]; queue: AdminDashboardQueueItem[]; audit: AuditLog[] }

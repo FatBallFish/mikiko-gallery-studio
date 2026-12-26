@@ -482,6 +482,35 @@ func (a *API) HandleAdminMediaProcessingJobDetail(w http.ResponseWriter, r *http
 	httpx.WriteSuccess(w, r, http.StatusAccepted, map[string]any{"job_id": jobID, "recovery": "derivative", "provider_generation_requested": false})
 }
 
+func (a *API) HandleAdminClearFailedMediaProcessingJobs(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeMethodNotAllowed(w, r)
+		return
+	}
+	admin, appErr := a.requireAdminPermission(r, domainadminauth.PermissionManageModels)
+	if appErr != nil {
+		httpx.WriteError(w, r, appErr)
+		return
+	}
+	if a.adminVideo == nil {
+		httpx.WriteError(w, r, errs.Internal("video administration is unavailable"))
+		return
+	}
+	cleared, err := a.adminVideo.ClearFailedMediaProcessingJobs(r.Context())
+	if err != nil {
+		httpx.WriteError(w, r, normalizeAppError(err))
+		return
+	}
+	a.readinessMu.Lock()
+	a.invalidateReadinessLocked()
+	a.readinessMu.Unlock()
+	if err := a.recordAudit(r, "admin", fmt.Sprintf("%d", admin.AdminID), "media_processing.clear_failed", "media_processing_job", "failed_backlog", map[string]any{"cleared_count": cleared}); err != nil {
+		httpx.WriteError(w, r, normalizeAppError(err))
+		return
+	}
+	httpx.WriteSuccess(w, r, http.StatusOK, map[string]any{"cleared_count": cleared})
+}
+
 func (a *API) HandleAdminMediaPolicy(w http.ResponseWriter, r *http.Request) {
 	if a.adminVideo == nil {
 		httpx.WriteError(w, r, errs.Internal("video administration is unavailable"))

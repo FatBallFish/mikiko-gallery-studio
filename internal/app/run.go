@@ -41,6 +41,7 @@ import (
 	imagetitleservice "github.com/fatballfish/pic-gallery/internal/service/imagetitle"
 	mediaassetservice "github.com/fatballfish/pic-gallery/internal/service/mediaasset"
 	modeladminservice "github.com/fatballfish/pic-gallery/internal/service/modeladmin"
+	modelhealthservice "github.com/fatballfish/pic-gallery/internal/service/modelhealth"
 	objectcleanupservice "github.com/fatballfish/pic-gallery/internal/service/objectcleanup"
 	oidcservice "github.com/fatballfish/pic-gallery/internal/service/oidc"
 	projectservice "github.com/fatballfish/pic-gallery/internal/service/project"
@@ -403,6 +404,7 @@ func runNormalStartupWithOptions(startup apiStartup, options normalStartupOption
 		return err
 	}
 	api.SetAdminVideoService(adminVideoSvc)
+	api.SetModelHealthService(modelhealthservice.NewService(entstore.NewModelHealthStore(client), nil))
 	canvasGenerator := canvasservice.NewTaskGenerator(taskSvc, canvasservice.NewImageBillingEstimator(billingSvc), videoTaskSvc)
 	canvasGenerator.SetReferenceAssets(assetSvc, mediaAssetSvc)
 	canvasGenerator.SetDirectorPresetSource(adminSvc)

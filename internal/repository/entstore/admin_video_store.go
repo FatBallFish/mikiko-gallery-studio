@@ -10,6 +10,7 @@ import (
 
 	repoent "github.com/fatballfish/pic-gallery/internal/repository/ent"
 	"github.com/fatballfish/pic-gallery/internal/repository/ent/configitem"
+	"github.com/fatballfish/pic-gallery/internal/repository/ent/mediaasset"
 	"github.com/fatballfish/pic-gallery/internal/repository/ent/mediaprocessingjob"
 	"github.com/fatballfish/pic-gallery/internal/repository/ent/modelaccount"
 	"github.com/fatballfish/pic-gallery/internal/repository/ent/modelaccountmodel"
@@ -165,15 +166,23 @@ func (s *AdminVideoStore) ListTasks(ctx context.Context, filter adminvideoservic
 		return adminvideoservice.TaskPage{}, err
 	}
 	page := adminvideoservice.TaskPage{Items: []adminvideoservice.TaskSummary{}}
+	matched := make([]*repoent.VideoTask, 0, filter.Limit)
 	for _, row := range rows {
 		if !adminVideoTaskMatchesAttempts(row, filter) {
 			continue
 		}
-		page.Items = append(page.Items, mapAdminVideoTaskSummary(row))
-		if len(page.Items) == filter.Limit {
+		matched = append(matched, row)
+		if len(matched) == filter.Limit {
 			page.NextCursor = row.ID.String()
 			break
 		}
+	}
+	accountByID, modelByID, err := s.loadVideoTaskAccounts(ctx, matched)
+	if err != nil {
+		return adminvideoservice.TaskPage{}, err
+	}
+	for _, row := range matched {
+		page.Items = append(page.Items, mapAdminVideoTaskSummaryWithAccounts(row, accountByID, modelByID))
 	}
 	return page, nil
 }
@@ -206,7 +215,11 @@ func (s *AdminVideoStore) GetTask(ctx context.Context, id uuid.UUID) (adminvideo
 	if err != nil {
 		return adminvideoservice.TaskDetail{}, err
 	}
-	detail := adminvideoservice.TaskDetail{TaskSummary: mapAdminVideoTaskSummary(row), PricingSnapshot: row.PricingSnapshot, RoutingSnapshot: row.RoutingSnapshot, ReservedPoints: row.ReservedPoints, Items: []adminvideoservice.TaskItem{}}
+	accountByID, modelByID, err := s.loadVideoTaskAccounts(ctx, []*repoent.VideoTask{row})
+	if err != nil {
+		return adminvideoservice.TaskDetail{}, err
+	}
+	detail := adminvideoservice.TaskDetail{TaskSummary: mapAdminVideoTaskSummaryWithAccounts(row, accountByID, modelByID), PricingSnapshot: row.PricingSnapshot, RoutingSnapshot: row.RoutingSnapshot, ReservedPoints: row.ReservedPoints, Items: []adminvideoservice.TaskItem{}}
 	for _, item := range row.Edges.Items {
 		mapped := adminvideoservice.TaskItem{ID: item.ID, Ordinal: item.Ordinal, Status: item.Status, Stage: item.Stage, ResultAssetID: item.ResultAssetID, ActualPoints: item.ActualPoints, ProviderCost: item.ProviderCost, ArtifactSnapshot: item.ArtifactSnapshot, Attempts: []adminvideoservice.Attempt{}}
 		if item.ErrorCode != nil {
@@ -216,7 +229,31 @@ func (s *AdminVideoStore) GetTask(ctx context.Context, id uuid.UUID) (adminvideo
 			mapped.ErrorMessage = *item.ErrorMessage
 		}
 		for _, attempt := range item.Edges.Attempts {
-			a := adminvideoservice.Attempt{ID: attempt.ID, ItemID: attempt.ItemID, AttemptNo: attempt.AttemptNo, ProviderCode: attempt.ProviderCode, ModelCode: attempt.ModelCode, Status: attempt.Status, UsageRaw: attempt.UsageRaw, UsageNormalized: attempt.UsageNormalized, CostSnapshot: attempt.CostSnapshot, ProviderCost: attempt.ProviderCost, StartedAt: attempt.StartedAt, FinishedAt: attempt.FinishedAt}
+			mdl := modelByID[attempt.AccountModelID]
+			accID := attempt.ModelAccountID
+			if accID <= 0 && mdl != nil {
+				accID = mdl.AccountID
+			}
+			acc := accountByID[accID]
+			a := adminvideoservice.Attempt{
+				ID:                      attempt.ID,
+				ItemID:                  attempt.ItemID,
+				AttemptNo:               attempt.AttemptNo,
+				AccountModelID:          attempt.AccountModelID,
+				ModelAccountID:          accID,
+				ModelAccountName:        accountNameOf(acc),
+				ModelAccountAdapter:     firstNonEmpty(accountAdapterOf(acc), attempt.ProviderCode),
+				AccountModelDisplayName: firstNonEmpty(modelDisplayNameOf(mdl), attempt.ModelCode),
+				ProviderCode:            attempt.ProviderCode,
+				ModelCode:               attempt.ModelCode,
+				Status:                  attempt.Status,
+				UsageRaw:                attempt.UsageRaw,
+				UsageNormalized:         attempt.UsageNormalized,
+				CostSnapshot:            attempt.CostSnapshot,
+				ProviderCost:            attempt.ProviderCost,
+				StartedAt:               attempt.StartedAt,
+				FinishedAt:              attempt.FinishedAt,
+			}
 			if attempt.ProviderJobID != nil {
 				a.ProviderJobID = *attempt.ProviderJobID
 			}
@@ -236,8 +273,103 @@ func (s *AdminVideoStore) GetTask(ctx context.Context, id uuid.UUID) (adminvideo
 	return detail, nil
 }
 
-func mapAdminVideoTaskSummary(row *repoent.VideoTask) adminvideoservice.TaskSummary {
-	return adminvideoservice.TaskSummary{ID: row.ID, UserID: row.UserID, ProjectID: row.ProjectID, RouteModelID: row.RouteModelID, RouteModelCode: row.RouteModelCode, Status: row.Status, SettlementStatus: row.SettlementStatus, EstimatedPoints: row.EstimatedPoints, ActualPoints: row.ActualPoints, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt}
+func (s *AdminVideoStore) loadVideoTaskAccounts(ctx context.Context, rows []*repoent.VideoTask) (map[int64]*repoent.ModelAccount, map[int64]*repoent.ModelAccountModel, error) {
+	modelIDSet := make(map[int]struct{})
+	accountIDSet := make(map[int]struct{})
+	for _, row := range rows {
+		for _, item := range row.Edges.Items {
+			for _, att := range item.Edges.Attempts {
+				if att.AccountModelID > 0 {
+					modelIDSet[int(att.AccountModelID)] = struct{}{}
+				}
+				if att.ModelAccountID > 0 {
+					accountIDSet[int(att.ModelAccountID)] = struct{}{}
+				}
+			}
+		}
+	}
+	modelByID := make(map[int64]*repoent.ModelAccountModel, len(modelIDSet))
+	if len(modelIDSet) > 0 {
+		ids := make([]int, 0, len(modelIDSet))
+		for id := range modelIDSet {
+			ids = append(ids, id)
+		}
+		models, err := s.client.ModelAccountModel.Query().Where(modelaccountmodel.IDIn(ids...)).All(ctx)
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, mdl := range models {
+			modelByID[int64(mdl.ID)] = mdl
+			if mdl.AccountID > 0 {
+				accountIDSet[int(mdl.AccountID)] = struct{}{}
+			}
+		}
+	}
+	accountByID := make(map[int64]*repoent.ModelAccount, len(accountIDSet))
+	if len(accountIDSet) > 0 {
+		ids := make([]int, 0, len(accountIDSet))
+		for id := range accountIDSet {
+			ids = append(ids, id)
+		}
+		accounts, err := s.client.ModelAccount.Query().Where(modelaccount.IDIn(ids...)).All(ctx)
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, acc := range accounts {
+			accountByID[int64(acc.ID)] = acc
+		}
+	}
+	return accountByID, modelByID, nil
+}
+
+func mapAdminVideoTaskSummaryWithAccounts(row *repoent.VideoTask, accountByID map[int64]*repoent.ModelAccount, modelByID map[int64]*repoent.ModelAccountModel) adminvideoservice.TaskSummary {
+	summary := adminvideoservice.TaskSummary{
+		ID:                   row.ID,
+		UserID:               row.UserID,
+		ProjectID:            row.ProjectID,
+		SourceChannel:        row.SourceChannel,
+		TaskType:             row.TaskType,
+		Prompt:               firstNonEmpty(row.ExecutionPrompt, row.PromptTemplate),
+		DurationSeconds:      row.DurationSeconds,
+		Resolution:           row.Resolution,
+		AspectRatio:          row.AspectRatio,
+		GenerateAudio:        row.GenerateAudio,
+		RequestedOutputCount: row.RequestedOutputCount,
+		SuccessOutputCount:   row.SuccessOutputCount,
+		RouteModelID:         row.RouteModelID,
+		RouteModelCode:       row.RouteModelCode,
+		Status:               row.Status,
+		SettlementStatus:     row.SettlementStatus,
+		EstimatedPoints:      row.EstimatedPoints,
+		ActualPoints:         row.ActualPoints,
+		StartedAt:            row.StartedAt,
+		FinishedAt:           row.FinishedAt,
+		CreatedAt:            row.CreatedAt,
+		UpdatedAt:            row.UpdatedAt,
+	}
+	var chosen *repoent.VideoTaskAttempt
+	for _, item := range row.Edges.Items {
+		for _, att := range item.Edges.Attempts {
+			if chosen == nil || att.Status == "succeeded" || (chosen.Status != "succeeded" && att.AttemptNo >= chosen.AttemptNo) {
+				chosen = att
+			}
+		}
+	}
+	if chosen != nil {
+		mdl := modelByID[chosen.AccountModelID]
+		accID := chosen.ModelAccountID
+		if accID <= 0 && mdl != nil {
+			accID = mdl.AccountID
+		}
+		acc := accountByID[accID]
+		summary.AccountModelID = chosen.AccountModelID
+		summary.ModelAccountID = accID
+		summary.ModelAccountName = accountNameOf(acc)
+		summary.ModelAccountAdapter = firstNonEmpty(accountAdapterOf(acc), chosen.ProviderCode)
+		summary.UpstreamModelCode = firstNonEmpty(chosen.ModelCode, modelCodeOf(mdl))
+		summary.UpstreamModelDisplayName = firstNonEmpty(modelDisplayNameOf(mdl), summary.UpstreamModelCode)
+	}
+	return summary
 }
 
 func (s *AdminVideoStore) Retry(ctx context.Context, request adminvideoservice.RetryRequest) error {
@@ -382,7 +514,12 @@ func (s *AdminVideoStore) Readiness(ctx context.Context, now time.Time) (adminvi
 	if err != nil {
 		return result, err
 	}
-	derivative, err := s.client.MediaProcessingJob.Query().Where(mediaprocessingjob.StatusIn("pending", "retry", "failed")).Count(ctx)
+	derivative, err := s.client.MediaProcessingJob.Query().
+		Where(
+			mediaprocessingjob.StatusIn("pending", "retry", "failed"),
+			mediaprocessingjob.HasAssetWith(mediaasset.DeletedAtIsNil()),
+		).
+		Count(ctx)
 	if err != nil {
 		return result, err
 	}
@@ -392,4 +529,14 @@ func (s *AdminVideoStore) Readiness(ctx context.Context, now time.Time) (adminvi
 	}
 	result.ArtifactBacklog, result.DerivativeBacklog, result.SettlementBacklog = artifact, derivative, settlement
 	return result, nil
+}
+
+func (s *AdminVideoStore) ClearFailedMediaProcessingJobs(ctx context.Context) (int, error) {
+	cleared, err := s.client.MediaProcessingJob.Delete().
+		Where(mediaprocessingjob.StatusEQ("failed")).
+		Exec(ctx)
+	if err != nil {
+		return 0, err
+	}
+	return cleared, nil
 }

@@ -22,6 +22,7 @@ import type { ColumnDef } from '../ui/dataTable'
 import { DataTable } from '../ui/dataTable'
 import { AdminSwitch } from '../ui/adminPrimitives'
 import { TimeSeriesChart, type TimeSeriesDatum } from '../ui/timeSeriesChart'
+import { ModelHealthPanel } from './ModelHealthPanel'
 import {
   formatMonitoringBytes,
   formatMonitoringDuration,
@@ -52,6 +53,9 @@ export function MonitoringPage() {
   const [refreshError, setRefreshError] = useState<string | null>(null)
   const [lastSuccessfulAt, setLastSuccessfulAt] = useState<string | null>(null)
   const [lastDiagnosticsAt, setLastDiagnosticsAt] = useState<string | null>(null)
+  const [hotspotExpanded, setHotspotExpanded] = useState(false)
+  const [clearingBacklog, setClearingBacklog] = useState(false)
+  const [diagnosticNotice, setDiagnosticNotice] = useState<string | null>(null)
   const requestSequence = useRef(0)
 
   const load = useCallback(async (mode: LoadMode, targetWindow: MonitoringWindow, includeReadiness = false) => {
@@ -115,12 +119,33 @@ export function MonitoringPage() {
   }, [autoRefresh, initialLoading, load, refreshing, selectedWindow])
 
   const metrics = useMemo(() => snapshot ? monitoringMetricRows(snapshot) : [], [snapshot])
-  const routes = useMemo(() => snapshot ? monitoringRouteRows(snapshot.routes ?? []) : [], [snapshot])
+  const routes = useMemo(() => {
+    const raw = snapshot ? monitoringRouteRows(snapshot.routes ?? []) : []
+    return raw.filter((row) => !isHealthProbeRoute(row.route))
+  }, [snapshot])
+  const visibleRoutes = useMemo(
+    () => (hotspotExpanded ? routes : routes.slice(0, 5)),
+    [hotspotExpanded, routes],
+  )
   const diagnostics = useMemo(
     () => monitoringDiagnostics(snapshot?.providers ?? [], readiness?.checks ?? []),
     [readiness, snapshot],
   )
   const chartData = useMemo(() => snapshot ? monitoringChartData(snapshot) : [], [snapshot])
+
+  async function handleClearFailedBacklog() {
+    setClearingBacklog(true)
+    setDiagnosticNotice(null)
+    try {
+      const result = await adminApi.clearFailedMediaProcessingJobs()
+      setDiagnosticNotice(`已清理 ${result.cleared_count} 条历史失败的媒体派生任务，正在刷新诊断状态。`)
+      await load('refresh', selectedWindow, true)
+    } catch (caught) {
+      setRefreshError(caught instanceof Error ? caught.message : '清理媒体派生积压失败')
+    } finally {
+      setClearingBacklog(false)
+    }
+  }
 
   if (initialLoading) return <LoadingBlock label="载入系统运行指标" />
   if (error) return <ErrorBlock message={error} onRetry={() => void load('initial', selectedWindow, true)} />
@@ -192,6 +217,8 @@ export function MonitoringPage() {
         {!autoRefresh ? <InlineFeedback tone="warning" message="自动刷新已暂停，当前数据不会继续更新。" /> : null}
 
         <MetricStrip metrics={metrics} />
+
+        <ModelHealthPanel />
 
         {snapshot.collecting ? (
           <InlineFeedback tone="neutral" message="运行指标正在采集中，完成首个 5 秒采样周期后将显示趋势。" />
@@ -296,29 +323,7 @@ export function MonitoringPage() {
           </div>
         </section>
 
-        <section className="a-grid a-grid--main-side" aria-label="运行诊断">
-          <section className="a-panel a-panel--flush">
-            <div className="a-panel__head">
-              <div>
-                <h2>热点接口</h2>
-                <p>按窗口请求量排序 · 最近 {snapshot.window} · 服务端标准化 Pattern</p>
-              </div>
-              <div className="a-row-actions">
-                <Badge tone={routes.some((row) => row.statusTone === 'danger') ? 'danger' : routes.some((row) => row.statusTone === 'warning') ? 'warning' : 'success'}>
-                  {routes.length} 条路由
-                </Badge>
-                <a className="a-btn a-btn--sm a-btn--quiet" href="#/call-records">查看任务</a>
-              </div>
-            </div>
-            <DataTable
-              columns={routeColumns()}
-              rows={routes}
-              rowKey={(row) => row.route}
-              minWidth={860}
-              empty={<EmptyBlock variant="inline" title="暂无业务请求" detail="当前窗口内还没有可聚合的 API 请求。" />}
-            />
-          </section>
-
+        <section className="a-grid a-grid--2" aria-label="运行诊断" style={{ alignItems: 'start' }}>
           <aside className="a-panel a-panel--pad" aria-label="依赖与诊断">
             <div className="a-section-title" style={{ margin: 0 }}>
               <div>
@@ -329,6 +334,7 @@ export function MonitoringPage() {
                 {diagnostics.length ? `${diagnostics.length} 项` : '无异常'}
               </Badge>
             </div>
+            {diagnosticNotice ? <div style={{ marginTop: 10 }}><InlineFeedback tone="success" message={diagnosticNotice} /></div> : null}
             <div style={{ display: 'grid', gap: 8, marginTop: 14 }}>
               {diagnostics.length ? diagnostics.map((row) => (
                 <div key={row.key} className={cn('a-banner', row.statusTone === 'danger' ? 'a-banner--danger' : 'a-banner--warn')}>
@@ -336,7 +342,20 @@ export function MonitoringPage() {
                   <div style={{ display: 'grid', gap: 4, minWidth: 0, flex: 1 }}>
                     <strong style={{ fontSize: 12.5 }}>{row.label}</strong>
                     <div className="a-hint">{row.detail}</div>
-                    <a className="a-row-btn" href={row.actionHref} style={{ justifySelf: 'start', marginTop: 4 }}>{row.actionLabel}</a>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 4 }}>
+                      {row.key === 'readiness-media_derivative_backlog' ? (
+                        <button
+                          type="button"
+                          className="a-row-btn a-row-btn--primary"
+                          disabled={clearingBacklog}
+                          onClick={() => void handleClearFailedBacklog()}
+                        >
+                          {clearingBacklog ? '清理中…' : '一键清理失败积压'}
+                        </button>
+                      ) : (
+                        <a className="a-row-btn" href={row.actionHref}>{row.actionLabel}</a>
+                      )}
+                    </div>
                   </div>
                 </div>
               )) : (
@@ -344,6 +363,37 @@ export function MonitoringPage() {
               )}
             </div>
           </aside>
+
+          <section className="a-panel a-panel--flush" data-admin-hotspot-compact>
+            <div className="a-panel__head" style={{ padding: '12px 16px' }}>
+              <div>
+                <h2 style={{ fontSize: 14 }}>热点接口</h2>
+                <p style={{ fontSize: 11.5 }}>已过滤系统探活 · 最近 {snapshot.window} Top {visibleRoutes.length}</p>
+              </div>
+              <div className="a-row-actions">
+                <Badge tone={routes.some((row) => row.statusTone === 'danger') ? 'danger' : routes.some((row) => row.statusTone === 'warning') ? 'warning' : 'success'}>
+                  {routes.length} 条
+                </Badge>
+                {routes.length > 5 ? (
+                  <button
+                    type="button"
+                    className="a-btn a-btn--sm a-btn--quiet"
+                    onClick={() => setHotspotExpanded((prev) => !prev)}
+                  >
+                    {hotspotExpanded ? '收起' : `展开全部 (${routes.length})`}
+                  </button>
+                ) : null}
+                <a className="a-btn a-btn--sm a-btn--quiet" href="#/call-records">查看任务</a>
+              </div>
+            </div>
+            <DataTable
+              columns={compactRouteColumns()}
+              rows={visibleRoutes}
+              rowKey={(row) => row.route}
+              minWidth={480}
+              empty={<EmptyBlock variant="inline" title="暂无业务请求" detail="当前窗口内还没有可聚合的业务 API 请求。" />}
+            />
+          </section>
         </section>
       </div>
     </section>
@@ -446,14 +496,17 @@ function monitoringChartData(snapshot: AdminMonitoringSnapshot): TimeSeriesDatum
   }))
 }
 
-function routeColumns(): ColumnDef<MonitoringRouteRow>[] {
+function isHealthProbeRoute(route: string) {
+  return /(?:^|\s)\/(?:healthz|health|readyz|metrics)(?:\b|$)|\/monitoring\/(?:snapshot|model-health)|\/ops\/admin\/v1\/readiness/i.test(route)
+}
+
+function compactRouteColumns(): ColumnDef<MonitoringRouteRow>[] {
   return [
-    { key: 'route', title: '标准化路由', width: 'minmax(260px,2.2fr)', render: (row) => <span className="a-mono" style={{ fontSize: 12.5 }}>{row.route}</span> },
-    { key: 'requests', title: '请求数', width: 'minmax(90px,.7fr)', align: 'right', kind: 'number', render: (row) => row.requestsLabel },
-    { key: 'qps', title: 'QPS', width: 'minmax(80px,.65fr)', align: 'right', kind: 'number', render: (row) => row.qpsLabel },
-    { key: 'p95', title: 'P95', width: 'minmax(90px,.7fr)', align: 'right', kind: 'number', render: (row) => row.p95Label },
-    { key: 'errors', title: '5xx', width: 'minmax(80px,.65fr)', align: 'right', kind: 'number', render: (row) => row.serverErrorLabel },
-    { key: 'state', title: '状态', width: 'minmax(90px,.7fr)', render: (row) => <Badge tone={row.statusTone}>{row.statusLabel}</Badge> },
+    { key: 'route', title: '业务路由', width: 'minmax(200px,2fr)', render: (row) => <span className="a-mono" style={{ fontSize: 11.5 }}>{row.route}</span> },
+    { key: 'requests', title: '请求', width: 'minmax(64px,.55fr)', align: 'right', kind: 'number', render: (row) => row.requestsLabel },
+    { key: 'p95', title: 'P95', width: 'minmax(68px,.6fr)', align: 'right', kind: 'number', render: (row) => row.p95Label },
+    { key: 'errors', title: '5xx', width: 'minmax(60px,.55fr)', align: 'right', kind: 'number', render: (row) => row.serverErrorLabel },
+    { key: 'state', title: '状态', width: 'minmax(64px,.55fr)', render: (row) => <Badge tone={row.statusTone}>{row.statusLabel}</Badge> },
   ]
 }
 

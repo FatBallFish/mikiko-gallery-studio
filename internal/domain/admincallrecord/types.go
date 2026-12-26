@@ -14,18 +14,20 @@ type ArtifactRecoverySummary struct {
 }
 
 type Attempt struct {
-	Provider       string         `json:"provider,omitempty"`
-	AdapterType    string         `json:"adapter_type,omitempty"`
-	AccountModelID *int64         `json:"account_model_id,omitempty"`
-	ModelAccountID *int64         `json:"model_account_id,omitempty"`
-	ModelCode      string         `json:"model_code,omitempty"`
-	Status         string         `json:"status,omitempty"`
-	Error          string         `json:"error,omitempty"`
-	ErrorCode      string         `json:"error_code,omitempty"`
-	ErrorMessage   string         `json:"error_message,omitempty"`
-	ErrorDetail    map[string]any `json:"error_detail,omitempty"`
-	StartedAt      *time.Time     `json:"started_at,omitempty"`
-	FinishedAt     *time.Time     `json:"finished_at,omitempty"`
+	Provider                string         `json:"provider,omitempty"`
+	AdapterType             string         `json:"adapter_type,omitempty"`
+	AccountModelID          *int64         `json:"account_model_id,omitempty"`
+	ModelAccountID          *int64         `json:"model_account_id,omitempty"`
+	ModelAccountName        string         `json:"model_account_name,omitempty"`
+	AccountModelDisplayName string         `json:"account_model_display_name,omitempty"`
+	ModelCode               string         `json:"model_code,omitempty"`
+	Status                  string         `json:"status,omitempty"`
+	Error                   string         `json:"error,omitempty"`
+	ErrorCode               string         `json:"error_code,omitempty"`
+	ErrorMessage            string         `json:"error_message,omitempty"`
+	ErrorDetail             map[string]any `json:"error_detail,omitempty"`
+	StartedAt               *time.Time     `json:"started_at,omitempty"`
+	FinishedAt              *time.Time     `json:"finished_at,omitempty"`
 }
 
 type ResultImage struct {
@@ -50,6 +52,9 @@ type Record struct {
 	RouteModelCode            string                   `json:"route_model_code,omitempty"`
 	AccountModelID            *int64                   `json:"account_model_id,omitempty"`
 	ModelAccountID            *int64                   `json:"model_account_id,omitempty"`
+	ModelAccountName          string                   `json:"model_account_name,omitempty"`
+	ModelAccountAdapter       string                   `json:"model_account_adapter,omitempty"`
+	AccountModelDisplayName   string                   `json:"account_model_display_name,omitempty"`
 	UpstreamModelCode         string                   `json:"upstream_model_code,omitempty"`
 	AbstractModel             string                   `json:"abstract_model"`
 	BaseResolution            string                   `json:"base_resolution"`
