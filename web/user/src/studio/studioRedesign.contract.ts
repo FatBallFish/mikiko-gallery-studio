@@ -46,6 +46,31 @@ assert.ok(inspector.includes('data-studio-artwork-inspector') && inspector.inclu
 assert.ok(!inspector.includes('ImageDetailModal') && !workbench.includes('HistoryTaskGalleryModal'))
 assert.ok(lightbox.includes('data-studio-lightbox'))
 
+// 6b. Lightbox optical zoom stage must stay isolated from Framer Motion entrance `scale: 1`
+assert.ok(
+  lightbox.includes('data-lightbox-zoom-stage') &&
+    lightbox.includes("addEventListener('wheel', onNativeWheel, { passive: false })") &&
+    !lightbox.includes('dragRef.current ? \'none\''),
+  'StudioLightboxModal must isolate CSS transform zoom/pan on an inner plain element separate from Framer Motion animate scale',
+)
+
+// 6c. Asset Vault, Video History, and Canvas must download true original masters via same-origin content endpoint
+assert.ok(
+  vault.includes("userApi.mediaAssetContentUrl(asset.id, 'download', token)") &&
+    !vault.includes('downloadUrl: previewUrl'),
+  'StudioAssetVault must download original masters via same-origin mediaAssetContentUrl instead of previewUrl',
+)
+assert.ok(
+  workbench.includes("userApi.mediaAssetContentUrl(assetId, 'download', token)") &&
+    !workbench.includes('downloadUrl: previewUrl'),
+  'StudioCreationWorkbench video history must download original masters via same-origin mediaAssetContentUrl',
+)
+assert.ok(
+  canvas.includes("userApi.mediaAssetContentUrl(node.asset_id, 'download', token)") &&
+    !canvas.includes("a.target = '_blank'"),
+  'StudioInfiniteCanvas must download original masters via same-origin mediaAssetContentUrl without opening cross-origin tabs',
+)
+
 // 7. Clean-slate Asset Vault & LibTV-Grade 120fps Frameless Infinite Creative Canvas
 assert.ok(vault.includes('data-studio-asset-vault') && vault.includes('ExpandableIconActionGroup'))
 assert.ok(hub.includes('CanvasRealThumbnailPreview'), 'Canvas Hub must render real dynamic spatial/artwork thumbnails')

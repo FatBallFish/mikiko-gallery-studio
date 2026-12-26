@@ -757,6 +757,8 @@ export const userApi = {
   deleteReferenceAsset: (asset_id: string) => sharedApiClient.request<void>(API_PATHS.agent.referenceAssetDetail, { method: 'DELETE', pathParams: { asset_id } }),
   imageAssetUrl: (url: string, accessToken?: string | null) => mediaAssetURL(url, accessToken),
   mediaAssetUrl: (url: string, accessToken?: string | null) => mediaAssetURL(url, accessToken),
+  mediaAssetContentUrl: (asset_id: string, purpose: MediaAccessPurpose = 'download', accessToken?: string | null) =>
+    mediaAssetURL(withQuery(fillPath(API_PATHS.agent.mediaAssetContent, { asset_id }), { purpose }), accessToken),
   createTask: async (req: CreateTaskRequest) => {
     const wire = buildCreateTaskWireRequest(req)
     return toTask(await sharedApiClient.request(API_PATHS.agent.tasks, { method: 'POST', body: wire.body, headers: wire.headers }))

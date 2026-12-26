@@ -64,6 +64,7 @@ import { IridescentRippleCanvas } from './LiquidAuroraStage'
 import { StudioArtworkInspector, type StudioInspectorRecord } from './StudioArtworkInspector'
 import { StudioAssetPickerModal } from './StudioAssetPickerModal'
 import { StudioLightboxModal, type StudioLightboxSlide } from './StudioLightboxModal'
+import { triggerStudioMediaDownload } from './studioMediaDownload'
 import {
   arrangeCanvasDocumentGroupAware,
   arrangeNodesLayout,
@@ -4230,7 +4231,9 @@ export function StudioInfiniteCanvas({
           id: node.asset_id || node.id,
           mediaType: mKind,
           previewUrl: hyd?.contentUrl || hyd?.previewUrl,
-          downloadUrl: hyd?.contentUrl || hyd?.previewUrl,
+          downloadUrl: node.asset_id
+            ? userApi.mediaAssetContentUrl(node.asset_id, 'download', token)
+            : hyd?.contentUrl || hyd?.previewUrl,
           posterUrl: hyd?.posterUrl,
           width: hyd?.asset?.width,
           height: hyd?.asset?.height,
@@ -4272,7 +4275,7 @@ export function StudioInfiniteCanvas({
             id: node.id,
             url: fullUrl,
             posterUrl: isVid ? hyd?.posterUrl : undefined,
-            downloadUrl: fullUrl,
+            downloadUrl: userApi.mediaAssetContentUrl(node.asset_id, 'download', token),
             title: String(hyd?.asset?.name || node.payload?.title || '画布原片预览'),
             subtitle: resStr || undefined,
             mediaType: mKind,
@@ -4283,23 +4286,13 @@ export function StudioInfiniteCanvas({
         index: 0,
       })
     },
-    [],
+    [token],
   )
 
   const downloadNodeAsset = async (node: CanvasNode) => {
     if (!node.asset_id) return
-    try {
-      const dl = await userApi.getMediaAssetAccess(node.asset_id, 'download')
-      const href = userApi.mediaAssetUrl(dl.url, token)
-      const a = document.createElement('a')
-      a.href = href
-      a.download = String(node.payload?.title || `mikiko-${node.id}`)
-      a.target = '_blank'
-      a.rel = 'noreferrer'
-      a.click()
-    } catch (err) {
-      app.notify('error', err instanceof Error ? err.message : '获取下载链接失败')
-    }
+    const href = userApi.mediaAssetContentUrl(node.asset_id, 'download', token)
+    triggerStudioMediaDownload(href, String(node.payload?.title || `mikiko-${node.id}`))
   }
 
   if (loading) {
@@ -6847,7 +6840,16 @@ export function StudioInfiniteCanvas({
             onCancelQueuedRuns={handleCancelQueuedCanvasRuns}
             onPreviewMedia={(slide) =>
               setLightboxSlides({
-                slides: [slide],
+                slides: [
+                  {
+                    ...slide,
+                    downloadUrl:
+                      slide.downloadUrl ||
+                      (slide.id
+                        ? userApi.mediaAssetContentUrl(slide.id, 'download', token)
+                        : slide.url),
+                  },
+                ],
                 index: 0,
               })
             }

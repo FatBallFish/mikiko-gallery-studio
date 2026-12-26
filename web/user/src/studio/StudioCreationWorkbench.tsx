@@ -49,6 +49,7 @@ import { LiquidAuroraStage } from './LiquidAuroraStage'
 import { StudioArtworkInspector, type StudioInspectorRecord } from './StudioArtworkInspector'
 import { StudioAssetPickerModal, StudioAssetThumb } from './StudioAssetPickerModal'
 import { StudioLightboxModal, type StudioLightboxSlide } from './StudioLightboxModal'
+import { triggerStudioMediaDownload } from './studioMediaDownload'
 import { StudioModelPicker } from './StudioModelPicker'
 import {
   describeImageModelReferenceCapability,
@@ -1305,6 +1306,9 @@ export function StudioCreationWorkbench({
         if (pRes.status === 'fulfilled') previewUrl = userApi.mediaAssetUrl(pRes.value.url, token)
         if (postRes.status === 'fulfilled') posterUrl = userApi.mediaAssetUrl(postRes.value.url, token)
       }
+      const downloadUrl = assetId
+        ? userApi.mediaAssetContentUrl(assetId, 'download', token)
+        : previewUrl
       setInspectorRecord({
         id: v.id,
         taskId: v.id,
@@ -1322,19 +1326,20 @@ export function StudioCreationWorkbench({
         costPoints: v.actual_points || v.estimated_points,
         createdAtLabel: formatShortTime(v.created_at),
         projectName: projects.selectedProject?.name || '默认项目',
-        outputs: previewUrl
-          ? [
-              {
-                id: assetId || v.id,
-                mediaType: 'video',
-                previewUrl,
-                downloadUrl: previewUrl,
-                posterUrl,
-                durationSec: v.duration_seconds,
-                formatLabel: 'MP4',
-              },
-            ]
-          : [],
+        outputs:
+          previewUrl || downloadUrl
+            ? [
+                {
+                  id: assetId || v.id,
+                  mediaType: 'video',
+                  previewUrl,
+                  downloadUrl,
+                  posterUrl,
+                  durationSec: v.duration_seconds,
+                  formatLabel: 'MP4',
+                },
+              ]
+            : [],
         failureReason: friendlyErrorText(
           v.items?.find((i) => i.error_message)?.error_message || v.progress_message,
         ),
@@ -3215,6 +3220,21 @@ export function StudioCreationWorkbench({
         onSendToCanvas={(rec, out) => {
           void pushAssetToCanvas(out?.id || rec.assetId, rec.title)
         }}
+        onDownload={(rec, out) => {
+          const filename = rec.title || out?.id || rec.id
+          if (rec.mediaType === 'image' && out?.id) {
+            void userApi
+              .refreshImageAccess(out.id, 'download')
+              .then((acc) => {
+                triggerStudioMediaDownload(userApi.imageAssetUrl(acc.url, token), filename)
+              })
+              .catch(() => {
+                triggerStudioMediaDownload(out.downloadUrl || out.previewUrl, filename)
+              })
+            return
+          }
+          triggerStudioMediaDownload(out?.downloadUrl || out?.previewUrl, filename)
+        }}
         onDelete={(rec) => {
           const found = unifiedStream.find((i) => i.id === rec.id)
           if (found) void deleteHistoryItem(found)
@@ -3225,6 +3245,21 @@ export function StudioCreationWorkbench({
         open={Boolean(lightboxState)}
         slides={lightboxState?.slides ?? []}
         initialIndex={lightboxState?.index ?? 0}
+        onDownload={(slide) => {
+          const filename = slide.title || slide.id || 'mikiko-artwork'
+          if ((!slide.mediaType || slide.mediaType === 'image') && slide.id) {
+            void userApi
+              .refreshImageAccess(slide.id, 'download')
+              .then((acc) => {
+                triggerStudioMediaDownload(userApi.imageAssetUrl(acc.url, token), filename)
+              })
+              .catch(() => {
+                triggerStudioMediaDownload(slide.downloadUrl || slide.url, filename)
+              })
+            return
+          }
+          triggerStudioMediaDownload(slide.downloadUrl || slide.url, filename)
+        }}
         onClose={() => setLightboxState(null)}
       />
     </div>
