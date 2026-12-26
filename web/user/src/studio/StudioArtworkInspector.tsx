@@ -30,6 +30,7 @@ import { copyText } from '../components'
 import { OverlayPortal } from '../ui/overlayPortal'
 import { PrismSelect } from '../ui/radix-primitives'
 import { StudioLightboxModal, type StudioLightboxSlide } from './StudioLightboxModal'
+import { triggerStudioMediaDownload } from './studioMediaDownload'
 
 export type StudioInspectorOutputItem = {
   id: string
@@ -320,13 +321,7 @@ export function StudioArtworkInspector({
     if (!activeOutput) return
     const url = activeOutput.downloadUrl || activeOutput.previewUrl
     if (!url) return
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `${record.title || record.id}`
-    a.rel = 'noopener noreferrer'
-    document.body.appendChild(a)
-    a.click()
-    a.remove()
+    triggerStudioMediaDownload(url, record.title || record.id)
   }
 
   const specs = record
@@ -806,7 +801,7 @@ export function StudioArtworkInspector({
                         </button>
                       ) : null}
 
-                      {activeOutput?.previewUrl ? (
+                      {activeOutput?.downloadUrl || activeOutput?.previewUrl ? (
                         <button
                           type="button"
                           onClick={handleDownload}
@@ -880,6 +875,14 @@ export function StudioArtworkInspector({
         open={Boolean(lightboxState)}
         slides={lightboxState?.slides ?? []}
         initialIndex={lightboxState?.index ?? 0}
+        onDownload={
+          onDownload && record
+            ? (slide) => {
+                const matched = record.outputs.find((o) => o.id === slide.id) ?? activeOutput
+                onDownload(record, matched)
+              }
+            : undefined
+        }
         onClose={() => setLightboxState(null)}
       />
     </>

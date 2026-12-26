@@ -304,7 +304,10 @@ export function StudioAssetVault() {
       previewUrl = userApi.mediaAssetUrl(contentRes.value.url, token)
     } else if (prevRes.status === 'fulfilled') {
       previewUrl = userApi.mediaAssetUrl(prevRes.value.url, token)
+    } else if (asset.media_type === 'image') {
+      previewUrl = userApi.mediaAssetContentUrl(asset.id, 'preview', token)
     }
+    const downloadUrl = userApi.mediaAssetContentUrl(asset.id, 'download', token)
     if (postRes.status === 'fulfilled') {
       posterUrl = userApi.mediaAssetUrl(postRes.value.url, token)
     }
@@ -365,7 +368,7 @@ export function StudioAssetVault() {
           id: asset.id,
           mediaType: normalizedKind,
           previewUrl,
-          downloadUrl: previewUrl,
+          downloadUrl,
           posterUrl,
           width: asset.width,
           height: asset.height,

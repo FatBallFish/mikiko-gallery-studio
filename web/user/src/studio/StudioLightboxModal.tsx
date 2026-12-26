@@ -16,6 +16,7 @@ import {
 } from 'lucide-react'
 import { cn } from '../../../shared/classnames'
 import { OverlayPortal } from '../ui/overlayPortal'
+import { triggerStudioMediaDownload } from './studioMediaDownload'
 
 export type StudioLightboxSlide = {
   id: string
@@ -43,16 +44,20 @@ export function StudioLightboxModal({
   initialIndex = 0,
   onClose,
   onOpenInspector,
+  onDownload,
 }: {
   open: boolean
   slides: StudioLightboxSlide[]
   initialIndex?: number
   onClose: () => void
   onOpenInspector?: (slide: StudioLightboxSlide) => void
+  onDownload?: (slide: StudioLightboxSlide) => void
 }) {
   const [index, setIndex] = useState(initialIndex)
   const [scale, setScale] = useState(1)
   const [offset, setOffset] = useState({ x: 0, y: 0 })
+  const [isDragging, setIsDragging] = useState(false)
+  const viewportRef = useRef<HTMLDivElement | null>(null)
   const dragRef = useRef<{ startX: number; startY: number; origX: number; origY: number } | null>(null)
 
   useEffect(() => {
@@ -60,12 +65,29 @@ export function StudioLightboxModal({
       setIndex(Math.max(0, Math.min(initialIndex, Math.max(0, slides.length - 1))))
       setScale(1)
       setOffset({ x: 0, y: 0 })
+      setIsDragging(false)
+      dragRef.current = null
     }
   }, [initialIndex, open, slides.length])
 
   const resetView = () => {
     setScale(1)
     setOffset({ x: 0, y: 0 })
+    setIsDragging(false)
+    dragRef.current = null
+  }
+
+  const activeSlide = slides[index] ?? slides[0]
+  const isImageSlide = Boolean(activeSlide && (activeSlide.mediaType === 'image' || !activeSlide.mediaType))
+
+  const clampZoom = (next: number) => Math.min(4, Math.max(0.4, Number(next.toFixed(2))))
+
+  const applyZoomDelta = (delta: number) => {
+    setScale((prev) => {
+      const next = clampZoom(prev + delta)
+      if (next <= 1) setOffset({ x: 0, y: 0 })
+      return next
+    })
   }
 
   useEffect(() => {
@@ -83,29 +105,43 @@ export function StudioLightboxModal({
         e.preventDefault()
         resetView()
         setIndex((prev) => (prev + 1) % slides.length)
+      } else if (isImageSlide && (e.key === '+' || e.key === '=')) {
+        e.preventDefault()
+        applyZoomDelta(0.25)
+      } else if (isImageSlide && e.key === '-') {
+        e.preventDefault()
+        applyZoomDelta(-0.25)
+      } else if (isImageSlide && e.key === '0') {
+        e.preventDefault()
+        resetView()
       }
     }
     window.addEventListener('keydown', onKeyDown, true)
     return () => window.removeEventListener('keydown', onKeyDown, true)
-  }, [onClose, open, slides.length])
+  }, [isImageSlide, onClose, open, slides.length])
 
-  const activeSlide = slides[index] ?? slides[0]
-
-  const clampZoom = (next: number) => Math.min(4, Math.max(0.4, Number(next.toFixed(2))))
-
-  const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
-    e.preventDefault()
-    const delta = e.deltaY < 0 ? 0.16 : -0.16
-    setScale((prev) => {
-      const next = clampZoom(prev + delta)
-      if (next <= 1) setOffset({ x: 0, y: 0 })
-      return next
-    })
-  }
+  useEffect(() => {
+    if (!open || !isImageSlide) return undefined
+    const el = viewportRef.current
+    if (!el) return undefined
+    const onNativeWheel = (e: WheelEvent) => {
+      e.preventDefault()
+      const delta = e.deltaY < 0 ? 0.16 : -0.16
+      setScale((prev) => {
+        const next = clampZoom(prev + delta)
+        if (next <= 1) setOffset({ x: 0, y: 0 })
+        return next
+      })
+    }
+    el.addEventListener('wheel', onNativeWheel, { passive: false })
+    return () => el.removeEventListener('wheel', onNativeWheel)
+  }, [isImageSlide, open, activeSlide?.id])
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.button !== 0 || scale <= 1) return
+    if (!isImageSlide || e.button !== 0 || scale <= 1) return
+    e.preventDefault()
     e.currentTarget.setPointerCapture(e.pointerId)
+    setIsDragging(true)
     dragRef.current = {
       startX: e.clientX,
       startY: e.clientY,
@@ -124,21 +160,20 @@ export function StudioLightboxModal({
 
   const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
     dragRef.current = null
+    setIsDragging(false)
     if (e.currentTarget.hasPointerCapture(e.pointerId)) {
       e.currentTarget.releasePointerCapture(e.pointerId)
     }
   }
 
   const handleDownload = (slide: StudioLightboxSlide) => {
+    if (onDownload) {
+      onDownload(slide)
+      return
+    }
     const href = slide.downloadUrl || slide.url
     if (!href) return
-    const a = document.createElement('a')
-    a.href = href
-    a.download = `${slide.title || slide.id || 'mikiko-artwork'}`
-    a.rel = 'noopener noreferrer'
-    document.body.appendChild(a)
-    a.click()
-    a.remove()
+    triggerStudioMediaDownload(href, slide.title || slide.id || 'mikiko-artwork')
   }
 
   return (
@@ -207,21 +242,26 @@ export function StudioLightboxModal({
 
             {/* Center Zoomable & Pannable Optical Viewport */}
             <div
-              onWheel={handleWheel}
+              ref={viewportRef}
               onPointerDown={handlePointerDown}
               onPointerMove={handlePointerMove}
               onPointerUp={handlePointerUp}
               onPointerCancel={handlePointerUp}
               onDoubleClick={() => {
+                if (!isImageSlide) return
                 if (scale > 1.05) resetView()
                 else setScale(2)
               }}
               onMouseDown={(e) => {
-                if (e.target === e.currentTarget) onClose()
+                if (e.target === e.currentTarget && scale <= 1) onClose()
               }}
               className={cn(
                 'relative my-2 flex min-h-0 flex-1 items-center justify-center overflow-hidden',
-                scale > 1 ? 'cursor-grab active:cursor-grabbing' : 'cursor-zoom-in',
+                isImageSlide
+                  ? scale > 1
+                    ? 'cursor-grab active:cursor-grabbing'
+                    : 'cursor-zoom-in'
+                  : 'cursor-default',
               )}
             >
               {slides.length > 1 ? (
@@ -245,10 +285,6 @@ export function StudioLightboxModal({
                 animate={{ opacity: 1, scale: 1, filter: 'blur(0px)' }}
                 exit={{ opacity: 0, scale: 0.95 }}
                 transition={{ duration: 0.26, ease: [0.22, 1, 0.36, 1] }}
-                style={{
-                  transform: `translate3d(${offset.x}px, ${offset.y}px, 0) scale(${scale})`,
-                  transition: dragRef.current ? 'none' : 'transform 160ms cubic-bezier(0.22, 1, 0.36, 1)',
-                }}
                 className="flex max-h-full max-w-full items-center justify-center"
               >
                 {activeSlide.mediaType === 'video' ? (
@@ -287,12 +323,27 @@ export function StudioLightboxModal({
                     />
                   </div>
                 ) : (
-                  <img
-                    src={activeSlide.url}
-                    alt={activeSlide.title || '高清原图'}
-                    draggable={false}
-                    className="max-h-[76dvh] max-w-[90vw] rounded-2xl object-contain shadow-[0_24px_80px_rgba(0,0,0,0.75)]"
-                  />
+                  <div
+                    data-lightbox-zoom-stage
+                    data-zoom-scale={String(scale)}
+                    style={{
+                      transform: `translate3d(${offset.x}px, ${offset.y}px, 0) scale(${scale})`,
+                      transformOrigin: 'center center',
+                      willChange: 'transform',
+                      transition: isDragging
+                        ? 'none'
+                        : 'transform 160ms cubic-bezier(0.22, 1, 0.36, 1)',
+                    }}
+                    className="flex items-center justify-center"
+                  >
+                    <img
+                      src={activeSlide.url}
+                      alt={activeSlide.title || '高清原图'}
+                      draggable={false}
+                      onDragStart={(e) => e.preventDefault()}
+                      className="max-h-[76dvh] max-w-[90vw] rounded-2xl object-contain shadow-[0_24px_80px_rgba(0,0,0,0.75)]"
+                    />
+                  </div>
                 )}
               </motion.div>
 
@@ -353,7 +404,7 @@ export function StudioLightboxModal({
                     <button
                       type="button"
                       aria-label="缩小"
-                      onClick={() => setScale((s) => clampZoom(s - 0.25))}
+                      onClick={() => applyZoomDelta(-0.25)}
                       className="flex h-8 w-8 items-center justify-center rounded-xl hover:bg-white/15"
                     >
                       <ZoomOut size={15} />
@@ -364,7 +415,7 @@ export function StudioLightboxModal({
                     <button
                       type="button"
                       aria-label="放大"
-                      onClick={() => setScale((s) => clampZoom(s + 0.25))}
+                      onClick={() => applyZoomDelta(0.25)}
                       className="flex h-8 w-8 items-center justify-center rounded-xl hover:bg-white/15"
                     >
                       <ZoomIn size={15} />

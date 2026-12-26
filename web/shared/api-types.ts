@@ -78,6 +78,7 @@ export const API_PATHS = {
     mediaAssets: '/api/agent/media/v1/assets',
     mediaAssetDetail: '/api/agent/media/v1/assets/{asset_id}',
     mediaAssetAccess: '/api/agent/media/v1/assets/{asset_id}/access',
+    mediaAssetContent: '/api/agent/media/v1/assets/{asset_id}/content',
     mediaAssetRetry: '/api/agent/media/v1/assets/{asset_id}:retry-processing',
     mediaAssetBatch: '/api/agent/media/v1/assets:batch-{action}',
     mediaExportJob: '/api/agent/media/v1/export-jobs/{job_id}',
