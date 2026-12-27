@@ -8,7 +8,7 @@ func LegacyScopes() []string {
 }
 
 func SupportedScopes() []string {
-	return []string{"account:read", "models:read", "images:read", "images:write", "videos:read", "videos:write", "videos:delete", "assets:read", "assets:write", "assets:delete", "uploads:read", "uploads:write", "uploads:delete", "projects:read", "projects:write", "projects:delete", "groups:read", "groups:write", "groups:delete"}
+	return []string{"account:read", "models:read", "images:read", "images:write", "images:delete", "videos:read", "videos:write", "videos:delete", "assets:read", "assets:write", "assets:delete", "uploads:read", "uploads:write", "uploads:delete", "projects:read", "projects:write", "projects:delete", "groups:read", "groups:write", "groups:delete", "canvases:read", "canvases:write", "canvases:delete"}
 }
 
 func EffectiveScopes(scopes []string) []string {

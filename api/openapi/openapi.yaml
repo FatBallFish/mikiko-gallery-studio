@@ -7565,12 +7565,12 @@ paths:
                 abstract_model:
                   type: string
                 aspect_ratio:
-                  description: Like 16:9; only for models that list aspect_ratios in the catalogue. Native image models reject aspect_ratio — use requested_size or a base_resolution tier instead.
+                  description: Like 16:9 or 1:1; only for models that list aspect_ratios in the catalogue (e.g. OpenAI GPT Image and Gemini Banana). Qwen/Wan/Seedream models without aspect_ratios reject it — use requested_size or base_resolution instead.
                   type: string
                 background:
                   type: string
                 base_resolution:
-                  description: Resolution tier (e.g. 1k/1.5k/2k). Only for models whose catalogue lists base_resolution values; combine with the tier's size_mode, never with size_mode=auto on generic models. For native models base_resolution selects the tier.
+                  description: Resolution tier (e.g. 1k/1.5k/2k/4k) listed in the model catalogue base_resolution. Required when size_mode=ratio (including Gemini Banana); never combine with size_mode=auto on generic models.
                   type: string
                 capability_version:
                   description: Omit on the first preflight. Echo the capability_version from the previous preflight/estimate response (or capabilities_by_task_type.<task>.capability_version from list_image_models) to detect model changes. Never use native_image_profile.version — it is an unrelated schema date and will always return capability_changed.
@@ -7624,6 +7624,41 @@ paths:
                                       - reference_index
                                     type: object
                                   type: array
+                                - type: "null"
+                            banana:
+                              anyOf:
+                                - additionalProperties: false
+                                  properties:
+                                    auth_mode:
+                                      enum:
+                                        - ""
+                                        - x-goog-api-key
+                                        - bearer
+                                        - query
+                                      type: string
+                                    response_modalities:
+                                      anyOf:
+                                        - items:
+                                            enum:
+                                              - TEXT
+                                              - IMAGE
+                                            type: string
+                                          type: array
+                                        - type: "null"
+                                    route_mode:
+                                      enum:
+                                        - ""
+                                        - auto
+                                        - antigravity
+                                        - gemini_v1beta
+                                      type: string
+                                    temperature:
+                                      anyOf:
+                                        - maximum: 2
+                                          minimum: 0
+                                          type: number
+                                        - type: "null"
+                                  type: object
                                 - type: "null"
                             negative_prompt:
                               type: string
@@ -7711,7 +7746,7 @@ paths:
                   type: string
                 reference_asset_ids:
                   anyOf:
-                    - description: Unified image asset IDs from complete_upload/list_assets, used directly. Poll get_asset until ready or ready_original before preflight; processing, failed, deleted and foreign assets are rejected.
+                    - description: Unified image asset IDs from complete_upload/list_assets, used directly. Poll get_asset until ready or ready_original before preflight; check max_reference_image_count in list_image_models first.
                       items:
                         type: string
                       type: array
@@ -7746,7 +7781,7 @@ paths:
                         - type: "null"
                     - type: "null"
                 size_mode:
-                  description: auto, pixel, or ratio depending on the model catalogue size_modes. Native models accept auto and pixel; omitting size fields entirely is also valid for native models.
+                  description: auto, pixel, or ratio depending on the model catalogue size_modes. Gemini Banana models use ratio with explicit base_resolution (1k/2k/4k) and aspect_ratio; Qwen/Wan/Seedream native models use auto or pixel (omitting size fields is also valid).
                   type: string
                 task_type:
                   type: string
@@ -7868,12 +7903,12 @@ paths:
                 abstract_model:
                   type: string
                 aspect_ratio:
-                  description: Like 16:9; only for models that list aspect_ratios in the catalogue. Native image models reject aspect_ratio — use requested_size or a base_resolution tier instead.
+                  description: Like 16:9 or 1:1; only for models that list aspect_ratios in the catalogue (e.g. OpenAI GPT Image and Gemini Banana). Qwen/Wan/Seedream models without aspect_ratios reject it — use requested_size or base_resolution instead.
                   type: string
                 background:
                   type: string
                 base_resolution:
-                  description: Resolution tier (e.g. 1k/1.5k/2k). Only for models whose catalogue lists base_resolution values; combine with the tier's size_mode, never with size_mode=auto on generic models. For native models base_resolution selects the tier.
+                  description: Resolution tier (e.g. 1k/1.5k/2k/4k) listed in the model catalogue base_resolution. Required when size_mode=ratio (including Gemini Banana); never combine with size_mode=auto on generic models.
                   type: string
                 capability_version:
                   description: Omit on the first preflight. Echo the capability_version from the previous preflight/estimate response (or capabilities_by_task_type.<task>.capability_version from list_image_models) to detect model changes. Never use native_image_profile.version — it is an unrelated schema date and will always return capability_changed.
@@ -7927,6 +7962,41 @@ paths:
                                       - reference_index
                                     type: object
                                   type: array
+                                - type: "null"
+                            banana:
+                              anyOf:
+                                - additionalProperties: false
+                                  properties:
+                                    auth_mode:
+                                      enum:
+                                        - ""
+                                        - x-goog-api-key
+                                        - bearer
+                                        - query
+                                      type: string
+                                    response_modalities:
+                                      anyOf:
+                                        - items:
+                                            enum:
+                                              - TEXT
+                                              - IMAGE
+                                            type: string
+                                          type: array
+                                        - type: "null"
+                                    route_mode:
+                                      enum:
+                                        - ""
+                                        - auto
+                                        - antigravity
+                                        - gemini_v1beta
+                                      type: string
+                                    temperature:
+                                      anyOf:
+                                        - maximum: 2
+                                          minimum: 0
+                                          type: number
+                                        - type: "null"
+                                  type: object
                                 - type: "null"
                             negative_prompt:
                               type: string
@@ -8014,7 +8084,7 @@ paths:
                   type: string
                 reference_asset_ids:
                   anyOf:
-                    - description: Unified image asset IDs from complete_upload/list_assets, used directly. Poll get_asset until ready or ready_original before preflight; processing, failed, deleted and foreign assets are rejected.
+                    - description: Unified image asset IDs from complete_upload/list_assets, used directly. Poll get_asset until ready or ready_original before preflight; check max_reference_image_count in list_image_models first.
                       items:
                         type: string
                       type: array
@@ -8049,7 +8119,7 @@ paths:
                         - type: "null"
                     - type: "null"
                 size_mode:
-                  description: auto, pixel, or ratio depending on the model catalogue size_modes. Native models accept auto and pixel; omitting size fields entirely is also valid for native models.
+                  description: auto, pixel, or ratio depending on the model catalogue size_modes. Gemini Banana models use ratio with explicit base_resolution (1k/2k/4k) and aspect_ratio; Qwen/Wan/Seedream native models use auto or pixel (omitting size fields is also valid).
                   type: string
                 task_type:
                   type: string
@@ -8583,10 +8653,13 @@ paths:
               additionalProperties: false
               properties:
                 aspect_ratio:
+                  description: Output aspect ratio supported by the model combinations (21:9, 16:9, 4:3, 1:1, 3:4, 9:16, or adaptive).
                   type: string
                 audio_mode:
+                  description: 'Audio mode: generated (native sound/dialogue/SFX when supported) or silent.'
                   type: string
                 duration_seconds:
+                  description: Clip duration in seconds supported by the chosen model combinations (e.g. 2..45s on HappyWan, 5..10s on Wan/Seedance/MiniMax).
                   type: integer
                 idempotency_key:
                   maxLength: 128
@@ -8594,7 +8667,7 @@ paths:
                   type: string
                 inputs:
                   anyOf:
-                    - description: Use unified asset IDs directly, including the same uploaded image ID used for image editing. Poll get_asset until ready or ready_original and follow model input roles and media types.
+                    - description: 'Use unified asset IDs directly (roles: first_frame, last_frame, reference_image, reference_video, reference_audio). Poll get_asset until ready or ready_original and follow input_capabilities_by_task_type.'
                       items:
                         additionalProperties: false
                         properties:
@@ -8652,10 +8725,12 @@ paths:
                       type: array
                     - type: "null"
                 resolution:
+                  description: Output resolution supported by the model combinations (e.g. 480p, 720p, 768p, 1080p, 2k, 4k).
                   type: string
                 route_model_code:
                   type: string
                 task_type:
+                  description: 'Video task type from list_video_models: text_to_video, image_to_video, first_last_frame_to_video, reference_to_video, video_edit, or video_extend.'
                   type: string
               required:
                 - project_id
@@ -8773,10 +8848,13 @@ paths:
               additionalProperties: false
               properties:
                 aspect_ratio:
+                  description: Output aspect ratio supported by the model combinations (21:9, 16:9, 4:3, 1:1, 3:4, 9:16, or adaptive).
                   type: string
                 audio_mode:
+                  description: 'Audio mode: generated (native sound/dialogue/SFX when supported) or silent.'
                   type: string
                 duration_seconds:
+                  description: Clip duration in seconds supported by the chosen model combinations (e.g. 2..45s on HappyWan, 5..10s on Wan/Seedance/MiniMax).
                   type: integer
                 idempotency_key:
                   maxLength: 128
@@ -8784,7 +8862,7 @@ paths:
                   type: string
                 inputs:
                   anyOf:
-                    - description: Use unified asset IDs directly, including the same uploaded image ID used for image editing. Poll get_asset until ready or ready_original and follow model input roles and media types.
+                    - description: 'Use unified asset IDs directly (roles: first_frame, last_frame, reference_image, reference_video, reference_audio). Poll get_asset until ready or ready_original and follow input_capabilities_by_task_type.'
                       items:
                         additionalProperties: false
                         properties:
@@ -8842,10 +8920,12 @@ paths:
                       type: array
                     - type: "null"
                 resolution:
+                  description: Output resolution supported by the model combinations (e.g. 480p, 720p, 768p, 1080p, 2k, 4k).
                   type: string
                 route_model_code:
                   type: string
                 task_type:
+                  description: 'Video task type from list_video_models: text_to_video, image_to_video, first_last_frame_to_video, reference_to_video, video_edit, or video_extend.'
                   type: string
               required:
                 - idempotency_key
@@ -13185,6 +13265,2168 @@ paths:
               schema:
                 $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
           description: Native API error; see error.code and meta.request_id.
+  /api/open/v1/director-presets:
+    get:
+      tags:
+        - Developer API
+      operationId: list_director_presets
+      summary: list director presets
+      description: Requires models:read. Lists enabled Style, Palette, and Composition director presets.
+      security:
+        - developerBearerAuth: []
+      x-required-scopes:
+        - models:read
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: ./components/schemas/native.generated.json#/$defs/list_director_presetsOutput
+                  meta:
+                    properties:
+                      request_id:
+                        type: string
+                    required:
+                      - request_id
+                    type: object
+                required:
+                  - data
+                  - meta
+                type: object
+          description: Successful response
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+  /api/open/v1/text-agents:
+    get:
+      tags:
+        - Developer API
+      operationId: list_text_agents
+      summary: list text agents
+      description: Requires models:read. Lists enabled text agents, built-in short-drama script templates, and standard shot sizes.
+      security:
+        - developerBearerAuth: []
+      x-required-scopes:
+        - models:read
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: ./components/schemas/native.generated.json#/$defs/list_text_agentsOutput
+                  meta:
+                    properties:
+                      request_id:
+                        type: string
+                    required:
+                      - request_id
+                    type: object
+                required:
+                  - data
+                  - meta
+                type: object
+          description: Successful response
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+  /api/open/v1/image-tasks/{task_id}/cancel:
+    post:
+      tags:
+        - Developer API
+      operationId: cancel_image_task
+      summary: cancel image task
+      description: Requires images:delete. Cancels a queued or pending image generation task.
+      security:
+        - developerBearerAuth: []
+      x-required-scopes:
+        - images:delete
+      parameters:
+        - in: path
+          name: task_id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: ./components/schemas/native.generated.json#/$defs/cancel_image_taskOutput
+                  meta:
+                    properties:
+                      request_id:
+                        type: string
+                    required:
+                      - request_id
+                    type: object
+                required:
+                  - data
+                  - meta
+                type: object
+          description: Successful response
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+  /api/open/v1/canvases:
+    get:
+      tags:
+        - Developer API
+      operationId: list_canvases
+      summary: list canvases
+      description: Requires canvases:read. Lists owned Infinite Canvases with summary metadata.
+      security:
+        - developerBearerAuth: []
+      x-required-scopes:
+        - canvases:read
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: ./components/schemas/native.generated.json#/$defs/list_canvasesOutput
+                  meta:
+                    properties:
+                      request_id:
+                        type: string
+                    required:
+                      - request_id
+                    type: object
+                required:
+                  - data
+                  - meta
+                type: object
+          description: Successful response
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+      parameters:
+        - in: query
+          name: project_id
+          required: false
+          schema:
+            anyOf:
+              - type: string
+              - type: "null"
+        - in: query
+          name: search
+          required: false
+          schema:
+            type: string
+    post:
+      tags:
+        - Developer API
+      operationId: create_canvas
+      summary: create canvas
+      description: Requires canvases:write. Creates an Infinite Canvas inside an owned project.
+      security:
+        - developerBearerAuth: []
+      x-required-scopes:
+        - canvases:write
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: ./components/schemas/native.generated.json#/$defs/create_canvasOutput
+                  meta:
+                    properties:
+                      request_id:
+                        type: string
+                    required:
+                      - request_id
+                    type: object
+                required:
+                  - data
+                  - meta
+                type: object
+          description: Successful response
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              additionalProperties: false
+              properties:
+                document:
+                  anyOf:
+                    - additionalProperties: false
+                      description: 'Canvas DocumentV1 ({schema_version:1, viewport:{x,y,zoom}, nodes:[{id,type,asset_id?,position:{x,y},size:{width,height},payload?}], edges:[{id,source,target,input_role,ordinal?}], groups?:[{id,label,background?,node_ids}]}). Node types: image_v2, video_v2, audio_v2, script_v2, clip_editor_v2, note.'
+                      properties:
+                        edges:
+                          items:
+                            type: object
+                          type: array
+                        groups:
+                          anyOf:
+                            - items:
+                                type: object
+                              type: array
+                            - type: "null"
+                        nodes:
+                          items:
+                            type: object
+                          type: array
+                        schema_version:
+                          minimum: 1
+                          type: integer
+                        viewport:
+                          additionalProperties: false
+                          properties:
+                            x:
+                              type: number
+                            "y":
+                              type: number
+                            zoom:
+                              type: number
+                          type: object
+                      required:
+                        - schema_version
+                        - nodes
+                        - edges
+                      type: object
+                    - type: "null"
+                name:
+                  anyOf:
+                    - type: string
+                    - type: "null"
+                project_id:
+                  type: string
+                template:
+                  enum:
+                    - ""
+                    - blank
+                    - image_exploration
+                    - image_to_video
+                  type: string
+              required:
+                - project_id
+              type: object
+        required: true
+  /api/open/v1/canvases/{canvas_id}:
+    get:
+      tags:
+        - Developer API
+      operationId: get_canvas
+      summary: get canvas
+      description: Requires canvases:read. Fetches an Infinite Canvas with its full DocumentV1 graph.
+      security:
+        - developerBearerAuth: []
+      x-required-scopes:
+        - canvases:read
+      parameters:
+        - in: path
+          name: canvas_id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: ./components/schemas/native.generated.json#/$defs/get_canvasOutput
+                  meta:
+                    properties:
+                      request_id:
+                        type: string
+                    required:
+                      - request_id
+                    type: object
+                required:
+                  - data
+                  - meta
+                type: object
+          description: Successful response
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+    patch:
+      tags:
+        - Developer API
+      operationId: update_canvas
+      summary: update canvas
+      description: Requires canvases:write. Renames an Infinite Canvas using expected_metadata_version.
+      security:
+        - developerBearerAuth: []
+      x-required-scopes:
+        - canvases:write
+      parameters:
+        - in: path
+          name: canvas_id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: ./components/schemas/native.generated.json#/$defs/update_canvasOutput
+                  meta:
+                    properties:
+                      request_id:
+                        type: string
+                    required:
+                      - request_id
+                    type: object
+                required:
+                  - data
+                  - meta
+                type: object
+          description: Successful response
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              additionalProperties: false
+              properties:
+                expected_metadata_version:
+                  minimum: 1
+                  type: integer
+                name:
+                  type: string
+              required:
+                - expected_metadata_version
+                - name
+              type: object
+        required: true
+    delete:
+      tags:
+        - Developer API
+      operationId: delete_canvas
+      summary: delete canvas
+      description: Requires canvases:delete. Deletes an Infinite Canvas when no active runs exist.
+      security:
+        - developerBearerAuth: []
+      x-required-scopes:
+        - canvases:delete
+      parameters:
+        - in: path
+          name: canvas_id
+          required: true
+          schema:
+            type: string
+        - in: query
+          name: expected_metadata_version
+          required: true
+          schema:
+            minimum: 1
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: ./components/schemas/native.generated.json#/$defs/delete_canvasOutput
+                  meta:
+                    properties:
+                      request_id:
+                        type: string
+                    required:
+                      - request_id
+                    type: object
+                required:
+                  - data
+                  - meta
+                type: object
+          description: Successful response
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+  /api/open/v1/canvases/{canvas_id}/duplicate:
+    post:
+      tags:
+        - Developer API
+      operationId: duplicate_canvas
+      summary: duplicate canvas
+      description: Requires canvases:write. Duplicates an Infinite Canvas.
+      security:
+        - developerBearerAuth: []
+      x-required-scopes:
+        - canvases:write
+      parameters:
+        - in: path
+          name: canvas_id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: ./components/schemas/native.generated.json#/$defs/duplicate_canvasOutput
+                  meta:
+                    properties:
+                      request_id:
+                        type: string
+                    required:
+                      - request_id
+                    type: object
+                required:
+                  - data
+                  - meta
+                type: object
+          description: Successful response
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              additionalProperties: false
+              properties:
+                name:
+                  anyOf:
+                    - type: string
+                    - type: "null"
+                project_id:
+                  anyOf:
+                    - type: string
+                    - type: "null"
+              type: object
+        required: false
+  /api/open/v1/canvases/{canvas_id}/document:
+    put:
+      tags:
+        - Developer API
+      operationId: save_canvas_document
+      summary: save canvas document
+      description: Requires canvases:write. Saves a Canvas DocumentV1 with optimistic expected_revision.
+      security:
+        - developerBearerAuth: []
+      x-required-scopes:
+        - canvases:write
+      parameters:
+        - in: path
+          name: canvas_id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: ./components/schemas/native.generated.json#/$defs/save_canvas_documentOutput
+                  meta:
+                    properties:
+                      request_id:
+                        type: string
+                    required:
+                      - request_id
+                    type: object
+                required:
+                  - data
+                  - meta
+                type: object
+          description: Successful response
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              additionalProperties: false
+              properties:
+                document:
+                  additionalProperties: false
+                  description: 'Canvas DocumentV1 ({schema_version:1, viewport:{x,y,zoom}, nodes:[{id,type,asset_id?,position:{x,y},size:{width,height},payload?}], edges:[{id,source,target,input_role,ordinal?}], groups?:[{id,label,background?,node_ids}]}). Node types: image_v2, video_v2, audio_v2, script_v2, clip_editor_v2, note.'
+                  properties:
+                    edges:
+                      items:
+                        type: object
+                      type: array
+                    groups:
+                      anyOf:
+                        - items:
+                            type: object
+                          type: array
+                        - type: "null"
+                    nodes:
+                      items:
+                        type: object
+                      type: array
+                    schema_version:
+                      minimum: 1
+                      type: integer
+                    viewport:
+                      additionalProperties: false
+                      properties:
+                        x:
+                          type: number
+                        "y":
+                          type: number
+                        zoom:
+                          type: number
+                      type: object
+                  required:
+                    - schema_version
+                    - nodes
+                    - edges
+                  type: object
+                expected_revision:
+                  minimum: 1
+                  type: integer
+              required:
+                - document
+                - expected_revision
+              type: object
+        required: true
+  /api/open/v1/canvases/{canvas_id}/nodes/{node_id}/estimate:
+    post:
+      tags:
+        - Developer API
+      operationId: estimate_canvas_node
+      summary: estimate canvas node
+      description: Requires canvases:read. Estimates generation points for a canvas node.
+      security:
+        - developerBearerAuth: []
+      x-required-scopes:
+        - canvases:read
+      parameters:
+        - in: path
+          name: canvas_id
+          required: true
+          schema:
+            type: string
+        - in: path
+          name: node_id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: ./components/schemas/native.generated.json#/$defs/estimate_canvas_nodeOutput
+                  meta:
+                    properties:
+                      request_id:
+                        type: string
+                    required:
+                      - request_id
+                    type: object
+                required:
+                  - data
+                  - meta
+                type: object
+          description: Successful response
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+  /api/open/v1/canvases/{canvas_id}/nodes/{node_id}/generate:
+    post:
+      tags:
+        - Developer API
+      operationId: generate_canvas_node
+      summary: generate canvas node
+      description: Requires canvases:write. Triggers durable generation on an image_v2 or video_v2 canvas node.
+      security:
+        - developerBearerAuth: []
+      x-required-scopes:
+        - canvases:write
+      parameters:
+        - in: path
+          name: canvas_id
+          required: true
+          schema:
+            type: string
+        - in: path
+          name: node_id
+          required: true
+          schema:
+            type: string
+        - description: Overrides idempotency_key in JSON/query when supplied.
+          in: header
+          name: Idempotency-Key
+          required: false
+          schema:
+            maxLength: 128
+            minLength: 1
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: ./components/schemas/native.generated.json#/$defs/generate_canvas_nodeOutput
+                  meta:
+                    properties:
+                      request_id:
+                        type: string
+                    required:
+                      - request_id
+                    type: object
+                required:
+                  - data
+                  - meta
+                type: object
+          description: Successful response
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              additionalProperties: false
+              properties:
+                idempotency_key:
+                  maxLength: 128
+                  minLength: 1
+                  type: string
+              required:
+                - idempotency_key
+              type: object
+        required: true
+  /api/open/v1/canvases/{canvas_id}/runs:
+    get:
+      tags:
+        - Developer API
+      operationId: list_canvas_runs
+      summary: list canvas runs
+      description: Requires canvases:read. Lists generation runs on an Infinite Canvas.
+      security:
+        - developerBearerAuth: []
+      x-required-scopes:
+        - canvases:read
+      parameters:
+        - in: path
+          name: canvas_id
+          required: true
+          schema:
+            type: string
+        - in: query
+          name: refresh
+          required: false
+          schema:
+            type: boolean
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: ./components/schemas/native.generated.json#/$defs/list_canvas_runsOutput
+                  meta:
+                    properties:
+                      request_id:
+                        type: string
+                    required:
+                      - request_id
+                    type: object
+                required:
+                  - data
+                  - meta
+                type: object
+          description: Successful response
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+  /api/open/v1/canvases/{canvas_id}/runs/{run_id}/refresh:
+    post:
+      tags:
+        - Developer API
+      operationId: refresh_canvas_run
+      summary: refresh canvas run
+      description: Requires canvases:read. Refreshes and returns the latest status of a canvas run.
+      security:
+        - developerBearerAuth: []
+      x-required-scopes:
+        - canvases:read
+      parameters:
+        - in: path
+          name: canvas_id
+          required: true
+          schema:
+            type: string
+        - in: path
+          name: run_id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: ./components/schemas/native.generated.json#/$defs/refresh_canvas_runOutput
+                  meta:
+                    properties:
+                      request_id:
+                        type: string
+                    required:
+                      - request_id
+                    type: object
+                required:
+                  - data
+                  - meta
+                type: object
+          description: Successful response
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+  /api/open/v1/canvases/{canvas_id}/runs/{run_id}/attach-results:
+    post:
+      tags:
+        - Developer API
+      operationId: attach_canvas_run_results
+      summary: attach canvas run results
+      description: Requires canvases:write. Attaches succeeded run output assets back onto the canvas node.
+      security:
+        - developerBearerAuth: []
+      x-required-scopes:
+        - canvases:write
+      parameters:
+        - in: path
+          name: canvas_id
+          required: true
+          schema:
+            type: string
+        - in: path
+          name: run_id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: ./components/schemas/native.generated.json#/$defs/attach_canvas_run_resultsOutput
+                  meta:
+                    properties:
+                      request_id:
+                        type: string
+                    required:
+                      - request_id
+                    type: object
+                required:
+                  - data
+                  - meta
+                type: object
+          description: Successful response
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              additionalProperties: false
+              properties:
+                recovery_position:
+                  anyOf:
+                    - additionalProperties: false
+                      properties:
+                        x:
+                          type: number
+                        "y":
+                          type: number
+                      required:
+                        - x
+                        - "y"
+                      type: object
+                    - type: "null"
+              type: object
+        required: false
+  /api/open/v1/canvases/{canvas_id}/runs/{run_id}/cancel:
+    post:
+      tags:
+        - Developer API
+      operationId: cancel_canvas_run
+      summary: cancel canvas run
+      description: Requires canvases:delete. Cancels an active canvas generation run.
+      security:
+        - developerBearerAuth: []
+      x-required-scopes:
+        - canvases:delete
+      parameters:
+        - in: path
+          name: canvas_id
+          required: true
+          schema:
+            type: string
+        - in: path
+          name: run_id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: ./components/schemas/native.generated.json#/$defs/cancel_canvas_runOutput
+                  meta:
+                    properties:
+                      request_id:
+                        type: string
+                    required:
+                      - request_id
+                    type: object
+                required:
+                  - data
+                  - meta
+                type: object
+          description: Successful response
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+  /api/open/v1/storyboard/generate:
+    post:
+      tags:
+        - Developer API
+      operationId: generate_storyboard_script
+      summary: generate storyboard script
+      description: Requires canvases:write. Runs the AI Storyboard Agent to generate structured short-drama shots and @character/@scene/@prop assets, optionally persisting a script_v2 node onto a canvas.
+      security:
+        - developerBearerAuth: []
+      x-required-scopes:
+        - canvases:write
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: ./components/schemas/native.generated.json#/$defs/generate_storyboard_scriptOutput
+                  meta:
+                    properties:
+                      request_id:
+                        type: string
+                    required:
+                      - request_id
+                    type: object
+                required:
+                  - data
+                  - meta
+                type: object
+          description: Successful response
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              additionalProperties: false
+              properties:
+                agent_code:
+                  type: string
+                canvas_id:
+                  type: string
+                connected_context:
+                  type: string
+                script_node_id:
+                  type: string
+                story_text:
+                  type: string
+                target_shot_count:
+                  maximum: 30
+                  minimum: 1
+                  type: integer
+                template_id:
+                  type: string
+              type: object
+        required: false
+  /api/open/v1/storyboard/extract-assets:
+    post:
+      tags:
+        - Developer API
+      operationId: extract_storyboard_assets
+      summary: extract storyboard assets
+      description: Requires canvases:write. Extracts and deduplicates @character/@scene/@prop asset visual specs from storyboard shots.
+      security:
+        - developerBearerAuth: []
+      x-required-scopes:
+        - canvases:write
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: ./components/schemas/native.generated.json#/$defs/extract_storyboard_assetsOutput
+                  meta:
+                    properties:
+                      request_id:
+                        type: string
+                    required:
+                      - request_id
+                    type: object
+                required:
+                  - data
+                  - meta
+                type: object
+          description: Successful response
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              additionalProperties: false
+              properties:
+                canvas_id:
+                  type: string
+                existing_assets:
+                  anyOf:
+                    - items:
+                        additionalProperties: false
+                        properties:
+                          asset_id:
+                            type: string
+                          canvas_node_id:
+                            type: string
+                          category:
+                            enum:
+                              - character
+                              - scene
+                              - prop
+                            type: string
+                          description:
+                            type: string
+                          id:
+                            type: string
+                          name:
+                            type: string
+                        type: object
+                      type: array
+                    - type: "null"
+                script_node_id:
+                  type: string
+                shots:
+                  anyOf:
+                    - items:
+                        additionalProperties: false
+                        properties:
+                          camera_movement:
+                            type: string
+                          dialogue_voiceover:
+                            type: string
+                          duration_sec:
+                            maximum: 45
+                            minimum: 1
+                            type: integer
+                          final_prompt:
+                            type: string
+                          id:
+                            type: string
+                          lighting_mood:
+                            type: string
+                          mentioned_assets:
+                            anyOf:
+                              - items:
+                                  type: string
+                                type: array
+                              - type: "null"
+                          shot_number:
+                            minimum: 1
+                            type: integer
+                          shot_size:
+                            type: string
+                          sound_effects:
+                            type: string
+                          video_motion_prompt:
+                            type: string
+                          visual_description:
+                            type: string
+                        type: object
+                      type: array
+                    - type: "null"
+              type: object
+        required: false
+  /api/open/v1/storyboard/synthesize-prompts:
+    post:
+      tags:
+        - Developer API
+      operationId: synthesize_storyboard_prompts
+      summary: synthesize storyboard prompts
+      description: Requires canvases:write. Synthesizes keyframe image prompts, video motion prompts, and @asset bindings for each shot.
+      security:
+        - developerBearerAuth: []
+      x-required-scopes:
+        - canvases:write
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: ./components/schemas/native.generated.json#/$defs/synthesize_storyboard_promptsOutput
+                  meta:
+                    properties:
+                      request_id:
+                        type: string
+                    required:
+                      - request_id
+                    type: object
+                required:
+                  - data
+                  - meta
+                type: object
+          description: Successful response
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              additionalProperties: false
+              properties:
+                assets:
+                  anyOf:
+                    - items:
+                        additionalProperties: false
+                        properties:
+                          asset_id:
+                            type: string
+                          canvas_node_id:
+                            type: string
+                          category:
+                            enum:
+                              - character
+                              - scene
+                              - prop
+                            type: string
+                          description:
+                            type: string
+                          id:
+                            type: string
+                          name:
+                            type: string
+                        type: object
+                      type: array
+                    - type: "null"
+                canvas_id:
+                  type: string
+                mode:
+                  enum:
+                    - ""
+                    - template
+                    - ai
+                  type: string
+                script_node_id:
+                  type: string
+                shots:
+                  anyOf:
+                    - items:
+                        additionalProperties: false
+                        properties:
+                          camera_movement:
+                            type: string
+                          dialogue_voiceover:
+                            type: string
+                          duration_sec:
+                            maximum: 45
+                            minimum: 1
+                            type: integer
+                          final_prompt:
+                            type: string
+                          id:
+                            type: string
+                          lighting_mood:
+                            type: string
+                          mentioned_assets:
+                            anyOf:
+                              - items:
+                                  type: string
+                                type: array
+                              - type: "null"
+                          shot_number:
+                            minimum: 1
+                            type: integer
+                          shot_size:
+                            type: string
+                          sound_effects:
+                            type: string
+                          video_motion_prompt:
+                            type: string
+                          visual_description:
+                            type: string
+                        type: object
+                      type: array
+                    - type: "null"
+                style_hint:
+                  type: string
+              type: object
+        required: false
+  /api/open/v1/canvases/{canvas_id}/storyboard/materialize:
+    post:
+      tags:
+        - Developer API
+      operationId: build_storyboard_canvas_nodes
+      summary: build storyboard canvas nodes
+      description: Requires canvases:write. Materializes a storyboard stage (assets, keyframes, or videos) from a canvas script_v2 node into grouped, wired canvas nodes.
+      security:
+        - developerBearerAuth: []
+      x-required-scopes:
+        - canvases:write
+      parameters:
+        - in: path
+          name: canvas_id
+          required: true
+          schema:
+            type: string
+        - description: Overrides idempotency_key in JSON/query when supplied.
+          in: header
+          name: Idempotency-Key
+          required: false
+          schema:
+            maxLength: 128
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: ./components/schemas/native.generated.json#/$defs/build_storyboard_canvas_nodesOutput
+                  meta:
+                    properties:
+                      request_id:
+                        type: string
+                    required:
+                      - request_id
+                    type: object
+                required:
+                  - data
+                  - meta
+                type: object
+          description: Successful response
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: ./components/error-components.yaml#/components/schemas/ErrorResponse
+          description: Native API error; see error.code and meta.request_id.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              additionalProperties: false
+              properties:
+                aspect_ratio:
+                  type: string
+                asset_ids:
+                  anyOf:
+                    - items:
+                        type: string
+                      type: array
+                    - type: "null"
+                audio_mode:
+                  enum:
+                    - ""
+                    - generated
+                    - silent
+                  type: string
+                auto_generate:
+                  type: boolean
+                base_resolution:
+                  type: string
+                director_comp_id:
+                  type: string
+                director_palette_id:
+                  type: string
+                director_style_id:
+                  type: string
+                idempotency_key:
+                  maxLength: 128
+                  type: string
+                resolution:
+                  type: string
+                route_model_code:
+                  type: string
+                script_node_id:
+                  type: string
+                shot_ids:
+                  anyOf:
+                    - items:
+                        type: string
+                      type: array
+                    - type: "null"
+                size_mode:
+                  type: string
+                stage:
+                  enum:
+                    - assets
+                    - keyframes
+                    - videos
+                  type: string
+                video_chain_mode:
+                  enum:
+                    - ""
+                    - from_keyframe
+                    - direct_text
+                  type: string
+              required:
+                - stage
+              type: object
+        required: true
   /api/public/v1/videos/{asset_id}/like:
     post:
       description: Idempotently sets the current viewer state for an approved public video.
@@ -14435,12 +16677,12 @@ components:
         abstract_model:
           type: string
         aspect_ratio:
-          description: Like 16:9; only for models that list aspect_ratios in the catalogue. Native image models reject aspect_ratio — use requested_size or a base_resolution tier instead.
+          description: Like 16:9 or 1:1; only for models that list aspect_ratios in the catalogue (e.g. OpenAI GPT Image and Gemini Banana). Qwen/Wan/Seedream models without aspect_ratios reject it — use requested_size or base_resolution instead.
           type: string
         background:
           type: string
         base_resolution:
-          description: Resolution tier (e.g. 1k/1.5k/2k). Only for models whose catalogue lists base_resolution values; combine with the tier's size_mode, never with size_mode=auto on generic models. For native models base_resolution selects the tier.
+          description: Resolution tier (e.g. 1k/1.5k/2k/4k) listed in the model catalogue base_resolution. Required when size_mode=ratio (including Gemini Banana); never combine with size_mode=auto on generic models.
           type: string
         capability_version:
           description: Omit on the first preflight. Echo the capability_version from the previous preflight/estimate response (or capabilities_by_task_type.<task>.capability_version from list_image_models) to detect model changes. Never use native_image_profile.version — it is an unrelated schema date and will always return capability_changed.
@@ -14494,6 +16736,41 @@ components:
                               - reference_index
                             type: object
                           type: array
+                        - type: "null"
+                    banana:
+                      anyOf:
+                        - additionalProperties: false
+                          properties:
+                            auth_mode:
+                              enum:
+                                - ""
+                                - x-goog-api-key
+                                - bearer
+                                - query
+                              type: string
+                            response_modalities:
+                              anyOf:
+                                - items:
+                                    enum:
+                                      - TEXT
+                                      - IMAGE
+                                    type: string
+                                  type: array
+                                - type: "null"
+                            route_mode:
+                              enum:
+                                - ""
+                                - auto
+                                - antigravity
+                                - gemini_v1beta
+                              type: string
+                            temperature:
+                              anyOf:
+                                - maximum: 2
+                                  minimum: 0
+                                  type: number
+                                - type: "null"
+                          type: object
                         - type: "null"
                     negative_prompt:
                       type: string
@@ -14581,7 +16858,7 @@ components:
           type: string
         reference_asset_ids:
           anyOf:
-            - description: Unified image asset IDs from complete_upload/list_assets, used directly. Poll get_asset until ready or ready_original before preflight; processing, failed, deleted and foreign assets are rejected.
+            - description: Unified image asset IDs from complete_upload/list_assets, used directly. Poll get_asset until ready or ready_original before preflight; check max_reference_image_count in list_image_models first.
               items:
                 type: string
               type: array
@@ -14616,7 +16893,7 @@ components:
                 - type: "null"
             - type: "null"
         size_mode:
-          description: auto, pixel, or ratio depending on the model catalogue size_modes. Native models accept auto and pixel; omitting size fields entirely is also valid for native models.
+          description: auto, pixel, or ratio depending on the model catalogue size_modes. Gemini Banana models use ratio with explicit base_resolution (1k/2k/4k) and aspect_ratio; Qwen/Wan/Seedream native models use auto or pixel (omitting size fields is also valid).
           type: string
         task_type:
           type: string
@@ -14630,12 +16907,12 @@ components:
         abstract_model:
           type: string
         aspect_ratio:
-          description: Like 16:9; only for models that list aspect_ratios in the catalogue. Native image models reject aspect_ratio — use requested_size or a base_resolution tier instead.
+          description: Like 16:9 or 1:1; only for models that list aspect_ratios in the catalogue (e.g. OpenAI GPT Image and Gemini Banana). Qwen/Wan/Seedream models without aspect_ratios reject it — use requested_size or base_resolution instead.
           type: string
         background:
           type: string
         base_resolution:
-          description: Resolution tier (e.g. 1k/1.5k/2k). Only for models whose catalogue lists base_resolution values; combine with the tier's size_mode, never with size_mode=auto on generic models. For native models base_resolution selects the tier.
+          description: Resolution tier (e.g. 1k/1.5k/2k/4k) listed in the model catalogue base_resolution. Required when size_mode=ratio (including Gemini Banana); never combine with size_mode=auto on generic models.
           type: string
         capability_version:
           description: Omit on the first preflight. Echo the capability_version from the previous preflight/estimate response (or capabilities_by_task_type.<task>.capability_version from list_image_models) to detect model changes. Never use native_image_profile.version — it is an unrelated schema date and will always return capability_changed.
@@ -14689,6 +16966,41 @@ components:
                               - reference_index
                             type: object
                           type: array
+                        - type: "null"
+                    banana:
+                      anyOf:
+                        - additionalProperties: false
+                          properties:
+                            auth_mode:
+                              enum:
+                                - ""
+                                - x-goog-api-key
+                                - bearer
+                                - query
+                              type: string
+                            response_modalities:
+                              anyOf:
+                                - items:
+                                    enum:
+                                      - TEXT
+                                      - IMAGE
+                                    type: string
+                                  type: array
+                                - type: "null"
+                            route_mode:
+                              enum:
+                                - ""
+                                - auto
+                                - antigravity
+                                - gemini_v1beta
+                              type: string
+                            temperature:
+                              anyOf:
+                                - maximum: 2
+                                  minimum: 0
+                                  type: number
+                                - type: "null"
+                          type: object
                         - type: "null"
                     negative_prompt:
                       type: string
@@ -14776,7 +17088,7 @@ components:
           type: string
         reference_asset_ids:
           anyOf:
-            - description: Unified image asset IDs from complete_upload/list_assets, used directly. Poll get_asset until ready or ready_original before preflight; processing, failed, deleted and foreign assets are rejected.
+            - description: Unified image asset IDs from complete_upload/list_assets, used directly. Poll get_asset until ready or ready_original before preflight; check max_reference_image_count in list_image_models first.
               items:
                 type: string
               type: array
@@ -14811,7 +17123,7 @@ components:
                 - type: "null"
             - type: "null"
         size_mode:
-          description: auto, pixel, or ratio depending on the model catalogue size_modes. Native models accept auto and pixel; omitting size fields entirely is also valid for native models.
+          description: auto, pixel, or ratio depending on the model catalogue size_modes. Gemini Banana models use ratio with explicit base_resolution (1k/2k/4k) and aspect_ratio; Qwen/Wan/Seedream native models use auto or pixel (omitting size fields is also valid).
           type: string
         task_type:
           type: string
@@ -14824,10 +17136,13 @@ components:
       additionalProperties: false
       properties:
         aspect_ratio:
+          description: Output aspect ratio supported by the model combinations (21:9, 16:9, 4:3, 1:1, 3:4, 9:16, or adaptive).
           type: string
         audio_mode:
+          description: 'Audio mode: generated (native sound/dialogue/SFX when supported) or silent.'
           type: string
         duration_seconds:
+          description: Clip duration in seconds supported by the chosen model combinations (e.g. 2..45s on HappyWan, 5..10s on Wan/Seedance/MiniMax).
           type: integer
         idempotency_key:
           maxLength: 128
@@ -14835,7 +17150,7 @@ components:
           type: string
         inputs:
           anyOf:
-            - description: Use unified asset IDs directly, including the same uploaded image ID used for image editing. Poll get_asset until ready or ready_original and follow model input roles and media types.
+            - description: 'Use unified asset IDs directly (roles: first_frame, last_frame, reference_image, reference_video, reference_audio). Poll get_asset until ready or ready_original and follow input_capabilities_by_task_type.'
               items:
                 additionalProperties: false
                 properties:
@@ -14893,10 +17208,12 @@ components:
               type: array
             - type: "null"
         resolution:
+          description: Output resolution supported by the model combinations (e.g. 480p, 720p, 768p, 1080p, 2k, 4k).
           type: string
         route_model_code:
           type: string
         task_type:
+          description: 'Video task type from list_video_models: text_to_video, image_to_video, first_last_frame_to_video, reference_to_video, video_edit, or video_extend.'
           type: string
       required:
         - project_id
@@ -14906,10 +17223,13 @@ components:
       additionalProperties: false
       properties:
         aspect_ratio:
+          description: Output aspect ratio supported by the model combinations (21:9, 16:9, 4:3, 1:1, 3:4, 9:16, or adaptive).
           type: string
         audio_mode:
+          description: 'Audio mode: generated (native sound/dialogue/SFX when supported) or silent.'
           type: string
         duration_seconds:
+          description: Clip duration in seconds supported by the chosen model combinations (e.g. 2..45s on HappyWan, 5..10s on Wan/Seedance/MiniMax).
           type: integer
         idempotency_key:
           maxLength: 128
@@ -14917,7 +17237,7 @@ components:
           type: string
         inputs:
           anyOf:
-            - description: Use unified asset IDs directly, including the same uploaded image ID used for image editing. Poll get_asset until ready or ready_original and follow model input roles and media types.
+            - description: 'Use unified asset IDs directly (roles: first_frame, last_frame, reference_image, reference_video, reference_audio). Poll get_asset until ready or ready_original and follow input_capabilities_by_task_type.'
               items:
                 additionalProperties: false
                 properties:
@@ -14975,10 +17295,12 @@ components:
               type: array
             - type: "null"
         resolution:
+          description: Output resolution supported by the model combinations (e.g. 480p, 720p, 768p, 1080p, 2k, 4k).
           type: string
         route_model_code:
           type: string
         task_type:
+          description: 'Video task type from list_video_models: text_to_video, image_to_video, first_last_frame_to_video, reference_to_video, video_edit, or video_extend.'
           type: string
       required:
         - project_id

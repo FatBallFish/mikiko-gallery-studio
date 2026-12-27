@@ -25,6 +25,1255 @@
       ],
       "type": "object"
     },
+    "attach_canvas_run_resultsInput": {
+      "additionalProperties": false,
+      "properties": {
+        "canvas_id": {
+          "type": "string"
+        },
+        "recovery_position": {
+          "anyOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "x": {
+                  "type": "number"
+                },
+                "y": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "x",
+                "y"
+              ],
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "run_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "canvas_id",
+        "run_id"
+      ],
+      "type": "object"
+    },
+    "attach_canvas_run_resultsOutput": {
+      "additionalProperties": false,
+      "properties": {
+        "attached_revision": {
+          "type": [
+            "null",
+            "integer"
+          ]
+        },
+        "canvas_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "created_at": {
+          "type": "string"
+        },
+        "error_code": {
+          "type": "string"
+        },
+        "error_message": {
+          "type": "string"
+        },
+        "id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "node_id": {
+          "type": "string"
+        },
+        "progress_message": {
+          "type": "string"
+        },
+        "progress_stage": {
+          "type": "string"
+        },
+        "result_asset_ids": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "started_at": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "status": {
+          "type": "string"
+        },
+        "submitted_revision": {
+          "type": "integer"
+        },
+        "task_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "task_kind": {
+          "type": "string"
+        },
+        "updated_at": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "canvas_id",
+        "node_id",
+        "submitted_revision",
+        "task_kind",
+        "task_id",
+        "status",
+        "result_asset_ids",
+        "created_at",
+        "updated_at"
+      ],
+      "type": "object"
+    },
+    "build_storyboard_canvas_nodesInput": {
+      "additionalProperties": false,
+      "properties": {
+        "aspect_ratio": {
+          "type": "string"
+        },
+        "asset_ids": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "audio_mode": {
+          "enum": [
+            "",
+            "generated",
+            "silent"
+          ],
+          "type": "string"
+        },
+        "auto_generate": {
+          "type": "boolean"
+        },
+        "base_resolution": {
+          "type": "string"
+        },
+        "canvas_id": {
+          "type": "string"
+        },
+        "director_comp_id": {
+          "type": "string"
+        },
+        "director_palette_id": {
+          "type": "string"
+        },
+        "director_style_id": {
+          "type": "string"
+        },
+        "idempotency_key": {
+          "maxLength": 128,
+          "type": "string"
+        },
+        "resolution": {
+          "type": "string"
+        },
+        "route_model_code": {
+          "type": "string"
+        },
+        "script_node_id": {
+          "type": "string"
+        },
+        "shot_ids": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "size_mode": {
+          "type": "string"
+        },
+        "stage": {
+          "enum": [
+            "assets",
+            "keyframes",
+            "videos"
+          ],
+          "type": "string"
+        },
+        "video_chain_mode": {
+          "enum": [
+            "",
+            "from_keyframe",
+            "direct_text"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "canvas_id",
+        "stage"
+      ],
+      "type": "object"
+    },
+    "build_storyboard_canvas_nodesOutput": {
+      "additionalProperties": false,
+      "properties": {
+        "canvas_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "canvas_revision": {
+          "type": "integer"
+        },
+        "created_node_ids": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "group_id": {
+          "type": "string"
+        },
+        "runs": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "attached_revision": {
+                "type": [
+                  "null",
+                  "integer"
+                ]
+              },
+              "canvas_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "created_at": {
+                "type": "string"
+              },
+              "error_code": {
+                "type": "string"
+              },
+              "error_message": {
+                "type": "string"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "node_id": {
+                "type": "string"
+              },
+              "progress_message": {
+                "type": "string"
+              },
+              "progress_stage": {
+                "type": "string"
+              },
+              "result_asset_ids": {
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "started_at": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "status": {
+                "type": "string"
+              },
+              "submitted_revision": {
+                "type": "integer"
+              },
+              "task_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "task_kind": {
+                "type": "string"
+              },
+              "updated_at": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "canvas_id",
+              "node_id",
+              "submitted_revision",
+              "task_kind",
+              "task_id",
+              "status",
+              "result_asset_ids",
+              "created_at",
+              "updated_at"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "script_node_id": {
+          "type": "string"
+        },
+        "skipped_count": {
+          "type": "integer"
+        },
+        "stage": {
+          "type": "string"
+        },
+        "target_node_ids": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "warnings": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "wired_reference_count": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "canvas_id",
+        "script_node_id",
+        "stage",
+        "canvas_revision",
+        "created_node_ids",
+        "target_node_ids",
+        "skipped_count",
+        "wired_reference_count"
+      ],
+      "type": "object"
+    },
+    "cancel_canvas_runInput": {
+      "additionalProperties": false,
+      "properties": {
+        "canvas_id": {
+          "type": "string"
+        },
+        "run_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "canvas_id",
+        "run_id"
+      ],
+      "type": "object"
+    },
+    "cancel_canvas_runOutput": {
+      "additionalProperties": false,
+      "properties": {
+        "attached_revision": {
+          "type": [
+            "null",
+            "integer"
+          ]
+        },
+        "canvas_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "created_at": {
+          "type": "string"
+        },
+        "error_code": {
+          "type": "string"
+        },
+        "error_message": {
+          "type": "string"
+        },
+        "id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "node_id": {
+          "type": "string"
+        },
+        "progress_message": {
+          "type": "string"
+        },
+        "progress_stage": {
+          "type": "string"
+        },
+        "result_asset_ids": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "started_at": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "status": {
+          "type": "string"
+        },
+        "submitted_revision": {
+          "type": "integer"
+        },
+        "task_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "task_kind": {
+          "type": "string"
+        },
+        "updated_at": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "canvas_id",
+        "node_id",
+        "submitted_revision",
+        "task_kind",
+        "task_id",
+        "status",
+        "result_asset_ids",
+        "created_at",
+        "updated_at"
+      ],
+      "type": "object"
+    },
+    "cancel_image_taskInput": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "cancel_image_taskOutput": {
+      "additionalProperties": false,
+      "properties": {
+        "abstract_model": {
+          "type": "string"
+        },
+        "account_model_id": {
+          "type": "integer"
+        },
+        "actual_points": {
+          "type": "string"
+        },
+        "artifact_recovery": {
+          "additionalProperties": false,
+          "properties": {
+            "attempt_count": {
+              "type": "integer"
+            },
+            "diagnostics": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "attempt": {
+                    "type": "integer"
+                  },
+                  "bytes_read": {
+                    "type": "integer"
+                  },
+                  "cause": {
+                    "type": "string"
+                  },
+                  "code": {
+                    "type": "string"
+                  },
+                  "content_length": {
+                    "type": "integer"
+                  },
+                  "content_type": {
+                    "type": "string"
+                  },
+                  "duration_ms": {
+                    "type": "integer"
+                  },
+                  "finished_at": {
+                    "type": "string"
+                  },
+                  "http_status": {
+                    "type": "integer"
+                  },
+                  "retryable": {
+                    "type": "boolean"
+                  },
+                  "stage": {
+                    "type": "string"
+                  },
+                  "started_at": {
+                    "type": "string"
+                  },
+                  "storage_config_id": {
+                    "type": "string"
+                  },
+                  "storage_version": {
+                    "type": "integer"
+                  },
+                  "url_host": {
+                    "type": "string"
+                  },
+                  "url_path": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "retryable"
+                ],
+                "type": "object"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            },
+            "last_diagnostic": {
+              "additionalProperties": false,
+              "properties": {
+                "attempt": {
+                  "type": "integer"
+                },
+                "bytes_read": {
+                  "type": "integer"
+                },
+                "cause": {
+                  "type": "string"
+                },
+                "code": {
+                  "type": "string"
+                },
+                "content_length": {
+                  "type": "integer"
+                },
+                "content_type": {
+                  "type": "string"
+                },
+                "duration_ms": {
+                  "type": "integer"
+                },
+                "finished_at": {
+                  "type": "string"
+                },
+                "http_status": {
+                  "type": "integer"
+                },
+                "retryable": {
+                  "type": "boolean"
+                },
+                "stage": {
+                  "type": "string"
+                },
+                "started_at": {
+                  "type": "string"
+                },
+                "storage_config_id": {
+                  "type": "string"
+                },
+                "storage_version": {
+                  "type": "integer"
+                },
+                "url_host": {
+                  "type": "string"
+                },
+                "url_path": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "retryable"
+              ],
+              "type": "object"
+            },
+            "next_retry_at": {
+              "type": [
+                "null",
+                "string"
+              ]
+            },
+            "object_keys": {
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            },
+            "status": {
+              "type": "string"
+            },
+            "storage_bucket": {
+              "type": "string"
+            },
+            "storage_config_id": {
+              "type": "string"
+            },
+            "storage_driver": {
+              "type": "string"
+            },
+            "storage_version": {
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        },
+        "aspect_ratio": {
+          "type": "string"
+        },
+        "attempts": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "account_model_id": {
+                "type": "integer"
+              },
+              "adapter_type": {
+                "type": "string"
+              },
+              "error": {
+                "type": "string"
+              },
+              "error_code": {
+                "type": "string"
+              },
+              "error_detail": {
+                "additionalProperties": true,
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "error_message": {
+                "type": "string"
+              },
+              "finished_at": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "model_account_id": {
+                "type": "integer"
+              },
+              "model_code": {
+                "type": "string"
+              },
+              "outbound_size": {
+                "type": "string"
+              },
+              "provider": {
+                "type": "string"
+              },
+              "provider_request_id": {
+                "type": "string"
+              },
+              "requested_image_count": {
+                "type": "integer"
+              },
+              "returned_height": {
+                "type": "integer"
+              },
+              "returned_image_count": {
+                "type": "integer"
+              },
+              "returned_width": {
+                "type": "integer"
+              },
+              "size_diagnostic": {
+                "type": "string"
+              },
+              "source_size_mode": {
+                "type": "string"
+              },
+              "started_at": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "background": {
+          "type": "string"
+        },
+        "base_resolution": {
+          "type": "string"
+        },
+        "charged_points": {
+          "type": "string"
+        },
+        "created_at": {
+          "type": "string"
+        },
+        "effective_multiplier": {
+          "type": "string"
+        },
+        "error_code": {
+          "type": "string"
+        },
+        "error_message": {
+          "type": "string"
+        },
+        "estimated_points": {
+          "type": "string"
+        },
+        "fallback_count": {
+          "type": "integer"
+        },
+        "finished_at": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "gross_margin": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "lease_expires_at": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "lease_owner": {
+          "type": "string"
+        },
+        "mask_asset_id": {
+          "type": "string"
+        },
+        "model_account_id": {
+          "type": "integer"
+        },
+        "moderation": {
+          "type": "string"
+        },
+        "native_options": {
+          "additionalProperties": false,
+          "properties": {
+            "annotations": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "bbox": {
+                    "items": {
+                      "type": "integer"
+                    },
+                    "maxItems": 4,
+                    "minItems": 4,
+                    "type": [
+                      "null",
+                      "array"
+                    ]
+                  },
+                  "label": {
+                    "type": "string"
+                  },
+                  "point": {
+                    "items": {
+                      "type": "integer"
+                    },
+                    "maxItems": 2,
+                    "minItems": 2,
+                    "type": [
+                      "null",
+                      "array"
+                    ]
+                  },
+                  "reference_index": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "reference_index"
+                ],
+                "type": "object"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            },
+            "banana": {
+              "additionalProperties": false,
+              "properties": {
+                "auth_mode": {
+                  "type": "string"
+                },
+                "response_modalities": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": [
+                    "null",
+                    "array"
+                  ]
+                },
+                "route_mode": {
+                  "type": "string"
+                },
+                "temperature": {
+                  "type": [
+                    "null",
+                    "number"
+                  ]
+                }
+              },
+              "type": [
+                "null",
+                "object"
+              ]
+            },
+            "negative_prompt": {
+              "type": "string"
+            },
+            "qwen": {
+              "additionalProperties": false,
+              "properties": {
+                "enable_thinking": {
+                  "type": [
+                    "null",
+                    "boolean"
+                  ]
+                },
+                "prompt_extend": {
+                  "type": [
+                    "null",
+                    "boolean"
+                  ]
+                },
+                "prompt_extend_mode": {
+                  "type": "string"
+                }
+              },
+              "type": [
+                "null",
+                "object"
+              ]
+            },
+            "seed": {
+              "type": [
+                "null",
+                "integer"
+              ]
+            },
+            "seedream": {
+              "additionalProperties": false,
+              "properties": {
+                "optimize_prompt_mode": {
+                  "type": "string"
+                }
+              },
+              "type": [
+                "null",
+                "object"
+              ]
+            },
+            "watermark": {
+              "type": [
+                "null",
+                "boolean"
+              ]
+            }
+          },
+          "type": [
+            "null",
+            "object"
+          ]
+        },
+        "operation": {
+          "type": "string"
+        },
+        "output_compression": {
+          "type": "integer"
+        },
+        "output_format": {
+          "type": "string"
+        },
+        "progress_message": {
+          "type": "string"
+        },
+        "progress_stage": {
+          "type": "string"
+        },
+        "project": {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "is_default": {
+              "type": "boolean"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "name",
+            "is_default"
+          ],
+          "type": [
+            "null",
+            "object"
+          ]
+        },
+        "project_id": {
+          "type": "string"
+        },
+        "prompt": {
+          "type": "string"
+        },
+        "provider": {
+          "type": "string"
+        },
+        "provider_cost": {
+          "type": "string"
+        },
+        "provider_model_id": {
+          "type": "integer"
+        },
+        "provider_request_id": {
+          "type": "string"
+        },
+        "quality": {
+          "type": "string"
+        },
+        "reference_asset_ids": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "reference_image_count": {
+          "type": "integer"
+        },
+        "reference_strength": {
+          "type": "integer"
+        },
+        "requested_output_image_count": {
+          "type": "integer"
+        },
+        "requested_size": {
+          "type": "string"
+        },
+        "resolved_height": {
+          "type": "integer"
+        },
+        "resolved_width": {
+          "type": "integer"
+        },
+        "response_mode": {
+          "type": "string"
+        },
+        "results": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "b64_json": {
+                "type": "string"
+              },
+              "download_expires_at": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "download_url": {
+                "type": "string"
+              },
+              "file_size_bytes": {
+                "type": "integer"
+              },
+              "format": {
+                "type": "string"
+              },
+              "height": {
+                "type": "integer"
+              },
+              "id": {
+                "type": "string"
+              },
+              "image_group": {
+                "type": "string"
+              },
+              "layer": {
+                "additionalProperties": false,
+                "properties": {
+                  "bounding_box": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "absolute": {
+                        "items": {
+                          "type": "integer"
+                        },
+                        "maxItems": 4,
+                        "minItems": 4,
+                        "type": "array"
+                      },
+                      "normalized": {
+                        "items": {
+                          "type": "integer"
+                        },
+                        "maxItems": 4,
+                        "minItems": 4,
+                        "type": "array"
+                      }
+                    },
+                    "required": [
+                      "absolute",
+                      "normalized"
+                    ],
+                    "type": [
+                      "null",
+                      "object"
+                    ]
+                  },
+                  "description": {
+                    "type": "string"
+                  },
+                  "is_base": {
+                    "type": "boolean"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "z_index": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "z_index",
+                  "is_base"
+                ],
+                "type": [
+                  "null",
+                  "object"
+                ]
+              },
+              "media_asset_id": {
+                "type": "string"
+              },
+              "mime_type": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "object_key": {
+                "type": "string"
+              },
+              "preview_expires_at": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "project": {
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "is_default": {
+                    "type": "boolean"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "name",
+                  "is_default"
+                ],
+                "type": [
+                  "null",
+                  "object"
+                ]
+              },
+              "project_id": {
+                "type": "string"
+              },
+              "published_at": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "review_reason": {
+                "type": "string"
+              },
+              "revised_prompt": {
+                "type": "string"
+              },
+              "sha256": {
+                "type": "string"
+              },
+              "storage_config_id": {
+                "type": "string"
+              },
+              "storage_driver": {
+                "type": "string"
+              },
+              "url": {
+                "type": "string"
+              },
+              "visibility_status": {
+                "type": "string"
+              },
+              "width": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "file_size_bytes",
+              "width",
+              "height"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "route_model_code": {
+          "type": "string"
+        },
+        "route_model_id": {
+          "type": "integer"
+        },
+        "route_snapshot_version": {
+          "type": "string"
+        },
+        "save_policy": {
+          "type": "string"
+        },
+        "seed": {
+          "type": [
+            "null",
+            "integer"
+          ]
+        },
+        "size_mode": {
+          "type": "string"
+        },
+        "started_at": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "status": {
+          "type": "string"
+        },
+        "task_type": {
+          "type": "string"
+        },
+        "updated_at": {
+          "type": "string"
+        },
+        "upstream_model_code": {
+          "type": "string"
+        },
+        "upstream_succeeded_at": {
+          "type": [
+            "null",
+            "string"
+          ]
+        }
+      },
+      "required": [
+        "project_id",
+        "id",
+        "status",
+        "abstract_model",
+        "task_type",
+        "base_resolution",
+        "quality",
+        "requested_output_image_count",
+        "reference_image_count",
+        "created_at",
+        "updated_at"
+      ],
+      "type": "object"
+    },
     "cancel_video_taskInput": {
       "additionalProperties": false,
       "properties": {
@@ -505,6 +1754,354 @@
       ],
       "type": "object"
     },
+    "create_canvasInput": {
+      "additionalProperties": false,
+      "properties": {
+        "document": {
+          "anyOf": [
+            {
+              "additionalProperties": false,
+              "description": "Canvas DocumentV1 ({schema_version:1, viewport:{x,y,zoom}, nodes:[{id,type,asset_id?,position:{x,y},size:{width,height},payload?}], edges:[{id,source,target,input_role,ordinal?}], groups?:[{id,label,background?,node_ids}]}). Node types: image_v2, video_v2, audio_v2, script_v2, clip_editor_v2, note.",
+              "properties": {
+                "edges": {
+                  "items": {
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "groups": {
+                  "anyOf": [
+                    {
+                      "items": {
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "nodes": {
+                  "items": {
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "schema_version": {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "viewport": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "x": {
+                      "type": "number"
+                    },
+                    "y": {
+                      "type": "number"
+                    },
+                    "zoom": {
+                      "type": "number"
+                    }
+                  },
+                  "type": "object"
+                }
+              },
+              "required": [
+                "schema_version",
+                "nodes",
+                "edges"
+              ],
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "project_id": {
+          "type": "string"
+        },
+        "template": {
+          "enum": [
+            "",
+            "blank",
+            "image_exploration",
+            "image_to_video"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "project_id"
+      ],
+      "type": "object"
+    },
+    "create_canvasOutput": {
+      "additionalProperties": false,
+      "properties": {
+        "asset_references": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "created_at": {
+          "type": "string"
+        },
+        "document": {
+          "additionalProperties": false,
+          "properties": {
+            "edges": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "input_role": {
+                    "type": "string"
+                  },
+                  "ordinal": {
+                    "type": "integer"
+                  },
+                  "source": {
+                    "type": "string"
+                  },
+                  "source_handle": {
+                    "type": "string"
+                  },
+                  "target": {
+                    "type": "string"
+                  },
+                  "target_handle": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "source",
+                  "target",
+                  "input_role"
+                ],
+                "type": "object"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            },
+            "groups": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "background": {
+                    "type": "string"
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "label": {
+                    "type": "string"
+                  },
+                  "node_ids": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "null",
+                      "array"
+                    ]
+                  }
+                },
+                "required": [
+                  "id",
+                  "label",
+                  "node_ids"
+                ],
+                "type": "object"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            },
+            "nodes": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "asset_id": {
+                    "type": "string"
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "payload": true,
+                  "position": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "x": {
+                        "type": "number"
+                      },
+                      "y": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "x",
+                      "y"
+                    ],
+                    "type": "object"
+                  },
+                  "size": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "height": {
+                        "type": "number"
+                      },
+                      "width": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "width",
+                      "height"
+                    ],
+                    "type": "object"
+                  },
+                  "type": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "type",
+                  "position",
+                  "size"
+                ],
+                "type": "object"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            },
+            "schema_version": {
+              "type": "integer"
+            },
+            "viewport": {
+              "additionalProperties": false,
+              "properties": {
+                "x": {
+                  "type": "number"
+                },
+                "y": {
+                  "type": "number"
+                },
+                "zoom": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "x",
+                "y",
+                "zoom"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "schema_version",
+            "viewport",
+            "nodes",
+            "edges"
+          ],
+          "type": "object"
+        },
+        "document_bytes": {
+          "type": "integer"
+        },
+        "edge_count": {
+          "type": "integer"
+        },
+        "failed_task_count": {
+          "type": "integer"
+        },
+        "id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "last_saved_at": {
+          "type": "string"
+        },
+        "last_transferred_at": {
+          "type": "string"
+        },
+        "metadata_version": {
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "node_count": {
+          "type": "integer"
+        },
+        "project_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "revision": {
+          "type": "integer"
+        },
+        "running_task_count": {
+          "type": "integer"
+        },
+        "schema_version": {
+          "type": "integer"
+        },
+        "status": {
+          "type": "string"
+        },
+        "updated_at": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "project_id",
+        "name",
+        "schema_version",
+        "revision",
+        "metadata_version",
+        "document",
+        "document_bytes",
+        "node_count",
+        "edge_count",
+        "asset_references",
+        "running_task_count",
+        "failed_task_count",
+        "status",
+        "last_saved_at",
+        "created_at",
+        "updated_at"
+      ],
+      "type": "object"
+    },
     "create_groupInput": {
       "additionalProperties": false,
       "properties": {
@@ -667,14 +2264,14 @@
           "type": "string"
         },
         "aspect_ratio": {
-          "description": "Like 16:9; only for models that list aspect_ratios in the catalogue. Native image models reject aspect_ratio — use requested_size or a base_resolution tier instead.",
+          "description": "Like 16:9 or 1:1; only for models that list aspect_ratios in the catalogue (e.g. OpenAI GPT Image and Gemini Banana). Qwen/Wan/Seedream models without aspect_ratios reject it — use requested_size or base_resolution instead.",
           "type": "string"
         },
         "background": {
           "type": "string"
         },
         "base_resolution": {
-          "description": "Resolution tier (e.g. 1k/1.5k/2k). Only for models whose catalogue lists base_resolution values; combine with the tier's size_mode, never with size_mode=auto on generic models. For native models base_resolution selects the tier.",
+          "description": "Resolution tier (e.g. 1k/1.5k/2k/4k) listed in the model catalogue base_resolution. Required when size_mode=ratio (including Gemini Banana); never combine with size_mode=auto on generic models.",
           "type": "string"
         },
         "capability_version": {
@@ -755,6 +2352,66 @@
                             "type": "object"
                           },
                           "type": "array"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "banana": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "auth_mode": {
+                              "enum": [
+                                "",
+                                "x-goog-api-key",
+                                "bearer",
+                                "query"
+                              ],
+                              "type": "string"
+                            },
+                            "response_modalities": {
+                              "anyOf": [
+                                {
+                                  "items": {
+                                    "enum": [
+                                      "TEXT",
+                                      "IMAGE"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  "type": "array"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "route_mode": {
+                              "enum": [
+                                "",
+                                "auto",
+                                "antigravity",
+                                "gemini_v1beta"
+                              ],
+                              "type": "string"
+                            },
+                            "temperature": {
+                              "anyOf": [
+                                {
+                                  "maximum": 2,
+                                  "minimum": 0,
+                                  "type": "number"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "type": "object"
                         },
                         {
                           "type": "null"
@@ -922,7 +2579,7 @@
         "reference_asset_ids": {
           "anyOf": [
             {
-              "description": "Unified image asset IDs from complete_upload/list_assets, used directly. Poll get_asset until ready or ready_original before preflight; processing, failed, deleted and foreign assets are rejected.",
+              "description": "Unified image asset IDs from complete_upload/list_assets, used directly. Poll get_asset until ready or ready_original before preflight; check max_reference_image_count in list_image_models first.",
               "items": {
                 "type": "string"
               },
@@ -988,7 +2645,7 @@
           ]
         },
         "size_mode": {
-          "description": "auto, pixel, or ratio depending on the model catalogue size_modes. Native models accept auto and pixel; omitting size fields entirely is also valid for native models.",
+          "description": "auto, pixel, or ratio depending on the model catalogue size_modes. Gemini Banana models use ratio with explicit base_resolution (1k/2k/4k) and aspect_ratio; Qwen/Wan/Seedream native models use auto or pixel (omitting size fields is also valid).",
           "type": "string"
         },
         "task_type": {
@@ -2118,12 +3775,15 @@
       "additionalProperties": false,
       "properties": {
         "aspect_ratio": {
+          "description": "Output aspect ratio supported by the model combinations (21:9, 16:9, 4:3, 1:1, 3:4, 9:16, or adaptive).",
           "type": "string"
         },
         "audio_mode": {
+          "description": "Audio mode: generated (native sound/dialogue/SFX when supported) or silent.",
           "type": "string"
         },
         "duration_seconds": {
+          "description": "Clip duration in seconds supported by the chosen model combinations (e.g. 2..45s on HappyWan, 5..10s on Wan/Seedance/MiniMax).",
           "type": "integer"
         },
         "idempotency_key": {
@@ -2134,7 +3794,7 @@
         "inputs": {
           "anyOf": [
             {
-              "description": "Use unified asset IDs directly, including the same uploaded image ID used for image editing. Poll get_asset until ready or ready_original and follow model input roles and media types.",
+              "description": "Use unified asset IDs directly (roles: first_frame, last_frame, reference_image, reference_video, reference_audio). Poll get_asset until ready or ready_original and follow input_capabilities_by_task_type.",
               "items": {
                 "additionalProperties": false,
                 "properties": {
@@ -2229,12 +3889,14 @@
           ]
         },
         "resolution": {
+          "description": "Output resolution supported by the model combinations (e.g. 480p, 720p, 768p, 1080p, 2k, 4k).",
           "type": "string"
         },
         "route_model_code": {
           "type": "string"
         },
         "task_type": {
+          "description": "Video task type from list_video_models: text_to_video, image_to_video, first_last_frame_to_video, reference_to_video, video_edit, or video_extend.",
           "type": "string"
         }
       },
@@ -2767,6 +4429,40 @@
       ],
       "type": "object"
     },
+    "delete_canvasInput": {
+      "additionalProperties": false,
+      "properties": {
+        "canvas_id": {
+          "type": "string"
+        },
+        "expected_metadata_version": {
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "canvas_id",
+        "expected_metadata_version"
+      ],
+      "type": "object"
+    },
+    "delete_canvasOutput": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "status"
+      ],
+      "type": "object"
+    },
     "delete_groupInput": {
       "additionalProperties": false,
       "properties": {
@@ -3089,6 +4785,772 @@
       "required": [
         "project",
         "transferred"
+      ],
+      "type": "object"
+    },
+    "duplicate_canvasInput": {
+      "additionalProperties": false,
+      "properties": {
+        "canvas_id": {
+          "type": "string"
+        },
+        "name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "project_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "canvas_id"
+      ],
+      "type": "object"
+    },
+    "duplicate_canvasOutput": {
+      "additionalProperties": false,
+      "properties": {
+        "asset_references": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "created_at": {
+          "type": "string"
+        },
+        "document": {
+          "additionalProperties": false,
+          "properties": {
+            "edges": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "input_role": {
+                    "type": "string"
+                  },
+                  "ordinal": {
+                    "type": "integer"
+                  },
+                  "source": {
+                    "type": "string"
+                  },
+                  "source_handle": {
+                    "type": "string"
+                  },
+                  "target": {
+                    "type": "string"
+                  },
+                  "target_handle": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "source",
+                  "target",
+                  "input_role"
+                ],
+                "type": "object"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            },
+            "groups": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "background": {
+                    "type": "string"
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "label": {
+                    "type": "string"
+                  },
+                  "node_ids": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "null",
+                      "array"
+                    ]
+                  }
+                },
+                "required": [
+                  "id",
+                  "label",
+                  "node_ids"
+                ],
+                "type": "object"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            },
+            "nodes": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "asset_id": {
+                    "type": "string"
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "payload": true,
+                  "position": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "x": {
+                        "type": "number"
+                      },
+                      "y": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "x",
+                      "y"
+                    ],
+                    "type": "object"
+                  },
+                  "size": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "height": {
+                        "type": "number"
+                      },
+                      "width": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "width",
+                      "height"
+                    ],
+                    "type": "object"
+                  },
+                  "type": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "type",
+                  "position",
+                  "size"
+                ],
+                "type": "object"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            },
+            "schema_version": {
+              "type": "integer"
+            },
+            "viewport": {
+              "additionalProperties": false,
+              "properties": {
+                "x": {
+                  "type": "number"
+                },
+                "y": {
+                  "type": "number"
+                },
+                "zoom": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "x",
+                "y",
+                "zoom"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "schema_version",
+            "viewport",
+            "nodes",
+            "edges"
+          ],
+          "type": "object"
+        },
+        "document_bytes": {
+          "type": "integer"
+        },
+        "edge_count": {
+          "type": "integer"
+        },
+        "failed_task_count": {
+          "type": "integer"
+        },
+        "id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "last_saved_at": {
+          "type": "string"
+        },
+        "last_transferred_at": {
+          "type": "string"
+        },
+        "metadata_version": {
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "node_count": {
+          "type": "integer"
+        },
+        "project_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "revision": {
+          "type": "integer"
+        },
+        "running_task_count": {
+          "type": "integer"
+        },
+        "schema_version": {
+          "type": "integer"
+        },
+        "status": {
+          "type": "string"
+        },
+        "updated_at": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "project_id",
+        "name",
+        "schema_version",
+        "revision",
+        "metadata_version",
+        "document",
+        "document_bytes",
+        "node_count",
+        "edge_count",
+        "asset_references",
+        "running_task_count",
+        "failed_task_count",
+        "status",
+        "last_saved_at",
+        "created_at",
+        "updated_at"
+      ],
+      "type": "object"
+    },
+    "estimate_canvas_nodeInput": {
+      "additionalProperties": false,
+      "properties": {
+        "canvas_id": {
+          "type": "string"
+        },
+        "node_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "canvas_id",
+        "node_id"
+      ],
+      "type": "object"
+    },
+    "estimate_canvas_nodeOutput": {
+      "additionalProperties": false,
+      "properties": {
+        "detail": {
+          "additionalProperties": true,
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "points": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "points"
+      ],
+      "type": "object"
+    },
+    "extract_storyboard_assetsInput": {
+      "additionalProperties": false,
+      "properties": {
+        "canvas_id": {
+          "type": "string"
+        },
+        "existing_assets": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "asset_id": {
+                    "type": "string"
+                  },
+                  "canvas_node_id": {
+                    "type": "string"
+                  },
+                  "category": {
+                    "enum": [
+                      "character",
+                      "scene",
+                      "prop"
+                    ],
+                    "type": "string"
+                  },
+                  "description": {
+                    "type": "string"
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "script_node_id": {
+          "type": "string"
+        },
+        "shots": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "camera_movement": {
+                    "type": "string"
+                  },
+                  "dialogue_voiceover": {
+                    "type": "string"
+                  },
+                  "duration_sec": {
+                    "maximum": 45,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "final_prompt": {
+                    "type": "string"
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "lighting_mood": {
+                    "type": "string"
+                  },
+                  "mentioned_assets": {
+                    "anyOf": [
+                      {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "array"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "shot_number": {
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "shot_size": {
+                    "type": "string"
+                  },
+                  "sound_effects": {
+                    "type": "string"
+                  },
+                  "video_motion_prompt": {
+                    "type": "string"
+                  },
+                  "visual_description": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "extract_storyboard_assetsOutput": {
+      "additionalProperties": false,
+      "properties": {
+        "assets": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "asset_id": {
+                "type": "string"
+              },
+              "canvas_node_id": {
+                "type": "string"
+              },
+              "category": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "category",
+              "description"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "canvas_id": {
+          "type": "string"
+        },
+        "canvas_revision": {
+          "type": "integer"
+        },
+        "script_node_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "assets"
+      ],
+      "type": "object"
+    },
+    "generate_canvas_nodeInput": {
+      "additionalProperties": false,
+      "properties": {
+        "canvas_id": {
+          "type": "string"
+        },
+        "idempotency_key": {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string"
+        },
+        "node_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "canvas_id",
+        "node_id",
+        "idempotency_key"
+      ],
+      "type": "object"
+    },
+    "generate_canvas_nodeOutput": {
+      "additionalProperties": false,
+      "properties": {
+        "attached_revision": {
+          "type": [
+            "null",
+            "integer"
+          ]
+        },
+        "canvas_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "created_at": {
+          "type": "string"
+        },
+        "error_code": {
+          "type": "string"
+        },
+        "error_message": {
+          "type": "string"
+        },
+        "id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "node_id": {
+          "type": "string"
+        },
+        "progress_message": {
+          "type": "string"
+        },
+        "progress_stage": {
+          "type": "string"
+        },
+        "result_asset_ids": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "started_at": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "status": {
+          "type": "string"
+        },
+        "submitted_revision": {
+          "type": "integer"
+        },
+        "task_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "task_kind": {
+          "type": "string"
+        },
+        "updated_at": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "canvas_id",
+        "node_id",
+        "submitted_revision",
+        "task_kind",
+        "task_id",
+        "status",
+        "result_asset_ids",
+        "created_at",
+        "updated_at"
+      ],
+      "type": "object"
+    },
+    "generate_storyboard_scriptInput": {
+      "additionalProperties": false,
+      "properties": {
+        "agent_code": {
+          "type": "string"
+        },
+        "canvas_id": {
+          "type": "string"
+        },
+        "connected_context": {
+          "type": "string"
+        },
+        "script_node_id": {
+          "type": "string"
+        },
+        "story_text": {
+          "type": "string"
+        },
+        "target_shot_count": {
+          "maximum": 30,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "template_id": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "generate_storyboard_scriptOutput": {
+      "additionalProperties": false,
+      "properties": {
+        "assets": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "asset_id": {
+                "type": "string"
+              },
+              "canvas_node_id": {
+                "type": "string"
+              },
+              "category": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "category",
+              "description"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "canvas_id": {
+          "type": "string"
+        },
+        "canvas_revision": {
+          "type": "integer"
+        },
+        "input_tokens": {
+          "type": "integer"
+        },
+        "latency_ms": {
+          "type": "integer"
+        },
+        "model_code": {
+          "type": "string"
+        },
+        "output_tokens": {
+          "type": "integer"
+        },
+        "script_node_id": {
+          "type": "string"
+        },
+        "shots": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "camera_movement": {
+                "type": "string"
+              },
+              "dialogue_voiceover": {
+                "type": "string"
+              },
+              "duration_sec": {
+                "type": "integer"
+              },
+              "final_prompt": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "lighting_mood": {
+                "type": "string"
+              },
+              "mentioned_assets": {
+                "items": {
+                  "type": "string"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "shot_number": {
+                "type": "integer"
+              },
+              "shot_size": {
+                "type": "string"
+              },
+              "sound_effects": {
+                "type": "string"
+              },
+              "video_motion_prompt": {
+                "type": "string"
+              },
+              "visual_description": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "shot_number",
+              "duration_sec",
+              "visual_description",
+              "shot_size",
+              "lighting_mood",
+              "dialogue_voiceover",
+              "sound_effects",
+              "camera_movement",
+              "final_prompt",
+              "video_motion_prompt"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "title",
+        "shots",
+        "assets",
+        "model_code",
+        "latency_ms",
+        "input_tokens",
+        "output_tokens"
       ],
       "type": "object"
     },
@@ -3485,6 +5947,272 @@
         "frozen_points",
         "user_group_multiplier",
         "cny_per_point"
+      ],
+      "type": "object"
+    },
+    "get_canvasInput": {
+      "additionalProperties": false,
+      "properties": {
+        "canvas_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "canvas_id"
+      ],
+      "type": "object"
+    },
+    "get_canvasOutput": {
+      "additionalProperties": false,
+      "properties": {
+        "asset_references": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "created_at": {
+          "type": "string"
+        },
+        "document": {
+          "additionalProperties": false,
+          "properties": {
+            "edges": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "input_role": {
+                    "type": "string"
+                  },
+                  "ordinal": {
+                    "type": "integer"
+                  },
+                  "source": {
+                    "type": "string"
+                  },
+                  "source_handle": {
+                    "type": "string"
+                  },
+                  "target": {
+                    "type": "string"
+                  },
+                  "target_handle": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "source",
+                  "target",
+                  "input_role"
+                ],
+                "type": "object"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            },
+            "groups": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "background": {
+                    "type": "string"
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "label": {
+                    "type": "string"
+                  },
+                  "node_ids": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "null",
+                      "array"
+                    ]
+                  }
+                },
+                "required": [
+                  "id",
+                  "label",
+                  "node_ids"
+                ],
+                "type": "object"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            },
+            "nodes": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "asset_id": {
+                    "type": "string"
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "payload": true,
+                  "position": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "x": {
+                        "type": "number"
+                      },
+                      "y": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "x",
+                      "y"
+                    ],
+                    "type": "object"
+                  },
+                  "size": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "height": {
+                        "type": "number"
+                      },
+                      "width": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "width",
+                      "height"
+                    ],
+                    "type": "object"
+                  },
+                  "type": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "type",
+                  "position",
+                  "size"
+                ],
+                "type": "object"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            },
+            "schema_version": {
+              "type": "integer"
+            },
+            "viewport": {
+              "additionalProperties": false,
+              "properties": {
+                "x": {
+                  "type": "number"
+                },
+                "y": {
+                  "type": "number"
+                },
+                "zoom": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "x",
+                "y",
+                "zoom"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "schema_version",
+            "viewport",
+            "nodes",
+            "edges"
+          ],
+          "type": "object"
+        },
+        "document_bytes": {
+          "type": "integer"
+        },
+        "edge_count": {
+          "type": "integer"
+        },
+        "failed_task_count": {
+          "type": "integer"
+        },
+        "id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "last_saved_at": {
+          "type": "string"
+        },
+        "last_transferred_at": {
+          "type": "string"
+        },
+        "metadata_version": {
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "node_count": {
+          "type": "integer"
+        },
+        "project_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "revision": {
+          "type": "integer"
+        },
+        "running_task_count": {
+          "type": "integer"
+        },
+        "schema_version": {
+          "type": "integer"
+        },
+        "status": {
+          "type": "string"
+        },
+        "updated_at": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "project_id",
+        "name",
+        "schema_version",
+        "revision",
+        "metadata_version",
+        "document",
+        "document_bytes",
+        "node_count",
+        "edge_count",
+        "asset_references",
+        "running_task_count",
+        "failed_task_count",
+        "status",
+        "last_saved_at",
+        "created_at",
+        "updated_at"
       ],
       "type": "object"
     },
@@ -5330,6 +8058,297 @@
       ],
       "type": "object"
     },
+    "list_canvas_runsInput": {
+      "additionalProperties": false,
+      "properties": {
+        "canvas_id": {
+          "type": "string"
+        },
+        "refresh": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "canvas_id"
+      ],
+      "type": "object"
+    },
+    "list_canvas_runsOutput": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "attached_revision": {
+                "type": [
+                  "null",
+                  "integer"
+                ]
+              },
+              "canvas_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "created_at": {
+                "type": "string"
+              },
+              "error_code": {
+                "type": "string"
+              },
+              "error_message": {
+                "type": "string"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "node_id": {
+                "type": "string"
+              },
+              "progress_message": {
+                "type": "string"
+              },
+              "progress_stage": {
+                "type": "string"
+              },
+              "result_asset_ids": {
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "started_at": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "status": {
+                "type": "string"
+              },
+              "submitted_revision": {
+                "type": "integer"
+              },
+              "task_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "task_kind": {
+                "type": "string"
+              },
+              "updated_at": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "canvas_id",
+              "node_id",
+              "submitted_revision",
+              "task_kind",
+              "task_id",
+              "status",
+              "result_asset_ids",
+              "created_at",
+              "updated_at"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "type": "object"
+    },
+    "list_canvasesInput": {
+      "additionalProperties": false,
+      "properties": {
+        "project_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "search": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "list_canvasesOutput": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "created_at": {
+                "type": "string"
+              },
+              "document_bytes": {
+                "type": "integer"
+              },
+              "edge_count": {
+                "type": "integer"
+              },
+              "failed_task_count": {
+                "type": "integer"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "last_saved_at": {
+                "type": "string"
+              },
+              "metadata_version": {
+                "type": "integer"
+              },
+              "name": {
+                "type": "string"
+              },
+              "node_count": {
+                "type": "integer"
+              },
+              "project_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "revision": {
+                "type": "integer"
+              },
+              "running_task_count": {
+                "type": "integer"
+              },
+              "schema_version": {
+                "type": "integer"
+              },
+              "status": {
+                "type": "string"
+              },
+              "updated_at": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "project_id",
+              "name",
+              "schema_version",
+              "revision",
+              "metadata_version",
+              "document_bytes",
+              "node_count",
+              "edge_count",
+              "running_task_count",
+              "failed_task_count",
+              "status",
+              "last_saved_at",
+              "created_at",
+              "updated_at"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "type": "object"
+    },
+    "list_director_presetsInput": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    },
+    "list_director_presetsOutput": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "badge": {
+                "type": "string"
+              },
+              "category": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "enabled": {
+                "type": "boolean"
+              },
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "prompt_fragment": {
+                "type": "string"
+              },
+              "sample_image_url": {
+                "type": "string"
+              },
+              "sort_order": {
+                "type": "integer"
+              },
+              "swatches": {
+                "items": {
+                  "type": "string"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "category",
+              "name",
+              "prompt_fragment",
+              "sample_image_url",
+              "sort_order",
+              "enabled"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "version": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "version",
+        "items"
+      ],
+      "type": "object"
+    },
     "list_groupsInput": {
       "additionalProperties": false,
       "properties": {
@@ -7109,6 +10128,102 @@
       ],
       "type": "object"
     },
+    "list_text_agentsInput": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    },
+    "list_text_agentsOutput": {
+      "additionalProperties": false,
+      "properties": {
+        "agents": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "builtin": {
+                "type": "boolean"
+              },
+              "category": {
+                "type": "string"
+              },
+              "code": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "name",
+              "category",
+              "builtin"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "script_templates": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "badge": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "directive": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "badge",
+              "description",
+              "directive"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "shot_sizes": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "version": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "version",
+        "agents",
+        "script_templates",
+        "shot_sizes"
+      ],
+      "type": "object"
+    },
     "list_video_modelsInput": {
       "additionalProperties": false,
       "properties": {},
@@ -7620,14 +10735,14 @@
           "type": "string"
         },
         "aspect_ratio": {
-          "description": "Like 16:9; only for models that list aspect_ratios in the catalogue. Native image models reject aspect_ratio — use requested_size or a base_resolution tier instead.",
+          "description": "Like 16:9 or 1:1; only for models that list aspect_ratios in the catalogue (e.g. OpenAI GPT Image and Gemini Banana). Qwen/Wan/Seedream models without aspect_ratios reject it — use requested_size or base_resolution instead.",
           "type": "string"
         },
         "background": {
           "type": "string"
         },
         "base_resolution": {
-          "description": "Resolution tier (e.g. 1k/1.5k/2k). Only for models whose catalogue lists base_resolution values; combine with the tier's size_mode, never with size_mode=auto on generic models. For native models base_resolution selects the tier.",
+          "description": "Resolution tier (e.g. 1k/1.5k/2k/4k) listed in the model catalogue base_resolution. Required when size_mode=ratio (including Gemini Banana); never combine with size_mode=auto on generic models.",
           "type": "string"
         },
         "capability_version": {
@@ -7708,6 +10823,66 @@
                             "type": "object"
                           },
                           "type": "array"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "banana": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "auth_mode": {
+                              "enum": [
+                                "",
+                                "x-goog-api-key",
+                                "bearer",
+                                "query"
+                              ],
+                              "type": "string"
+                            },
+                            "response_modalities": {
+                              "anyOf": [
+                                {
+                                  "items": {
+                                    "enum": [
+                                      "TEXT",
+                                      "IMAGE"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  "type": "array"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "route_mode": {
+                              "enum": [
+                                "",
+                                "auto",
+                                "antigravity",
+                                "gemini_v1beta"
+                              ],
+                              "type": "string"
+                            },
+                            "temperature": {
+                              "anyOf": [
+                                {
+                                  "maximum": 2,
+                                  "minimum": 0,
+                                  "type": "number"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "type": "object"
                         },
                         {
                           "type": "null"
@@ -7875,7 +11050,7 @@
         "reference_asset_ids": {
           "anyOf": [
             {
-              "description": "Unified image asset IDs from complete_upload/list_assets, used directly. Poll get_asset until ready or ready_original before preflight; processing, failed, deleted and foreign assets are rejected.",
+              "description": "Unified image asset IDs from complete_upload/list_assets, used directly. Poll get_asset until ready or ready_original before preflight; check max_reference_image_count in list_image_models first.",
               "items": {
                 "type": "string"
               },
@@ -7941,7 +11116,7 @@
           ]
         },
         "size_mode": {
-          "description": "auto, pixel, or ratio depending on the model catalogue size_modes. Native models accept auto and pixel; omitting size fields entirely is also valid for native models.",
+          "description": "auto, pixel, or ratio depending on the model catalogue size_modes. Gemini Banana models use ratio with explicit base_resolution (1k/2k/4k) and aspect_ratio; Qwen/Wan/Seedream native models use auto or pixel (omitting size fields is also valid).",
           "type": "string"
         },
         "task_type": {
@@ -8196,12 +11371,15 @@
       "additionalProperties": false,
       "properties": {
         "aspect_ratio": {
+          "description": "Output aspect ratio supported by the model combinations (21:9, 16:9, 4:3, 1:1, 3:4, 9:16, or adaptive).",
           "type": "string"
         },
         "audio_mode": {
+          "description": "Audio mode: generated (native sound/dialogue/SFX when supported) or silent.",
           "type": "string"
         },
         "duration_seconds": {
+          "description": "Clip duration in seconds supported by the chosen model combinations (e.g. 2..45s on HappyWan, 5..10s on Wan/Seedance/MiniMax).",
           "type": "integer"
         },
         "idempotency_key": {
@@ -8212,7 +11390,7 @@
         "inputs": {
           "anyOf": [
             {
-              "description": "Use unified asset IDs directly, including the same uploaded image ID used for image editing. Poll get_asset until ready or ready_original and follow model input roles and media types.",
+              "description": "Use unified asset IDs directly (roles: first_frame, last_frame, reference_image, reference_video, reference_audio). Poll get_asset until ready or ready_original and follow input_capabilities_by_task_type.",
               "items": {
                 "additionalProperties": false,
                 "properties": {
@@ -8307,12 +11485,14 @@
           ]
         },
         "resolution": {
+          "description": "Output resolution supported by the model combinations (e.g. 480p, 720p, 768p, 1080p, 2k, 4k).",
           "type": "string"
         },
         "route_model_code": {
           "type": "string"
         },
         "task_type": {
+          "description": "Video task type from list_video_models: text_to_video, image_to_video, first_last_frame_to_video, reference_to_video, video_edit, or video_extend.",
           "type": "string"
         }
       },
@@ -8366,6 +11546,647 @@
         "max_reserved_points",
         "quote_token",
         "expires_at"
+      ],
+      "type": "object"
+    },
+    "refresh_canvas_runInput": {
+      "additionalProperties": false,
+      "properties": {
+        "canvas_id": {
+          "type": "string"
+        },
+        "run_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "canvas_id",
+        "run_id"
+      ],
+      "type": "object"
+    },
+    "refresh_canvas_runOutput": {
+      "additionalProperties": false,
+      "properties": {
+        "attached_revision": {
+          "type": [
+            "null",
+            "integer"
+          ]
+        },
+        "canvas_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "created_at": {
+          "type": "string"
+        },
+        "error_code": {
+          "type": "string"
+        },
+        "error_message": {
+          "type": "string"
+        },
+        "id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "node_id": {
+          "type": "string"
+        },
+        "progress_message": {
+          "type": "string"
+        },
+        "progress_stage": {
+          "type": "string"
+        },
+        "result_asset_ids": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "started_at": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "status": {
+          "type": "string"
+        },
+        "submitted_revision": {
+          "type": "integer"
+        },
+        "task_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "task_kind": {
+          "type": "string"
+        },
+        "updated_at": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "canvas_id",
+        "node_id",
+        "submitted_revision",
+        "task_kind",
+        "task_id",
+        "status",
+        "result_asset_ids",
+        "created_at",
+        "updated_at"
+      ],
+      "type": "object"
+    },
+    "save_canvas_documentInput": {
+      "additionalProperties": false,
+      "properties": {
+        "canvas_id": {
+          "type": "string"
+        },
+        "document": {
+          "additionalProperties": false,
+          "description": "Canvas DocumentV1 ({schema_version:1, viewport:{x,y,zoom}, nodes:[{id,type,asset_id?,position:{x,y},size:{width,height},payload?}], edges:[{id,source,target,input_role,ordinal?}], groups?:[{id,label,background?,node_ids}]}). Node types: image_v2, video_v2, audio_v2, script_v2, clip_editor_v2, note.",
+          "properties": {
+            "edges": {
+              "items": {
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "groups": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "nodes": {
+              "items": {
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "schema_version": {
+              "minimum": 1,
+              "type": "integer"
+            },
+            "viewport": {
+              "additionalProperties": false,
+              "properties": {
+                "x": {
+                  "type": "number"
+                },
+                "y": {
+                  "type": "number"
+                },
+                "zoom": {
+                  "type": "number"
+                }
+              },
+              "type": "object"
+            }
+          },
+          "required": [
+            "schema_version",
+            "nodes",
+            "edges"
+          ],
+          "type": "object"
+        },
+        "expected_revision": {
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "canvas_id",
+        "expected_revision",
+        "document"
+      ],
+      "type": "object"
+    },
+    "save_canvas_documentOutput": {
+      "additionalProperties": false,
+      "properties": {
+        "asset_references": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "created_at": {
+          "type": "string"
+        },
+        "document": {
+          "additionalProperties": false,
+          "properties": {
+            "edges": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "input_role": {
+                    "type": "string"
+                  },
+                  "ordinal": {
+                    "type": "integer"
+                  },
+                  "source": {
+                    "type": "string"
+                  },
+                  "source_handle": {
+                    "type": "string"
+                  },
+                  "target": {
+                    "type": "string"
+                  },
+                  "target_handle": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "source",
+                  "target",
+                  "input_role"
+                ],
+                "type": "object"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            },
+            "groups": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "background": {
+                    "type": "string"
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "label": {
+                    "type": "string"
+                  },
+                  "node_ids": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "null",
+                      "array"
+                    ]
+                  }
+                },
+                "required": [
+                  "id",
+                  "label",
+                  "node_ids"
+                ],
+                "type": "object"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            },
+            "nodes": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "asset_id": {
+                    "type": "string"
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "payload": true,
+                  "position": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "x": {
+                        "type": "number"
+                      },
+                      "y": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "x",
+                      "y"
+                    ],
+                    "type": "object"
+                  },
+                  "size": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "height": {
+                        "type": "number"
+                      },
+                      "width": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "width",
+                      "height"
+                    ],
+                    "type": "object"
+                  },
+                  "type": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "type",
+                  "position",
+                  "size"
+                ],
+                "type": "object"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            },
+            "schema_version": {
+              "type": "integer"
+            },
+            "viewport": {
+              "additionalProperties": false,
+              "properties": {
+                "x": {
+                  "type": "number"
+                },
+                "y": {
+                  "type": "number"
+                },
+                "zoom": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "x",
+                "y",
+                "zoom"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "schema_version",
+            "viewport",
+            "nodes",
+            "edges"
+          ],
+          "type": "object"
+        },
+        "document_bytes": {
+          "type": "integer"
+        },
+        "edge_count": {
+          "type": "integer"
+        },
+        "failed_task_count": {
+          "type": "integer"
+        },
+        "id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "last_saved_at": {
+          "type": "string"
+        },
+        "last_transferred_at": {
+          "type": "string"
+        },
+        "metadata_version": {
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "node_count": {
+          "type": "integer"
+        },
+        "project_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "revision": {
+          "type": "integer"
+        },
+        "running_task_count": {
+          "type": "integer"
+        },
+        "schema_version": {
+          "type": "integer"
+        },
+        "status": {
+          "type": "string"
+        },
+        "updated_at": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "project_id",
+        "name",
+        "schema_version",
+        "revision",
+        "metadata_version",
+        "document",
+        "document_bytes",
+        "node_count",
+        "edge_count",
+        "asset_references",
+        "running_task_count",
+        "failed_task_count",
+        "status",
+        "last_saved_at",
+        "created_at",
+        "updated_at"
+      ],
+      "type": "object"
+    },
+    "synthesize_storyboard_promptsInput": {
+      "additionalProperties": false,
+      "properties": {
+        "assets": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "asset_id": {
+                    "type": "string"
+                  },
+                  "canvas_node_id": {
+                    "type": "string"
+                  },
+                  "category": {
+                    "enum": [
+                      "character",
+                      "scene",
+                      "prop"
+                    ],
+                    "type": "string"
+                  },
+                  "description": {
+                    "type": "string"
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "canvas_id": {
+          "type": "string"
+        },
+        "mode": {
+          "enum": [
+            "",
+            "template",
+            "ai"
+          ],
+          "type": "string"
+        },
+        "script_node_id": {
+          "type": "string"
+        },
+        "shots": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "camera_movement": {
+                    "type": "string"
+                  },
+                  "dialogue_voiceover": {
+                    "type": "string"
+                  },
+                  "duration_sec": {
+                    "maximum": 45,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "final_prompt": {
+                    "type": "string"
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "lighting_mood": {
+                    "type": "string"
+                  },
+                  "mentioned_assets": {
+                    "anyOf": [
+                      {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "array"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "shot_number": {
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "shot_size": {
+                    "type": "string"
+                  },
+                  "sound_effects": {
+                    "type": "string"
+                  },
+                  "video_motion_prompt": {
+                    "type": "string"
+                  },
+                  "visual_description": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "style_hint": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "synthesize_storyboard_promptsOutput": {
+      "additionalProperties": false,
+      "properties": {
+        "canvas_id": {
+          "type": "string"
+        },
+        "canvas_revision": {
+          "type": "integer"
+        },
+        "mode": {
+          "type": "string"
+        },
+        "model_code": {
+          "type": "string"
+        },
+        "script_node_id": {
+          "type": "string"
+        },
+        "shots": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "final_prompt": {
+                "type": "string"
+              },
+              "reference_bindings": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "asset_id": {
+                      "type": "string"
+                    },
+                    "canvas_node_id": {
+                      "type": "string"
+                    },
+                    "category": {
+                      "type": "string"
+                    },
+                    "reference_idx": {
+                      "type": "integer"
+                    },
+                    "tag_name": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "tag_name",
+                    "category",
+                    "reference_idx"
+                  ],
+                  "type": "object"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "shot_id": {
+                "type": "string"
+              },
+              "shot_number": {
+                "type": "integer"
+              },
+              "video_motion_prompt": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "shot_id",
+              "shot_number",
+              "final_prompt",
+              "video_motion_prompt",
+              "reference_bindings"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        }
+      },
+      "required": [
+        "mode",
+        "shots"
       ],
       "type": "object"
     },
@@ -8615,6 +12436,281 @@
         "mime_type",
         "file_size_bytes",
         "version",
+        "created_at",
+        "updated_at"
+      ],
+      "type": "object"
+    },
+    "update_canvasInput": {
+      "additionalProperties": false,
+      "properties": {
+        "canvas_id": {
+          "type": "string"
+        },
+        "expected_metadata_version": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "canvas_id",
+        "name",
+        "expected_metadata_version"
+      ],
+      "type": "object"
+    },
+    "update_canvasOutput": {
+      "additionalProperties": false,
+      "properties": {
+        "asset_references": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "created_at": {
+          "type": "string"
+        },
+        "document": {
+          "additionalProperties": false,
+          "properties": {
+            "edges": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "input_role": {
+                    "type": "string"
+                  },
+                  "ordinal": {
+                    "type": "integer"
+                  },
+                  "source": {
+                    "type": "string"
+                  },
+                  "source_handle": {
+                    "type": "string"
+                  },
+                  "target": {
+                    "type": "string"
+                  },
+                  "target_handle": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "source",
+                  "target",
+                  "input_role"
+                ],
+                "type": "object"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            },
+            "groups": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "background": {
+                    "type": "string"
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "label": {
+                    "type": "string"
+                  },
+                  "node_ids": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "null",
+                      "array"
+                    ]
+                  }
+                },
+                "required": [
+                  "id",
+                  "label",
+                  "node_ids"
+                ],
+                "type": "object"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            },
+            "nodes": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "asset_id": {
+                    "type": "string"
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "payload": true,
+                  "position": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "x": {
+                        "type": "number"
+                      },
+                      "y": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "x",
+                      "y"
+                    ],
+                    "type": "object"
+                  },
+                  "size": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "height": {
+                        "type": "number"
+                      },
+                      "width": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "width",
+                      "height"
+                    ],
+                    "type": "object"
+                  },
+                  "type": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "type",
+                  "position",
+                  "size"
+                ],
+                "type": "object"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            },
+            "schema_version": {
+              "type": "integer"
+            },
+            "viewport": {
+              "additionalProperties": false,
+              "properties": {
+                "x": {
+                  "type": "number"
+                },
+                "y": {
+                  "type": "number"
+                },
+                "zoom": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "x",
+                "y",
+                "zoom"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "schema_version",
+            "viewport",
+            "nodes",
+            "edges"
+          ],
+          "type": "object"
+        },
+        "document_bytes": {
+          "type": "integer"
+        },
+        "edge_count": {
+          "type": "integer"
+        },
+        "failed_task_count": {
+          "type": "integer"
+        },
+        "id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "last_saved_at": {
+          "type": "string"
+        },
+        "last_transferred_at": {
+          "type": "string"
+        },
+        "metadata_version": {
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "node_count": {
+          "type": "integer"
+        },
+        "project_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "revision": {
+          "type": "integer"
+        },
+        "running_task_count": {
+          "type": "integer"
+        },
+        "schema_version": {
+          "type": "integer"
+        },
+        "status": {
+          "type": "string"
+        },
+        "updated_at": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "project_id",
+        "name",
+        "schema_version",
+        "revision",
+        "metadata_version",
+        "document",
+        "document_bytes",
+        "node_count",
+        "edge_count",
+        "asset_references",
+        "running_task_count",
+        "failed_task_count",
+        "status",
+        "last_saved_at",
         "created_at",
         "updated_at"
       ],

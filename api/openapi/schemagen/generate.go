@@ -168,7 +168,7 @@ func Sync(raw []byte) ([]byte, error) {
 					}
 					name, _ := v["name"].(string)
 					key := name
-					if name != "part_number" && name != "task_id" && name != "image_id" {
+					if name != "part_number" && name != "task_id" && name != "image_id" && name != "canvas_id" && name != "node_id" && name != "run_id" {
 						key = "id"
 					}
 					if name == "task_id" && !strings.Contains(s.Name, "result_access") {

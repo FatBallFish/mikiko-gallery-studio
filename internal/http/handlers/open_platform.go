@@ -74,13 +74,20 @@ func (h *OpenPlatform) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if len(values) == 1 {
-			if key == "limit" || key == "expected_version" {
+			if key == "limit" || key == "expected_version" || key == "expected_metadata_version" {
 				n, err := strconv.ParseInt(values[0], 10, 64)
 				if err != nil {
 					writeOpenError(w, r, errs.BadRequest("invalid "+key))
 					return
 				}
 				input[key] = n
+			} else if key == "refresh" {
+				b, err := strconv.ParseBool(values[0])
+				if err != nil {
+					writeOpenError(w, r, errs.BadRequest("invalid "+key))
+					return
+				}
+				input[key] = b
 			} else {
 				input[key] = values[0]
 			}
@@ -129,11 +136,70 @@ func openRoute(parts []string, method string) (string, map[string]any) {
 			return "get_current_user", extra
 		case "me/balance":
 			return "get_balance", extra
+		case "director-presets":
+			return "list_director_presets", extra
+		case "text-agents":
+			return "list_text_agents", extra
 		case "image-models":
 			return "list_image_models", extra
 		case "video-models":
 			return "list_video_models", extra
 		}
+	}
+	if resource == "storyboard" && method == http.MethodPost && len(parts) == 2 {
+		switch parts[1] {
+		case "generate":
+			return "generate_storyboard_script", extra
+		case "extract-assets":
+			return "extract_storyboard_assets", extra
+		case "synthesize-prompts":
+			return "synthesize_storyboard_prompts", extra
+		}
+		return "", extra
+	}
+	if resource == "canvases" {
+		if len(parts) == 1 {
+			if method == http.MethodGet {
+				return "list_canvases", extra
+			}
+			if method == http.MethodPost {
+				return "create_canvas", extra
+			}
+			return "", extra
+		}
+		extra["canvas_id"] = parts[1]
+		switch {
+		case len(parts) == 2 && method == http.MethodGet:
+			return "get_canvas", extra
+		case len(parts) == 2 && method == http.MethodPatch:
+			return "update_canvas", extra
+		case len(parts) == 2 && method == http.MethodDelete:
+			return "delete_canvas", extra
+		case len(parts) == 3 && parts[2] == "duplicate" && method == http.MethodPost:
+			return "duplicate_canvas", extra
+		case len(parts) == 3 && parts[2] == "document" && method == http.MethodPut:
+			return "save_canvas_document", extra
+		case len(parts) == 3 && parts[2] == "runs" && method == http.MethodGet:
+			return "list_canvas_runs", extra
+		case len(parts) == 4 && parts[2] == "storyboard" && parts[3] == "materialize" && method == http.MethodPost:
+			return "build_storyboard_canvas_nodes", extra
+		case len(parts) == 5 && parts[2] == "nodes" && parts[4] == "estimate" && method == http.MethodPost:
+			extra["node_id"] = parts[3]
+			return "estimate_canvas_node", extra
+		case len(parts) == 5 && parts[2] == "nodes" && parts[4] == "generate" && method == http.MethodPost:
+			extra["node_id"] = parts[3]
+			return "generate_canvas_node", extra
+		case len(parts) == 5 && parts[2] == "runs" && parts[4] == "refresh" && method == http.MethodPost:
+			extra["run_id"] = parts[3]
+			return "refresh_canvas_run", extra
+		case len(parts) == 5 && parts[2] == "runs" && parts[4] == "attach-results" && method == http.MethodPost:
+			extra["run_id"] = parts[3]
+			return "attach_canvas_run_results", extra
+		case len(parts) == 5 && parts[2] == "runs" && parts[4] == "cancel" && method == http.MethodPost:
+			extra["run_id"] = parts[3]
+			return "cancel_canvas_run", extra
+		}
+		return "", extra
 	}
 	if resource == "image-tasks" || resource == "video-tasks" {
 		kind := strings.TrimSuffix(resource, "-tasks")
@@ -141,6 +207,9 @@ func openRoute(parts []string, method string) (string, map[string]any) {
 		case kind == "image" && len(parts) == 3 && parts[2] == "layers" && method == http.MethodGet:
 			extra["id"] = parts[1]
 			return "get_image_task_layers", extra
+		case kind == "image" && len(parts) == 3 && parts[2] == "cancel" && method == http.MethodPost:
+			extra["id"] = parts[1]
+			return "cancel_image_task", extra
 		case len(parts) == 5 && parts[2] == "results" && parts[4] == "access" && method == http.MethodPost:
 			extra["task_id"] = parts[1]
 			if kind == "image" {

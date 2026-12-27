@@ -23,12 +23,14 @@ import (
 	"github.com/fatballfish/pic-gallery/internal/service/assets"
 	authservice "github.com/fatballfish/pic-gallery/internal/service/auth"
 	"github.com/fatballfish/pic-gallery/internal/service/billing"
+	canvasservice "github.com/fatballfish/pic-gallery/internal/service/canvas"
 	"github.com/fatballfish/pic-gallery/internal/service/capabilities"
 	"github.com/fatballfish/pic-gallery/internal/service/imagetask"
 	"github.com/fatballfish/pic-gallery/internal/service/mediaasset"
 	"github.com/fatballfish/pic-gallery/internal/service/oauthserver"
 	"github.com/fatballfish/pic-gallery/internal/service/openplatform"
 	"github.com/fatballfish/pic-gallery/internal/service/project"
+	"github.com/fatballfish/pic-gallery/internal/service/scriptstudio"
 	"github.com/fatballfish/pic-gallery/internal/service/uploadaccess"
 	"github.com/fatballfish/pic-gallery/internal/service/videorouting"
 	"github.com/fatballfish/pic-gallery/internal/service/videotask"
@@ -38,7 +40,18 @@ import (
 	"github.com/google/uuid"
 )
 
+type developerServiceExtras struct {
+	Canvases        *canvasservice.Service
+	ScriptStudio    *scriptstudio.Service
+	DirectorPresets openplatform.DirectorPresetReader
+	ModelAdmin      openplatform.RouteModelGroupReader
+}
+
 func configureDeveloperServices(cfg config.Config, client *repoent.Client, api *handlers.API, auth *authservice.Service, keys *apikeyservice.Service, bills *billing.Service, images *imagetask.Service, refs *assets.Service, media *mediaasset.Service, projects *project.Service, videoModels *videorouting.Service, videos *videotask.Service) error {
+	return configureDeveloperServicesWithExtras(cfg, client, api, auth, keys, bills, images, refs, media, projects, videoModels, videos, developerServiceExtras{})
+}
+
+func configureDeveloperServicesWithExtras(cfg config.Config, client *repoent.Client, api *handlers.API, auth *authservice.Service, keys *apikeyservice.Service, bills *billing.Service, images *imagetask.Service, refs *assets.Service, media *mediaasset.Service, projects *project.Service, videoModels *videorouting.Service, videos *videotask.Service, extras developerServiceExtras) error {
 	keys.SetUsageReader(bills)
 	images.SetAPIKeyUsageManager(keys)
 	// Empty is the historical unconfigured state. Nonempty values must still pass
@@ -126,10 +139,24 @@ func configureDeveloperServices(cfg config.Config, client *repoent.Client, api *
 		}
 		assetAccess, uploadTarget = access.Access, uploads.Target
 	}
+	modelAdminStore := entstore.NewModelAdminStore(client)
 	modelCaps := capabilities.NewService(cfg)
-	modelCaps.SetModelRoutingSource(entstore.NewModelAdminStore(client))
+	modelCaps.SetModelRoutingSource(modelAdminStore)
+	if bills != nil {
+		modelCaps.SetBillingConfigResolver(bills)
+	}
+	modelAdminReader := extras.ModelAdmin
+	if modelAdminReader == nil {
+		modelAdminReader = modelAdminStore
+	}
 	quoteKey := sha256.Sum256([]byte("developer-preflight:" + cfg.Auth.AccessTokenSecret))
-	shared := openplatform.New(openplatform.Dependencies{Auth: auth, Billing: bills, Images: images, ImageModels: modelCaps, Videos: videos, VideoModels: videoModels, Assets: media, UploadTarget: uploadTarget, AssetAccess: assetAccess, References: refs, Projects: projects, APIKeys: keys, Groups: assetgroup.NewService(entstore.NewAssetGroupStore(client)), QuoteKey: quoteKey[:], ValidatePrincipal: validate})
+	shared := openplatform.New(openplatform.Dependencies{
+		Auth: auth, Billing: bills, Images: images, ImageModels: modelCaps, Videos: videos, VideoModels: videoModels,
+		Assets: media, UploadTarget: uploadTarget, AssetAccess: assetAccess, References: refs, Projects: projects, APIKeys: keys,
+		Groups: assetgroup.NewService(entstore.NewAssetGroupStore(client)),
+		Canvases: extras.Canvases, ScriptStudio: extras.ScriptStudio, DirectorPresets: extras.DirectorPresets, ModelAdmin: modelAdminReader,
+		QuoteKey: quoteKey[:], ValidatePrincipal: validate,
+	})
 	actor := func(r *http.Request) (openplatform.Principal, error) {
 		p, e := api.GetOpenPrincipal(r)
 		if e != nil {

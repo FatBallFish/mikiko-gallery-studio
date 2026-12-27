@@ -48,6 +48,7 @@ import (
 	promptoptimizerservice "github.com/fatballfish/pic-gallery/internal/service/promptoptimizer"
 	publicfeedservice "github.com/fatballfish/pic-gallery/internal/service/publicfeed"
 	redeemservice "github.com/fatballfish/pic-gallery/internal/service/redeem"
+	scriptstudioservice "github.com/fatballfish/pic-gallery/internal/service/scriptstudio"
 	secureconfigservice "github.com/fatballfish/pic-gallery/internal/service/secureconfig"
 	storageconfigservice "github.com/fatballfish/pic-gallery/internal/service/storageconfig"
 	textmodelservice "github.com/fatballfish/pic-gallery/internal/service/textmodel"
@@ -400,9 +401,6 @@ func runNormalStartupWithOptions(startup apiStartup, options normalStartupOption
 	videoQuoteSvc := videotaskservice.NewQuoteService(videoRoutingSvc, videopricingservice.NewService(adminVideoSvc, nil), videoQuoteKey[:], nil)
 	videoTaskSvc := videotaskservice.NewService(entstore.NewVideoTaskStore(client, billingStore), videoQuoteSvc, projectSvc, mediaAssetSvc, nil)
 	api.SetVideoServices(videoRoutingSvc, videoQuoteSvc, videoTaskSvc)
-	if err := configureDeveloperServices(cfg, client, api, authSvc, apiKeySvc, billingSvc, taskSvc, assetSvc, mediaAssetSvc, projectSvc, videoRoutingSvc, videoTaskSvc); err != nil {
-		return err
-	}
 	api.SetAdminVideoService(adminVideoSvc)
 	api.SetModelHealthService(modelhealthservice.NewService(entstore.NewModelHealthStore(client), nil))
 	canvasGenerator := canvasservice.NewTaskGenerator(taskSvc, canvasservice.NewImageBillingEstimator(billingSvc), videoTaskSvc)
@@ -412,6 +410,15 @@ func runNormalStartupWithOptions(startup apiStartup, options normalStartupOption
 	canvasSvc := canvasservice.NewService(entstore.NewCanvasStore(client), canvasGenerator, nil)
 	canvasSvc.SetObserver(observability.DefaultMetrics())
 	api.SetCanvasService(canvasSvc)
+	scriptStudioSvc := scriptstudioservice.NewService(textModelSvc, adminSvc)
+	if err := configureDeveloperServicesWithExtras(cfg, client, api, authSvc, apiKeySvc, billingSvc, taskSvc, assetSvc, mediaAssetSvc, projectSvc, videoRoutingSvc, videoTaskSvc, developerServiceExtras{
+		Canvases:        canvasSvc,
+		ScriptStudio:    scriptStudioSvc,
+		DirectorPresets: adminSvc,
+		ModelAdmin:      modelAdminSvc,
+	}); err != nil {
+		return err
+	}
 	videoCallbackStore := entstore.NewVideoCallbackStore(client)
 	api.SetVideoCallbackService(videocallbackservice.NewService(videocallbackservice.NewAccountResolver(videoCallbackStore), videoCallbackStore))
 	api.SetGalleryExportService(galleryexportservice.NewService(entstore.NewGalleryExportStore(client), storageRegistry, galleryexportservice.Options{}))

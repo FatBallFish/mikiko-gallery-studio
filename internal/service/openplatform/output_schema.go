@@ -11,8 +11,10 @@ import (
 	image "github.com/fatballfish/pic-gallery/internal/domain/imagetask"
 	"github.com/fatballfish/pic-gallery/internal/domain/nativeimage"
 	project "github.com/fatballfish/pic-gallery/internal/domain/project"
+	canvasservice "github.com/fatballfish/pic-gallery/internal/service/canvas"
 	"github.com/fatballfish/pic-gallery/internal/service/capabilities"
 	"github.com/fatballfish/pic-gallery/internal/service/mediaasset"
+	"github.com/fatballfish/pic-gallery/internal/service/scriptstudio"
 	"github.com/fatballfish/pic-gallery/internal/service/videorouting"
 	"github.com/fatballfish/pic-gallery/internal/service/videotask"
 	"github.com/fatballfish/pic-gallery/internal/storage"
@@ -135,11 +137,14 @@ func OutputSchemas() map[string]map[string]any {
 	result := map[string]map[string]any{
 		"get_current_user":      outputSchema[currentUserOutput](),
 		"get_balance":           outputSchema[billing.BalanceSummary](),
+		"list_director_presets": outputSchema[directorPresetsOutput](),
+		"list_text_agents":      outputSchema[scriptstudio.PublicTextAgentsResult](),
 		"list_image_models":     outputSchema[capabilities.Response](),
 		"list_video_models":     outputSchema[videorouting.CapabilityListResponse](),
 		"list_image_tasks":      outputSchema[imageTaskPageOutput](),
 		"get_image_task":        outputSchema[image.Task](),
 		"create_image_task":     outputSchema[image.Task](),
+		"cancel_image_task":     outputSchema[image.Task](),
 		"preflight_image_task":  outputSchema[imagePreflightOutput](),
 		"get_image_task_layers": outputSchema[imageLayersOutput](),
 		"list_video_tasks":      outputSchema[videotask.Page](),
@@ -157,7 +162,21 @@ func OutputSchemas() map[string]map[string]any {
 		"abort_upload": outputSchema[struct {
 			Aborted bool `json:"aborted"`
 		}](),
-		"get_upload_part_url": outputSchema[storage.MultipartPartTarget](),
+		"get_upload_part_url":           outputSchema[storage.MultipartPartTarget](),
+		"list_canvases":                 outputSchema[itemsOutput[canvasSummary]](),
+		"delete_canvas":                 outputSchema[canvasDeleteOutput](),
+		"estimate_canvas_node":          outputSchema[canvasservice.Estimate](),
+		"list_canvas_runs":              outputSchema[itemsOutput[canvasRunSummary]](),
+		"generate_storyboard_script":    outputSchema[storyboardScriptOutput](),
+		"extract_storyboard_assets":     outputSchema[storyboardAssetsOutput](),
+		"synthesize_storyboard_prompts": outputSchema[storyboardPromptsOutput](),
+		"build_storyboard_canvas_nodes": outputSchema[storyboardMaterializeOutput](),
+	}
+	for _, op := range []string{"get_canvas", "create_canvas", "update_canvas", "duplicate_canvas", "save_canvas_document"} {
+		result[op] = outputSchema[canvasservice.Canvas]()
+	}
+	for _, op := range []string{"generate_canvas_node", "refresh_canvas_run", "attach_canvas_run_results", "cancel_canvas_run"} {
+		result[op] = outputSchema[canvasRunSummary]()
 	}
 	for _, op := range []string{"get_asset", "update_asset", "delete_asset", "complete_upload"} {
 		result[op] = outputSchema[mediaasset.Asset]()

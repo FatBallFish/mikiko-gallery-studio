@@ -61,18 +61,20 @@ const statusBadges: Record<string, ApiKeyStatusBadge> = {
 }
 
 export const defaultApiKeyScopes = ['account:read', 'models:read', 'images:read', 'images:write']
-export const allApiKeyScopes = ['account:read', 'models:read', 'images:read', 'images:write', 'videos:read', 'videos:write', 'videos:delete', 'assets:read', 'assets:write', 'assets:delete', 'uploads:read', 'uploads:write', 'uploads:delete', 'projects:read', 'projects:write', 'projects:delete', 'groups:read', 'groups:write', 'groups:delete']
+export const allApiKeyScopes = ['account:read', 'models:read', 'images:read', 'images:write', 'images:delete', 'videos:read', 'videos:write', 'videos:delete', 'assets:read', 'assets:write', 'assets:delete', 'uploads:read', 'uploads:write', 'uploads:delete', 'projects:read', 'projects:write', 'projects:delete', 'groups:read', 'groups:write', 'groups:delete', 'canvases:read', 'canvases:write', 'canvases:delete']
 
 const scopeLabels: Record<string, string> = {
   'account:read': '读取账号与余额',
-  'models:read': '读取模型',
+  'models:read': '读取模型与导演预设',
   'videos:read': '读取视频任务', 'videos:write': '创建视频任务', 'videos:delete': '取消视频任务',
   'assets:read': '读取素材', 'assets:write': '修改素材', 'assets:delete': '删除素材',
   'uploads:read': '读取上传状态', 'uploads:write': '上传素材', 'uploads:delete': '终止上传',
   'projects:read': '读取项目', 'projects:write': '创建与修改项目', 'projects:delete': '删除项目',
   'groups:read': '读取分组', 'groups:write': '创建与修改分组', 'groups:delete': '删除分组',
+  'canvases:read': '读取无限画布与运行状态', 'canvases:write': '编辑画布、生成剧本分镜与触发节点生成', 'canvases:delete': '删除画布与取消画布任务',
   'images:write': '创建图片任务',
   'images:read': '读取图片任务',
+  'images:delete': '取消排队中的图片任务',
   'balance:read': '读取余额',
   'profile:read': '读取账号资料',
 }
