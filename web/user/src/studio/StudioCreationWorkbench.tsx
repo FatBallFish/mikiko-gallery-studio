@@ -454,17 +454,26 @@ export function StudioCreationWorkbench({
     }
   }, [projectId])
 
-  const imgSupportsRefs = Boolean(
-    selectedImgModel &&
-      (selectedImgModel.supports_reference ||
-        (selectedImgModel.max_reference_image_count ?? 0) > 0 ||
-        selectedImgModel.task_types.includes('image_edit')),
+  const selectedImgRefCap = useMemo(
+    () => describeImageModelReferenceCapability(selectedImgModel),
+    [selectedImgModel],
   )
-  const imgMaxRefs = Math.max(1, selectedImgModel?.max_reference_image_count || 4)
+  const imgSupportsRefs = selectedImgRefCap.supportsReference
+  const imgMaxRefs = selectedImgRefCap.maxReferenceImages
   const imgTaskType: 'text_to_image' | 'image_edit' =
     imgSupportsRefs && imgReferences.length > 0 && selectedImgModel?.task_types.includes('image_edit')
       ? 'image_edit'
       : 'text_to_image'
+
+  // Clear or trim attached reference images whenever switching to a model with lower/zero reference support
+  useEffect(() => {
+    if (!selectedImgModel) return
+    if (!imgSupportsRefs || imgMaxRefs <= 0) {
+      if (imgReferences.length > 0) setImgReferences([])
+    } else if (imgReferences.length > imgMaxRefs) {
+      setImgReferences((prev) => prev.slice(0, imgMaxRefs))
+    }
+  }, [imgMaxRefs, imgReferences.length, imgSupportsRefs, selectedImgModel])
 
   // Live Image Points Quote
   useEffect(() => {
@@ -474,9 +483,19 @@ export function StudioCreationWorkbench({
     }
     let cancelled = false
     const timer = window.setTimeout(() => {
-      const sizeModes = selectedImgModel.size_modes ?? ['ratio']
+      const sizeModes = selectedImgModel.size_modes?.length ? selectedImgModel.size_modes : ['ratio']
       const useRatioMode = sizeModes.includes('ratio')
       const pixelFallback = selectedImgModel.pixel_sizes?.[0]
+      const supportedRes = selectedImgModel.base_resolution ?? []
+      const resolvedBaseRes = supportedRes.length
+        ? supportedRes.includes(imgResolution)
+          ? imgResolution
+          : supportedRes[0]
+        : useRatioMode
+          ? imgResolution && imgResolution !== 'auto'
+            ? imgResolution
+            : '1k'
+          : undefined
       void userApi
         .estimate({
           route_model_code: selectedImgModel.code,
@@ -487,11 +506,11 @@ export function StudioCreationWorkbench({
             : {}),
           size_mode: useRatioMode ? 'ratio' : pixelFallback ? 'pixel' : 'auto',
           aspect_ratio: useRatioMode ? imgAspectRatio : pixelFallback || imgAspectRatio,
-          base_resolution: selectedImgModel.base_resolution?.length ? imgResolution : undefined,
+          base_resolution: resolvedBaseRes,
           quality: imgQuality,
           output_format: imgFormat,
           image_count: imgCount,
-          reference_asset_ids: imgReferences.map((r) => r.id),
+          reference_asset_ids: imgSupportsRefs ? imgReferences.map((r) => r.id) : [],
         })
         .then((est) => {
           if (!cancelled) {
@@ -1018,9 +1037,19 @@ export function StudioCreationWorkbench({
     if (!selectedImgModel || !projectId) return
     setImgSubmitting(true)
     try {
-      const sizeModes = selectedImgModel.size_modes ?? ['ratio']
+      const sizeModes = selectedImgModel.size_modes?.length ? selectedImgModel.size_modes : ['ratio']
       const useRatioMode = sizeModes.includes('ratio')
       const pixelFallback = selectedImgModel.pixel_sizes?.[0]
+      const supportedRes = selectedImgModel.base_resolution ?? []
+      const resolvedBaseRes = supportedRes.length
+        ? supportedRes.includes(imgResolution)
+          ? imgResolution
+          : supportedRes[0]
+        : useRatioMode
+          ? imgResolution && imgResolution !== 'auto'
+            ? imgResolution
+            : '1k'
+          : undefined
       const created = await userApi.createTask({
         project_id: projectId,
         prompt: finalPrompt,
@@ -1032,11 +1061,11 @@ export function StudioCreationWorkbench({
         model_group: selectedImgModel.code,
         size_mode: useRatioMode ? 'ratio' : pixelFallback ? 'pixel' : 'auto',
         aspect_ratio: useRatioMode ? imgAspectRatio : pixelFallback || imgAspectRatio,
-        base_resolution: selectedImgModel.base_resolution?.length ? imgResolution : undefined,
+        base_resolution: resolvedBaseRes,
         quality: imgQuality,
         output_format: imgFormat,
         image_count: imgCount,
-        reference_asset_ids: imgReferences.map((r) => r.id),
+        reference_asset_ids: imgSupportsRefs ? imgReferences.map((r) => r.id) : [],
       })
       upsertImageTask(created)
       setActiveSelection({ kind: 'image', id: created.id })
@@ -1567,11 +1596,16 @@ export function StudioCreationWorkbench({
                   onChange={setImgPrompt}
                   variables={imgVars}
                   onVariableChange={(k, v) => setImgVars((prev) => ({ ...prev, [k]: v }))}
-                  references={imgReferences.map((r) => ({
-                    id: r.id,
-                    name: r.display_name || r.name,
-                    previewUrl: userApi.imageAssetUrl(r.preview_url || r.download_url || '', token),
-                  }))}
+                  allowReferenceControls={imgSupportsRefs}
+                  references={
+                    imgSupportsRefs
+                      ? imgReferences.map((r) => ({
+                          id: r.id,
+                          name: r.display_name || r.name,
+                          previewUrl: userApi.imageAssetUrl(r.preview_url || r.download_url || '', token),
+                        }))
+                      : []
+                  }
                   onRequestAddReference={
                     imgSupportsRefs ? () => setAssetPickerState({ target: 'image_ref' }) : undefined
                   }

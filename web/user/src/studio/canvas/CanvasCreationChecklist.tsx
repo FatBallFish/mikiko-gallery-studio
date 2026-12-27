@@ -383,6 +383,11 @@ export function CanvasCreationChecklist({
   )
   const currentImgModel = imgModels.find((m) => m.code === currentModelCode) ?? imgModels[0]
   const currentVidModel = vidModels.find((m) => m.code === currentModelCode) ?? vidModels[0]
+  const currentImgRefCap = useMemo(
+    () => describeImageModelReferenceCapability(currentImgModel),
+    [currentImgModel],
+  )
+  const canAttachReference = isVideo || currentImgRefCap.supportsReference
 
   const aspectRatio = String(draft.aspect_ratio || '16:9')
   const resolution = String(
@@ -712,39 +717,47 @@ export function CanvasCreationChecklist({
           {/* Reference Upload & Preset Chips Row */}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-1.5">
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/*"
-                multiple
-                hidden
-                onChange={(e) => {
-                  onUploadRefFiles(e.target.files)
-                  e.currentTarget.value = ''
-                }}
-              />
-              <button
-                type="button"
-                disabled={uploadingRef}
-                onClick={() => fileInputRef.current?.click()}
-                className="inline-flex h-7 items-center gap-1 rounded-lg border border-white/12 bg-white/[0.06] px-2.5 text-[11px] font-medium text-zinc-200 hover:bg-white/12"
-              >
-                {uploadingRef ? (
-                  <Loader2 size={12} className="animate-spin" />
-                ) : (
-                  <Upload size={12} />
-                )}
-                <span>+ 上传</span>
-              </button>
+              {canAttachReference ? (
+                <>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    hidden
+                    onChange={(e) => {
+                      onUploadRefFiles(e.target.files)
+                      e.currentTarget.value = ''
+                    }}
+                  />
+                  <button
+                    type="button"
+                    disabled={uploadingRef}
+                    onClick={() => fileInputRef.current?.click()}
+                    className="inline-flex h-7 items-center gap-1 rounded-lg border border-white/12 bg-white/[0.06] px-2.5 text-[11px] font-medium text-zinc-200 hover:bg-white/12"
+                  >
+                    {uploadingRef ? (
+                      <Loader2 size={12} className="animate-spin" />
+                    ) : (
+                      <Upload size={12} />
+                    )}
+                    <span>+ 上传</span>
+                  </button>
 
-              <button
-                type="button"
-                onClick={onOpenAssetLibrary}
-                className="inline-flex h-7 items-center gap-1 rounded-lg border border-white/12 bg-white/[0.06] px-2.5 text-[11px] font-medium text-zinc-200 hover:bg-white/12"
-              >
-                <FolderOpen size={12} />
-                <span>画布/资产参考</span>
-              </button>
+                  <button
+                    type="button"
+                    onClick={onOpenAssetLibrary}
+                    className="inline-flex h-7 items-center gap-1 rounded-lg border border-white/12 bg-white/[0.06] px-2.5 text-[11px] font-medium text-zinc-200 hover:bg-white/12"
+                  >
+                    <FolderOpen size={12} />
+                    <span>画布/资产参考</span>
+                  </button>
+                </>
+              ) : (
+                <span className="inline-flex h-7 items-center rounded-lg border border-amber-400/20 bg-amber-400/10 px-2.5 text-[11px] font-medium text-amber-200/90">
+                  当前模型仅支持文生图（不接受参考图）
+                </span>
+              )}
 
               <button
                 type="button"

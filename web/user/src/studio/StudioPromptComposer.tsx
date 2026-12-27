@@ -82,6 +82,7 @@ export function StudioPromptComposer({
   variables = {},
   onVariableChange,
   references = [],
+  allowReferenceControls = true,
   onRequestAddReference,
   onPasteFiles,
   mediaType = 'image',
@@ -96,6 +97,7 @@ export function StudioPromptComposer({
   variables?: Record<string, string>
   onVariableChange?: (name: string, val: string) => void
   references?: StudioPromptReferenceItem[]
+  allowReferenceControls?: boolean
   onRequestAddReference?: () => void
   onPasteFiles?: (files: File[]) => void
   mediaType?: 'image' | 'video'
@@ -352,33 +354,35 @@ export function StudioPromptComposer({
         {/* Minimalist Bottom Utility Bar */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--u-border)] bg-[var(--u-surface-2)]/65 px-2.5 py-1.5 rounded-b-2xl">
           <div className="relative flex items-center gap-1">
-            {/* @ Asset Anchor Button */}
-            <button
-              type="button"
-              disabled={disabled}
-              onClick={() => {
-                if (references.length > 0) {
-                  setAssetMenuOpen((v) => !v)
-                } else if (onRequestAddReference) {
-                  onRequestAddReference()
-                } else {
-                  insertTokenAtCursor('@参考图1 ')
-                }
-              }}
-              className="inline-flex h-7 items-center gap-1 rounded-lg px-2 text-[11px] font-medium text-[var(--u-muted)] transition-colors hover:bg-[var(--u-surface-hover)] hover:text-[var(--u-text)]"
-            >
-              <AtSign size={12} />
-              <span>资产</span>
-              {references.length > 0 ? (
-                <span className="rounded bg-[var(--u-accent-soft)] px-1 font-mono text-[10px] text-[var(--u-accent-text)]">
-                  {references.length}
-                </span>
-              ) : null}
-            </button>
+            {/* @ Asset Anchor Button (hidden when active model does not accept reference images) */}
+            {allowReferenceControls ? (
+              <button
+                type="button"
+                disabled={disabled}
+                onClick={() => {
+                  if (references.length > 0) {
+                    setAssetMenuOpen((v) => !v)
+                  } else if (onRequestAddReference) {
+                    onRequestAddReference()
+                  } else {
+                    insertTokenAtCursor('@参考图1 ')
+                  }
+                }}
+                className="inline-flex h-7 items-center gap-1 rounded-lg px-2 text-[11px] font-medium text-[var(--u-muted)] transition-colors hover:bg-[var(--u-surface-hover)] hover:text-[var(--u-text)]"
+              >
+                <AtSign size={12} />
+                <span>资产</span>
+                {references.length > 0 ? (
+                  <span className="rounded bg-[var(--u-accent-soft)] px-1 font-mono text-[10px] text-[var(--u-accent-text)]">
+                    {references.length}
+                  </span>
+                ) : null}
+              </button>
+            ) : null}
 
             {/* Quick @Asset Popover */}
             <AnimatePresence>
-              {assetMenuOpen && references.length > 0 ? (
+              {allowReferenceControls && assetMenuOpen && references.length > 0 ? (
                 <motion.div
                   initial={{ opacity: 0, y: 4, scale: 0.96 }}
                   animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -540,7 +544,7 @@ export function StudioPromptComposer({
                 {/* Full-Width Body (Zero Left/Right Split!) */}
                 <div className="space-y-4 p-6">
                   {/* Compact Horizontal Reference Filmstrip (Only occupies a sleek 52px row instead of stealing 50% width!) */}
-                  {(references.length > 0 || onRequestAddReference) ? (
+                  {allowReferenceControls && (references.length > 0 || onRequestAddReference) ? (
                     <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-[var(--u-border)] bg-[var(--u-surface-2)] px-3.5 py-2.5">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="text-[11px] font-semibold text-[var(--u-muted)]">
