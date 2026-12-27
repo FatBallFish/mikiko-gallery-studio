@@ -71,6 +71,15 @@ assert.ok(
   'StudioInfiniteCanvas must download original masters via same-origin mediaAssetContentUrl without opening cross-origin tabs',
 )
 
+// 6d. Creation Workbench & Canvas Checklist must derive reference upload gating from describeImageModelReferenceCapability
+assert.ok(
+  workbench.includes('describeImageModelReferenceCapability(selectedImgModel)') &&
+    workbench.includes('allowReferenceControls={imgSupportsRefs}') &&
+    prompt.includes('allowReferenceControls = true') &&
+    checklist.includes('const canAttachReference = isVideo || currentImgRefCap.supportsReference'),
+  'Workbench, PromptComposer, and CanvasCreationChecklist must consistently hide reference upload controls for text-only models',
+)
+
 // 7. Clean-slate Asset Vault & LibTV-Grade 120fps Frameless Infinite Creative Canvas
 assert.ok(vault.includes('data-studio-asset-vault') && vault.includes('ExpandableIconActionGroup'))
 assert.ok(hub.includes('CanvasRealThumbnailPreview'), 'Canvas Hub must render real dynamic spatial/artwork thumbnails')

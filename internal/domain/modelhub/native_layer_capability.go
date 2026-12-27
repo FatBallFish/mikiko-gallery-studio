@@ -183,6 +183,9 @@ func nativePricedResolutions(route RouteModelConfig, p *nativeimage.CapabilityPr
 	}
 	result := []string{}
 	for _, mode := range []string{"1K", "1.5K", "2K", "4K"} {
+		if len(p.SizeModes) > 0 && !containsString(p.SizeModes, "dimensions") && !containsString(p.SizeModes, mode) {
+			continue
+		}
 		var pixels int64
 		switch mode {
 		case "1K":

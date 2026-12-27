@@ -188,7 +188,7 @@ func nativeRouteProfile(route RouteModelConfig, routing ModelRoutingSnapshot) *n
 				profile = &p
 			} else { // Every advertised option must survive fallback to every candidate.
 				other := cfg.Profile
-				if profile.Model != other.Model || profile.Adapter != other.Adapter {
+				if !nativeProfilesShareModelFamily(profile, other) {
 					return nil
 				}
 				profile.Operations = nativeProfileIntersection(profile.Operations, other.Operations)
@@ -214,6 +214,17 @@ func nativeRouteProfile(route RouteModelConfig, routing ModelRoutingSnapshot) *n
 		return nil
 	}
 	return profile
+}
+
+func nativeProfilesShareModelFamily(left, right *nativeimage.CapabilityProfile) bool {
+	if left == nil || right == nil || left.Adapter != right.Adapter {
+		return false
+	}
+	return canonicalNativeModelFamily(left.Model) == canonicalNativeModelFamily(right.Model)
+}
+
+func canonicalNativeModelFamily(model string) string {
+	return strings.TrimSuffix(strings.ToLower(strings.TrimSpace(model)), "-preview")
 }
 
 func nativeProfileIntersection[T comparable](left, right []T) []T {
