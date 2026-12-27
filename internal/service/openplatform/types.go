@@ -9,13 +9,17 @@ import (
 
 	domainauth "github.com/fatballfish/pic-gallery/internal/domain/auth"
 	domainbilling "github.com/fatballfish/pic-gallery/internal/domain/billing"
+	"github.com/fatballfish/pic-gallery/internal/domain/directorpreset"
+	domainmodeladmin "github.com/fatballfish/pic-gallery/internal/domain/modeladmin"
 	"github.com/fatballfish/pic-gallery/internal/service/assetgroup"
 	"github.com/fatballfish/pic-gallery/internal/service/assets"
 	"github.com/fatballfish/pic-gallery/internal/service/billing"
+	canvasservice "github.com/fatballfish/pic-gallery/internal/service/canvas"
 	"github.com/fatballfish/pic-gallery/internal/service/capabilities"
 	"github.com/fatballfish/pic-gallery/internal/service/imagetask"
 	"github.com/fatballfish/pic-gallery/internal/service/mediaasset"
 	"github.com/fatballfish/pic-gallery/internal/service/project"
+	"github.com/fatballfish/pic-gallery/internal/service/scriptstudio"
 	"github.com/fatballfish/pic-gallery/internal/service/videorouting"
 	"github.com/fatballfish/pic-gallery/internal/service/videotask"
 )
@@ -39,20 +43,30 @@ type GroupOperations interface {
 type APIKeyUsageManager interface {
 	CheckTaskAllowed(context.Context, int64, int64, string, time.Time) (domainbilling.APIKeyQuota, error)
 }
+type DirectorPresetReader interface {
+	GetDirectorPresets(context.Context) ([]directorpreset.Preset, int64, error)
+}
+type RouteModelGroupReader interface {
+	ListVisibleRouteModelGroups(ctx context.Context, mediaType string) ([]domainmodeladmin.RouteModelGroup, []domainmodeladmin.RouteModel, error)
+}
 type Dependencies struct {
-	Auth         UserReader
-	Billing      *billing.Service
-	Images       *imagetask.Service
-	ImageModels  *capabilities.Service
-	Videos       *videotask.Service
-	VideoModels  *videorouting.Service
-	Assets       *mediaasset.Service
-	UploadTarget func(context.Context, Principal, uuid.UUID, int, string) (storage.MultipartPartTarget, error)
-	AssetAccess  func(context.Context, Principal, uuid.UUID, string) (any, error)
-	References   *assets.Service
-	Projects     *project.Service
-	APIKeys      APIKeyUsageManager
-	Groups       *assetgroup.Service
+	Auth            UserReader
+	Billing         *billing.Service
+	Images          *imagetask.Service
+	ImageModels     *capabilities.Service
+	Videos          *videotask.Service
+	VideoModels     *videorouting.Service
+	Assets          *mediaasset.Service
+	UploadTarget    func(context.Context, Principal, uuid.UUID, int, string) (storage.MultipartPartTarget, error)
+	AssetAccess     func(context.Context, Principal, uuid.UUID, string) (any, error)
+	References      *assets.Service
+	Projects        *project.Service
+	APIKeys         APIKeyUsageManager
+	Groups          *assetgroup.Service
+	Canvases        *canvasservice.Service
+	ScriptStudio    *scriptstudio.Service
+	DirectorPresets DirectorPresetReader
+	ModelAdmin      RouteModelGroupReader
 	// QuoteKey must be a stable server secret of at least 32 bytes.
 	QuoteKey []byte
 	Now      func() time.Time

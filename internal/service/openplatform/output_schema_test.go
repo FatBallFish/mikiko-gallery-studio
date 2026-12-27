@@ -15,9 +15,11 @@ import (
 	"github.com/fatballfish/pic-gallery/internal/domain/nativeimage"
 	project "github.com/fatballfish/pic-gallery/internal/domain/project"
 	"github.com/fatballfish/pic-gallery/internal/provider"
+	canvasservice "github.com/fatballfish/pic-gallery/internal/service/canvas"
 	"github.com/fatballfish/pic-gallery/internal/service/capabilities"
 	"github.com/fatballfish/pic-gallery/internal/service/imagetask"
 	"github.com/fatballfish/pic-gallery/internal/service/mediaasset"
+	"github.com/fatballfish/pic-gallery/internal/service/scriptstudio"
 	"github.com/fatballfish/pic-gallery/internal/service/videorouting"
 	"github.com/fatballfish/pic-gallery/internal/service/videotask"
 	"github.com/fatballfish/pic-gallery/internal/storage"
@@ -60,14 +62,29 @@ func validateContract(t *testing.T, schema map[string]any, sample any) {
 func TestOutputContractsCoverActualJSONTypes(t *testing.T) {
 	samples := map[string]any{
 		"get_current_user": currentUserOutput{}, "get_balance": billing.BalanceSummary{},
+		"list_director_presets": directorPresetsOutput{}, "list_text_agents": scriptstudio.PublicTextAgentsResult{},
 		"list_image_models": capabilities.Response{}, "list_video_models": videorouting.CapabilityListResponse{},
-		"list_image_tasks": imageTaskPageOutput{}, "get_image_task": image.Task{}, "create_image_task": image.Task{},
+		"list_image_tasks": imageTaskPageOutput{}, "get_image_task": image.Task{}, "create_image_task": image.Task{}, "cancel_image_task": image.Task{},
 		"preflight_image_task": imagePreflightOutput{}, "get_image_task_layers": imageLayersOutput{},
 		"list_video_tasks": videotask.Page{}, "get_video_task": videotask.Task{}, "cancel_video_task": videotask.Task{},
 		"create_video_task": videoCreateOutput{}, "preflight_video_task": videotask.Estimate{},
 		"list_assets": mediaasset.AssetPage{}, "list_projects": itemsOutput[project.Project]{}, "list_groups": itemsOutput[group.Group]{},
 		"delete_project": project.DeleteResult{}, "delete_group": map[string]any{"deleted": true}, "abort_upload": map[string]any{"aborted": true},
-		"get_upload_part_url": storage.MultipartPartTarget{},
+		"get_upload_part_url":           storage.MultipartPartTarget{},
+		"list_canvases":                 itemsOutput[canvasSummary]{},
+		"delete_canvas":                 canvasDeleteOutput{},
+		"estimate_canvas_node":          canvasservice.Estimate{},
+		"list_canvas_runs":              itemsOutput[canvasRunSummary]{},
+		"generate_storyboard_script":    storyboardScriptOutput{},
+		"extract_storyboard_assets":     storyboardAssetsOutput{},
+		"synthesize_storyboard_prompts": storyboardPromptsOutput{},
+		"build_storyboard_canvas_nodes": storyboardMaterializeOutput{},
+	}
+	for _, op := range []string{"get_canvas", "create_canvas", "update_canvas", "duplicate_canvas", "save_canvas_document"} {
+		samples[op] = canvasservice.Canvas{}
+	}
+	for _, op := range []string{"generate_canvas_node", "refresh_canvas_run", "attach_canvas_run_results", "cancel_canvas_run"} {
+		samples[op] = canvasRunSummary{}
 	}
 	for _, op := range []string{"get_asset", "update_asset", "delete_asset", "complete_upload"} {
 		samples[op] = mediaasset.Asset{}

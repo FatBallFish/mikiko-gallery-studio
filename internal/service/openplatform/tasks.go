@@ -67,6 +67,15 @@ func (s *Service) imageOperation(ctx context.Context, p Principal, user domainau
 	if s.deps.Images == nil {
 		return nil, unavailable()
 	}
+	if op == "cancel_image_task" {
+		var in struct {
+			ID string `json:"id"`
+		}
+		if err := decode(raw, &in); err != nil {
+			return nil, err
+		}
+		return s.deps.Images.CancelTask(ctx, user.ID, in.ID)
+	}
 	if op == "get_image_task_layers" {
 		var in struct {
 			ID string `json:"id"`

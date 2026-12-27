@@ -10,9 +10,10 @@ import './oauth-consent.css'
 
 export const oauthScopeDescriptions: Record<string, string> = {
   'account:read': '查看账号基本信息和可用余额。',
-  'models:read': '查看可用模型及其生成能力。',
+  'models:read': '查看可用生图/视频模型、导演风格预设与文本 Agent 模板。',
   'images:read': '查看图片任务的进度和生成结果。',
   'images:write': '提交图片生成任务，可能消耗账户积分。',
+  'images:delete': '取消排队中的图片生成任务。',
   'videos:read': '查看视频任务的进度和生成结果。',
   'videos:write': '提交视频生成任务，可能消耗账户积分。',
   'videos:delete': '取消正在进行的视频任务。',
@@ -28,6 +29,9 @@ export const oauthScopeDescriptions: Record<string, string> = {
   'groups:read': '查看项目中的素材分组。',
   'groups:write': '创建分组并修改分组信息。',
   'groups:delete': '删除素材分组。',
+  'canvases:read': '查看无限画布结构、节点连线、估算积分及节点运行状态。',
+  'canvases:write': '创建与保存无限画布、生成短剧剧本分镜、物化节点并触发画布生图/生视频（可能消耗账户积分）。',
+  'canvases:delete': '删除无限画布或取消画布上的生成任务。',
 }
 
 function ScopePermission({ scope }: { scope: string }) {

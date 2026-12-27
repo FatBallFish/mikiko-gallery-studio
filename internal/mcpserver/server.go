@@ -64,7 +64,7 @@ func NewHandler(cfg Config) (http.Handler, error) {
 		}
 		origins[u.Scheme+"://"+u.Host] = true
 	}
-	server := mcp.NewServer(&mcp.Implementation{Name: "studio", Version: "1.0.0"}, &mcp.ServerOptions{PageSize: 5})
+	server := mcp.NewServer(&mcp.Implementation{Name: "studio", Version: "2.0.0"}, &mcp.ServerOptions{PageSize: 5})
 	cache := newSnapshotCache()
 	readSpec := readToolSpec()
 	readInputSchema, err := resolveSchema(readSpec.InputSchema)
@@ -184,6 +184,19 @@ func NewHandler(cfg Config) (http.Handler, error) {
 					return r, nil
 				}
 				return boundedResult(principal, out, cache, spec.Scope, true, spec.Name), nil
+			}
+			if spec.Name == "get_canvas" {
+				inline := envelopeResult(map[string]any{"data": result})
+				if !inline.IsError && fitsResult(inline) {
+					return inline, nil
+				}
+				if token, err := cache.put(principal, spec.Scope, result); err == nil {
+					summary := canvasOverview(result)
+					out := map[string]any{"data": summary, "details": map[string]any{"tool": "read_tool_result", "token": token, "path": "/document", "expires_in_seconds": 120, "instructions": "Full canvas document exceeds inline budget; read node payloads via each node's details_path or /document with read_tool_result."}}
+					if r := envelopeResult(out); !r.IsError && fitsResult(r) {
+						return r, nil
+					}
+				}
 			}
 			return withImagePreview(ctx, cfg, principal, spec.Name, arguments, result, boundedResult(principal, result, cache, spec.Scope, spec.ReadOnly, spec.Name)), nil
 		})

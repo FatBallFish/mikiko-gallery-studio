@@ -14,9 +14,12 @@ import (
 	groupdomain "github.com/fatballfish/pic-gallery/internal/domain/assetgroup"
 	domainauth "github.com/fatballfish/pic-gallery/internal/domain/auth"
 	domainmedia "github.com/fatballfish/pic-gallery/internal/domain/media"
+	domainmodeladmin "github.com/fatballfish/pic-gallery/internal/domain/modeladmin"
 	domainproject "github.com/fatballfish/pic-gallery/internal/domain/project"
+	"github.com/fatballfish/pic-gallery/internal/service/capabilities"
 	"github.com/fatballfish/pic-gallery/internal/service/mediaasset"
 	projectservice "github.com/fatballfish/pic-gallery/internal/service/project"
+	"github.com/fatballfish/pic-gallery/internal/service/videorouting"
 	"github.com/fatballfish/pic-gallery/internal/storage"
 	"github.com/fatballfish/pic-gallery/pkg/errs"
 	"github.com/google/uuid"
@@ -100,16 +103,36 @@ func (s *Service) Execute(ctx context.Context, p Principal, operation string, in
 			return nil, unavailable()
 		}
 		return s.deps.Billing.GetBalance(ctx, user.ID, user.GroupMultiplier)
+	case "list_director_presets":
+		return s.listDirectorPresets(ctx)
+	case "list_text_agents":
+		return s.listTextAgents(ctx)
 	case "list_image_models":
 		if s.deps.ImageModels == nil {
 			return nil, unavailable()
 		}
-		return s.deps.ImageModels.ListForGroups(ctx, user.GroupCodes)
+		resp, err := s.deps.ImageModels.ListForGroups(ctx, user.GroupCodes)
+		if err != nil {
+			return nil, err
+		}
+		s.decorateImageCapabilities(ctx, &resp)
+		return resp, nil
 	case "list_video_models":
 		if s.deps.VideoModels == nil {
 			return nil, unavailable()
 		}
-		return s.deps.VideoModels.ListCapabilities(ctx, user.GroupCodes)
+		resp, err := s.deps.VideoModels.ListCapabilities(ctx, user.GroupCodes)
+		if err != nil {
+			return nil, err
+		}
+		s.decorateVideoCapabilities(ctx, &resp)
+		return resp, nil
+	}
+	if strings.Contains(operation, "storyboard") {
+		return s.storyboardOperation(ctx, user, operation, input)
+	}
+	if strings.Contains(operation, "canvas") {
+		return s.canvasOperation(ctx, user, operation, input)
 	}
 	if strings.Contains(operation, "image_task") {
 		return s.imageOperation(ctx, p, user, operation, input)
@@ -175,6 +198,96 @@ func projectOperationError(err error) error {
 }
 
 func unavailable() error { return errs.Internal("operation service is unavailable") }
+
+func (s *Service) decorateImageCapabilities(ctx context.Context, resp *capabilities.Response) {
+	if s.deps.ModelAdmin == nil || resp == nil {
+		return
+	}
+	groups, models, err := s.deps.ModelAdmin.ListVisibleRouteModelGroups(ctx, "image")
+	if err != nil {
+		return
+	}
+	modelByID := make(map[int64]domainmodeladmin.RouteModel, len(models))
+	idByCode := make(map[string]int64, len(models))
+	for _, m := range models {
+		modelByID[m.ID] = m
+		idByCode[m.Code] = m.ID
+	}
+	membersByGroup := make(map[string][]string, len(groups))
+	for _, g := range groups {
+		for _, mid := range g.RouteModelIDs {
+			if m, ok := modelByID[mid]; ok {
+				membersByGroup[g.Code] = append(membersByGroup[g.Code], m.Code)
+			}
+		}
+	}
+	for i := range resp.ModelGroups {
+		adminModel, ok := modelByID[idByCode[resp.ModelGroups[i].Code]]
+		if !ok {
+			continue
+		}
+		resp.ModelGroups[i].IconKey = adminModel.IconKey
+		resp.ModelGroups[i].IconSVG = adminModel.IconSVG
+		for _, g := range groups {
+			for _, mid := range g.RouteModelIDs {
+				if mid == adminModel.ID {
+					resp.ModelGroups[i].GroupCodes = append(resp.ModelGroups[i].GroupCodes, g.Code)
+					break
+				}
+			}
+		}
+	}
+	infos := make([]capabilities.RouteModelGroupInfo, 0, len(groups))
+	for _, g := range groups {
+		infos = append(infos, capabilities.RouteModelGroupInfo{Code: g.Code, Name: g.Name, IconKey: g.IconKey, IconSVG: g.IconSVG, RouteModelCodes: membersByGroup[g.Code]})
+	}
+	resp.RouteModelGroups = infos
+}
+
+func (s *Service) decorateVideoCapabilities(ctx context.Context, resp *videorouting.CapabilityListResponse) {
+	if s.deps.ModelAdmin == nil || resp == nil {
+		return
+	}
+	groups, models, err := s.deps.ModelAdmin.ListVisibleRouteModelGroups(ctx, "video")
+	if err != nil {
+		return
+	}
+	modelByID := make(map[int64]domainmodeladmin.RouteModel, len(models))
+	modelByCode := make(map[string]domainmodeladmin.RouteModel, len(models))
+	for _, m := range models {
+		modelByID[m.ID] = m
+		modelByCode[m.Code] = m
+	}
+	membersByGroup := make(map[string][]string, len(groups))
+	for _, g := range groups {
+		for _, mid := range g.RouteModelIDs {
+			if m, ok := modelByID[mid]; ok {
+				membersByGroup[g.Code] = append(membersByGroup[g.Code], m.Code)
+			}
+		}
+	}
+	for i := range resp.Groups {
+		adminModel, ok := modelByCode[resp.Groups[i].RouteModelCode]
+		if !ok {
+			continue
+		}
+		resp.Groups[i].IconKey = adminModel.IconKey
+		resp.Groups[i].IconSVG = adminModel.IconSVG
+		for _, g := range groups {
+			for _, mid := range g.RouteModelIDs {
+				if mid == adminModel.ID {
+					resp.Groups[i].GroupCodes = append(resp.Groups[i].GroupCodes, g.Code)
+					break
+				}
+			}
+		}
+	}
+	infos := make([]videorouting.RouteModelGroupInfo, 0, len(groups))
+	for _, g := range groups {
+		infos = append(infos, videorouting.RouteModelGroupInfo{Code: g.Code, Name: g.Name, IconKey: g.IconKey, IconSVG: g.IconSVG, RouteModelCodes: membersByGroup[g.Code]})
+	}
+	resp.RouteModelGroups = infos
+}
 
 type resourceInput struct {
 	GroupID          *uuid.UUID              `json:"group_id"`

@@ -122,9 +122,32 @@ client_id, resource, code, redirect_uri, code_verifier
 
 单次工具结果以 UTF-8 序列化后的完整响应计算预算，目标小于 40 KiB，并预留 JSON-RPC 包装空间。普通小结果保持原结构。`tools/list` 每页最多五个工具；客户端须继续使用返回的 `nextCursor` 读取，直到该字段为空，不能只读取第一页。
 
-`list_image_models` 和 `list_video_models` 默认返回选型摘要，包含模型 code、名称、任务类型和可用的价格下限／版本字段，不再重复传输完整能力、图标和参数组合。每个模型给出 `details_path`，响应的 `details` 给出 `read_tool_result` 的 token。生成前按模型路径读取真实任务约束、价格、参考图／mask、视频 combinations 和输入角色；各维度不代表任意组合都可用，最终仍以 preflight 校验为准。
+`list_image_models` 和 `list_video_models` 默认返回选型摘要，包含两级模型分组（`route_model_groups`）、模型 code、名称、任务类型、支持尺寸模式/分辨率、参考图上限、视频时长区间与音轨模式、价格下限与版本字段，不再重复传输完整能力、图标和参数组合。每个模型给出 `details_path`，响应的 `details` 给出 `read_tool_result` 的 token。生成前按模型路径读取真实任务约束、价格、参考图／mask、视频 combinations 和输入角色；各维度不代表任意组合都可用，最终仍以 preflight 校验为准。
 
-图片任务的能力版本以 `capabilities_by_task_type.<task_type>.capability_version` 为准（与 preflight 响应中的 `capability_version` 同一指纹）。首次 preflight 省略 `capability_version`，之后如需检测能力变化再回传该值。`native_image_profile.version` 是与能力无关的 schema 日期，绝不能作为 `capability_version` 回传，否则会持续返回 `capability_changed`。原生图片模型的尺寸约束：省略全部尺寸字段即自动；`size_mode=pixel` 搭配 `requested_size`；`base_resolution`（如 1k/1.5k/2k）作为分辨率档位可单独使用；原生模型不接受 `aspect_ratio`。
+图片任务的能力版本以 `capabilities_by_task_type.<task_type>.capability_version` 为准（与 preflight 响应中的 `capability_version` 同一指纹）。首次 preflight 省略 `capability_version`，之后如需检测能力变化再回传该值。`native_image_profile.version` 是与能力无关的 schema 日期，绝不能作为 `capability_version` 回传，否则会持续返回 `capability_changed`。生图模型尺寸约束以 `list_image_models` 返回的 `size_modes`、`base_resolution` 和 `aspect_ratios` 为准：
+- **Gemini Banana 系列**（`gemini-3.1-flash-image`、`gemini-3-pro-image`、`gemini-nano-banana-3`、`gemini-2.5-flash-image`）：使用 `size_mode="ratio"` + `aspect_ratio` + 显式 `base_resolution`（`1k`/`2k`/`4k`），支持文生图与参考图编辑（`image_edit`），并支持 `native_options.banana`（`temperature`、`response_modalities`、`route_mode`、`auth_mode`）。
+- **Qwen Image / 万象 Wan 2.7 / 豆包 Seedream 5.0**：支持省略全部尺寸字段、`size_mode="auto"`、`size_mode="pixel"` 搭配 `requested_size` 或 `base_resolution` 档位（`1k/1.5k/2k/4k`）；`native_options` 支持 `qwen`、`seedream`、`annotations` 与图层拆分（`operation="layer_decomposition"`）。
+- **OpenAI GPT Image（Standard / Sale 分组）**：支持 `auto`/`pixel`/`ratio` 与 `quality`/`background`/`output_format`。
+- **排队任务取消**：可通过 `cancel_image_task`（需要 `images:delete` 权限）取消排队中的图片任务，通过 `cancel_video_task`（需要 `videos:delete`）取消视频任务。
+
+视频模型（阿里百炼 Wan 2.6 / HappyWan / HappyWan Premium 2–45 秒与 `video_edit`、字节 Seedance、MiniMax Hailuo 等）均通过 `list_video_models` → `preflight_video_task` → `create_video_task` 统一调用，支持 `text_to_video`、`image_to_video`、`first_last_frame_to_video`、`reference_to_video`、`video_edit`、`video_extend` 及 `audio_mode`（`generated` 原生音效/对白 或 `silent` 静音）。
+
+### 导演预设、无限画布与短剧分镜剧本工作流（MCP v2.0）
+
+MCP v2.0 完整接入了平台重构后的导演预设、无限画布与短剧分镜剧本（`script_v2`）流水线，并与 Web 无限画布实时共享同一份画布文档图（`DocumentV1`）：
+
+- **导演预设与剧本模板发现**（`models:read`）：
+  - `list_director_presets`：读取后台配置的风格（Style）、配色（Palette）、构图（Composition）导演预设 ID 与提示词片段。
+  - `list_text_agents`：读取已启用的文本 Agent、4 套内置短剧分镜模板（`cinema-narrative`、`anime-drama`、`scifi-suspense`、`luxury-commercial`）与 12 种标准影视景别。
+- **无限画布全生命周期**（`canvases:read` / `canvases:write` / `canvases:delete`）：
+  - `list_canvases`、`get_canvas`、`create_canvas`、`update_canvas`、`duplicate_canvas`、`delete_canvas`、`save_canvas_document`。
+  - `estimate_canvas_node`（自动解析画布连线参考图/首尾帧与导演预设估价）、`generate_canvas_node`（带幂等键发起画布节点生图/生视频）、`list_canvas_runs`、`refresh_canvas_run`、`attach_canvas_run_results`（将已完成产物回填至节点 `asset_id` 供下游节点引用并在 Web 端展示）、`cancel_canvas_run`。
+- **短剧分镜剧本（Script Node）端到端流水线**（`canvases:write`）：
+  1. `create_canvas` 创建项目画布。
+  2. `generate_storyboard_script` 传入故事大纲与 `canvas_id`，由平台 AI 分镜 Agent 拆解结构化镜头与 `@角色/@场景/@道具` 资产，并自动在画布上写入/更新与 Web 端完全兼容的 `script_v2` 节点（必要时可补充 `extract_storyboard_assets` 与 `synthesize_storyboard_prompts`）。
+  3. `build_storyboard_canvas_nodes(stage="assets")` 在画布生成「资产设定」分组节点并连线，调用 `generate_canvas_node` + `attach_canvas_run_results`（或传 `auto_generate:true`）产出参考资产图。
+  4. `build_storyboard_canvas_nodes(stage="keyframes")` 自动同步已就绪资产的 `asset_id`，生成「分镜画面」分组并自动连线参考图边（遵循所选生图模型的参考图上限），生成并回填分镜关键帧。
+  5. `build_storyboard_canvas_nodes(stage="videos", video_chain_mode="from_keyframe", audio_mode="generated")` 生成「分镜视频」分组并自动连接首帧边，生成带声画的短剧分镜视频。
 
 其他工具的超长结果返回 `snapshot_token`、`type`、`path`、`offset` 和 `complete:false`。用只读工具继续查询：
 
