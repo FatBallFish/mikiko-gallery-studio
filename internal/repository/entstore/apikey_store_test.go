@@ -12,6 +12,7 @@ import (
 
 	domainapikey "github.com/fatballfish/pic-gallery/internal/domain/apikey"
 	repoent "github.com/fatballfish/pic-gallery/internal/repository/ent"
+	"github.com/fatballfish/pic-gallery/internal/repository/repoerr"
 	"github.com/fatballfish/pic-gallery/pkg/errs"
 	"github.com/shopspring/decimal"
 )
@@ -146,6 +147,17 @@ func TestAPIKeyStoreScopedLifecycleAndSoftDelete(t *testing.T) {
 	}
 	if err := store.DeleteForUser(ctx, 42, owned.ID, time.Now().UTC()); err != nil {
 		t.Fatalf("DeleteForUser owner: %v", err)
+	}
+	// Idempotent retry by the same owner must succeed instead of failing with 404.
+	if err := store.DeleteForUser(ctx, 42, owned.ID, time.Now().UTC()); err != nil {
+		t.Fatalf("idempotent DeleteForUser owner retry: %v", err)
+	}
+	// Another user or a nonexistent key must still fail with ErrNotFound.
+	if err := store.DeleteForUser(ctx, 99, owned.ID, time.Now().UTC()); !errors.Is(err, repoerr.ErrNotFound) {
+		t.Fatalf("expected ErrNotFound for cross-user delete after soft-delete, got %v", err)
+	}
+	if err := store.DeleteForUser(ctx, 42, 999999, time.Now().UTC()); !errors.Is(err, repoerr.ErrNotFound) {
+		t.Fatalf("expected ErrNotFound for missing key id, got %v", err)
 	}
 	if _, err := store.GetByID(ctx, 42, owned.ID); err == nil {
 		t.Fatal("expected soft-deleted key to be hidden from GetByID")

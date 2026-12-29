@@ -176,35 +176,37 @@ export function PrismDialogModal({
                 className="fixed inset-0 z-[85] bg-black/65 backdrop-blur-sm"
               />
             </Dialog.Overlay>
-            <Dialog.Content asChild>
-              <motion.section
-                initial={{ opacity: 0, y: 16, scale: 0.96 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, y: 12, scale: 0.96 }}
-                transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-                aria-label={title}
-                data-focus-layer
-                className={`u-modal is-open fixed top-1/2 left-1/2 z-[90] w-[min(560px,94vw)] max-h-[90dvh] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-3xl border border-[var(--u-border-strong)] bg-[var(--u-popover)] p-6 text-[var(--u-text)] shadow-[var(--u-popover-shadow)] focus:outline-none ${className}`}
-              >
-                <div className="u-modal__head mb-4 flex items-center justify-between gap-3">
-                  <Dialog.Title className="text-base font-bold text-[var(--u-text)]">
-                    {title}
-                  </Dialog.Title>
-                  {dismissible && (
-                    <Dialog.Close asChild>
-                      <button
-                        type="button"
-                        aria-label="关闭"
-                        className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--u-border)] bg-[var(--u-surface-hover)] text-[var(--u-muted)] transition-colors hover:text-[var(--u-text)]"
-                      >
-                        <X size={16} />
-                      </button>
-                    </Dialog.Close>
-                  )}
-                </div>
-                {children}
-              </motion.section>
-            </Dialog.Content>
+            <div className="pointer-events-none fixed inset-0 z-[90] flex items-center justify-center overflow-y-auto p-4">
+              <Dialog.Content asChild>
+                <motion.section
+                  initial={{ opacity: 0, y: 16, scale: 0.96 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: 12, scale: 0.96 }}
+                  transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                  aria-label={title}
+                  data-focus-layer
+                  className={`u-modal is-open pointer-events-auto relative z-[90] my-auto w-[min(560px,94vw)] max-h-[90dvh] overflow-y-auto rounded-3xl border border-[var(--u-border-strong)] bg-[var(--u-popover)] p-6 text-[var(--u-text)] shadow-[var(--u-popover-shadow)] focus:outline-none ${className}`}
+                >
+                  <div className="u-modal__head mb-4 flex items-center justify-between gap-3">
+                    <Dialog.Title className="text-base font-bold text-[var(--u-text)]">
+                      {title}
+                    </Dialog.Title>
+                    {dismissible && (
+                      <Dialog.Close asChild>
+                        <button
+                          type="button"
+                          aria-label="关闭"
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--u-border)] bg-[var(--u-surface-hover)] text-[var(--u-muted)] transition-colors hover:text-[var(--u-text)]"
+                        >
+                          <X size={16} />
+                        </button>
+                      </Dialog.Close>
+                    )}
+                  </div>
+                  {children}
+                </motion.section>
+              </Dialog.Content>
+            </div>
           </Dialog.Portal>
         )}
       </AnimatePresence>

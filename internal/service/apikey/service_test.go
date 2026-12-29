@@ -209,6 +209,12 @@ func TestDeleteRevokesAndResetSecretRotatesCredentials(t *testing.T) {
 	if err := svc.Delete(ctx, 42, created.Key.ID); err != nil {
 		t.Fatalf("Delete owner: %v", err)
 	}
+	if err := svc.Delete(ctx, 42, created.Key.ID); err != nil {
+		t.Fatalf("idempotent Delete owner retry: %v", err)
+	}
+	if err := svc.Delete(ctx, 7, created.Key.ID); err == nil {
+		t.Fatal("expected cross-user Delete after soft-delete to stay rejected")
+	}
 	if _, err := svc.GetByID(ctx, 42, created.Key.ID); err == nil {
 		t.Fatal("expected deleted key to be hidden from scoped lookup")
 	}

@@ -1,6 +1,7 @@
-import { FormEvent, useMemo, useState } from 'react'
+import { FormEvent, useMemo, useRef, useState } from 'react'
 import type { ApiKey } from '../../../shared/api-types'
 import { cn } from '../../../shared/classnames'
+import { ApiError } from '../../../shared/http-client'
 import { userApi } from '../../../shared/user-api'
 import { DeveloperConnectDrawer } from './DeveloperConnectDrawer'
 import { ApiKeyCredentialsModal } from './ApiKeyCredentialsModal'
@@ -41,6 +42,7 @@ export function ApiKeysPage() {
   const [editTarget, setEditTarget] = useState<ApiKey | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<ApiKey | null>(null)
   const [busyKeyId, setBusyKeyId] = useState<string | null>(null)
+  const deletingKeyIdRef = useRef<string | null>(null)
   const selectedKey = useMemo(() => keys.data?.find((key) => key.id === selectedId) ?? keys.data?.[0] ?? null, [keys.data, selectedId])
   const activeCount = useMemo(() => (keys.data ?? []).filter((key) => key.status === 'active').length, [keys.data])
 
@@ -82,6 +84,8 @@ export function ApiKeysPage() {
   }
 
   async function remove(key: ApiKey) {
+    if (deletingKeyIdRef.current === key.id) return
+    deletingKeyIdRef.current = key.id
     setBusyKeyId(key.id)
     try {
       await userApi.deleteApiKey(key.id)
@@ -90,8 +94,17 @@ export function ApiKeysPage() {
       setDeleteTarget(null)
       await keys.reload()
     } catch (err) {
-      app.notify('error', errorMessage(err))
+      if (err instanceof ApiError && (err.status === 404 || err.code === 'NOT_FOUND')) {
+        // 密钥可能已在首次请求或边缘重试时删除成功，收到 404 时立即关闭弹窗并同步最新列表，避免界面残留幽灵记录
+        if (selectedId === key.id) setSelectedId(null)
+        setDeleteTarget(null)
+        app.notify('info', '该密钥已删除，列表已同步')
+        await keys.reload()
+      } else {
+        app.notify('error', errorMessage(err))
+      }
     } finally {
+      deletingKeyIdRef.current = null
       setBusyKeyId(null)
     }
   }
@@ -280,7 +293,7 @@ function CreateKeyModal({ onClose, onCreated }: { onClose: () => void; onCreated
   }
 
   return (
-    <Modal title="创建 API 密钥" onClose={onClose} className="acct-modal">
+    <Modal title="创建 API 密钥" onClose={onClose} className="acct-modal ak-form-modal">
       <form style={{ display: 'grid', gap: 14 }} onSubmit={submit}>
         <label className="u-field">
           <span className="u-label">名称</span>
@@ -296,17 +309,19 @@ function CreateKeyModal({ onClose, onCreated }: { onClose: () => void; onCreated
             <input className="u-input" inputMode="decimal" placeholder="留空表示不限制" value={totalQuotaPoints} onChange={(event) => setTotalQuotaPoints(event.target.value)} />
           </label>
         </div>
-        <label className="u-field">
-          <span className="u-label">日额度</span>
-          <input className="u-input" inputMode="decimal" placeholder="留空表示不限制" value={dailyQuotaPoints} onChange={(event) => setDailyQuotaPoints(event.target.value)} />
-        </label>
-        <label className="u-field">
-          <span className="u-label">过期时间 <span className="u-label__hint">可选</span></span>
-          <input className="u-input" type="date" value={expiresAt} onChange={(event) => setExpiresAt(event.target.value)} />
-        </label>
+        <div className="acct-form-pair">
+          <label className="u-field">
+            <span className="u-label">日额度</span>
+            <input className="u-input" inputMode="decimal" placeholder="留空表示不限制" value={dailyQuotaPoints} onChange={(event) => setDailyQuotaPoints(event.target.value)} />
+          </label>
+          <label className="u-field">
+            <span className="u-label">过期时间 <span className="u-label__hint">可选</span></span>
+            <input className="u-input" type="date" value={expiresAt} onChange={(event) => setExpiresAt(event.target.value)} />
+          </label>
+        </div>
         <div className="u-field">
-          <span className="u-label">权限范围</span>
-          <div style={{ display: 'grid', gap: 7 }}>
+          <span className="u-label">权限范围 <span className="u-label__hint">已选 {scopes.length} / {allScopes.length}</span></span>
+          <div className="acct-scope-list">
             {allScopes.map((scope) => (
               <label className="u-switch" key={scope}>
                 <input type="checkbox" checked={scopes.includes(scope)} onChange={() => toggleScope(scope)} />
@@ -328,7 +343,7 @@ function CreateKeyModal({ onClose, onCreated }: { onClose: () => void; onCreated
 function DeleteKeyModal({ keyItem, busy, onCancel, onConfirm }: { keyItem: ApiKey; busy: boolean; onCancel: () => void; onConfirm: () => void }) {
   const copy = apiKeyDeleteConfirmText(keyItem)
   return (
-    <Modal title={copy.title} onClose={onCancel} className="acct-modal">
+    <Modal title={copy.title} onClose={onCancel} dismissible={!busy} className="acct-modal">
       <div style={{ display: 'grid', gap: 14 }}>
         <p className="u-sub" style={{ margin: 0 }}>{copy.detail}</p>
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, flexWrap: 'wrap' }}>
@@ -366,16 +381,18 @@ function EditKeyModal({ keyItem, onClose, onSaved }: { keyItem: ApiKey; onClose:
   }
 
   return (
-    <Modal title="编辑 API 密钥" onClose={onClose} className="acct-modal">
+    <Modal title="编辑 API 密钥" onClose={onClose} className="acct-modal ak-form-modal">
       <form style={{ display: 'grid', gap: 14 }} onSubmit={submit}>
-        <label className="u-field">
-          <span className="u-label">名称</span>
-          <input className="u-input" value={name} minLength={3} required autoFocus onChange={(event) => setName(event.target.value)} />
-        </label>
-        <label className="u-field">
-          <span className="u-label">当前分组</span>
-          <input className="u-input" value={initial.groupCode} readOnly aria-readonly="true" />
-        </label>
+        <div className="acct-form-pair">
+          <label className="u-field">
+            <span className="u-label">名称</span>
+            <input className="u-input" value={name} minLength={3} required autoFocus onChange={(event) => setName(event.target.value)} />
+          </label>
+          <label className="u-field">
+            <span className="u-label">当前分组</span>
+            <input className="u-input" value={initial.groupCode} readOnly aria-readonly="true" />
+          </label>
+        </div>
         <div className="acct-form-pair">
           <label className="u-field">
             <span className="u-label">每分钟请求 <span className="u-label__hint">1–600</span></span>
@@ -386,20 +403,24 @@ function EditKeyModal({ keyItem, onClose, onSaved }: { keyItem: ApiKey; onClose:
             <input className="u-input" inputMode="decimal" placeholder="留空表示不限制" value={totalQuotaPoints} onChange={(event) => setTotalQuotaPoints(event.target.value)} />
           </label>
         </div>
-        <label className="u-field">
-          <span className="u-label">日额度</span>
-          <input className="u-input" inputMode="decimal" placeholder="留空表示不限制" value={dailyQuotaPoints} onChange={(event) => setDailyQuotaPoints(event.target.value)} />
-        </label>
-        <label className="u-field">
-          <span className="u-label">过期时间 <span className="u-label__hint">可选</span></span>
-          <input className="u-input" type="date" value={expiresAt} onChange={(event) => setExpiresAt(event.target.value)} />
-        </label>
+        <div className="acct-form-pair">
+          <label className="u-field">
+            <span className="u-label">日额度</span>
+            <input className="u-input" inputMode="decimal" placeholder="留空表示不限制" value={dailyQuotaPoints} onChange={(event) => setDailyQuotaPoints(event.target.value)} />
+          </label>
+          <label className="u-field">
+            <span className="u-label">过期时间 <span className="u-label__hint">可选</span></span>
+            <input className="u-input" type="date" value={expiresAt} onChange={(event) => setExpiresAt(event.target.value)} />
+          </label>
+        </div>
         <fieldset style={{ border: 0, padding: 0, display: 'grid', gap: 7 }}>
-          <legend className="u-label">权限范围（删除权限需单独授权）</legend>
-          {allScopes.map((scope) => <label className="u-switch" key={scope}>
-            <input type="checkbox" checked={scopes.includes(scope)} onChange={() => setScopes((items) => items.includes(scope) ? items.filter((item) => item !== scope) : [...items, scope])} />
-            <span className="u-switch__track" aria-hidden="true" />{scope} · {apiKeyScopeLabel(scope)}
-          </label>)}
+          <legend className="u-label">权限范围（删除权限需单独授权 · 已选 {scopes.length} / {allScopes.length}）</legend>
+          <div className="acct-scope-list">
+            {allScopes.map((scope) => <label className="u-switch" key={scope}>
+              <input type="checkbox" checked={scopes.includes(scope)} onChange={() => setScopes((items) => items.includes(scope) ? items.filter((item) => item !== scope) : [...items, scope])} />
+              <span className="u-switch__track" aria-hidden="true" />{scope} · {apiKeyScopeLabel(scope)}
+            </label>)}
+          </div>
         </fieldset>
         <p className="u-meta" style={{ margin: 0 }}>{apiKeyGroupReadOnlyHint}</p>
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, flexWrap: 'wrap' }}>

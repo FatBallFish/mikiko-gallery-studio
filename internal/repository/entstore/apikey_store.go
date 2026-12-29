@@ -191,7 +191,26 @@ func (s *APIKeyStore) DeleteForUser(ctx context.Context, userID, id int64, at ti
 		SetStatus(domainapikey.StatusRevoked).
 		SetDeletedAt(at).
 		Save(ctx)
-	return mapUpdatedCountError(updated, err)
+	if err != nil {
+		return err
+	}
+	if updated > 0 {
+		return nil
+	}
+	// DELETE is idempotent per RFC 9110: if this user's key was already soft-deleted
+	// (e.g., an automatic edge/HTTP retry after the first 204 response was dropped),
+	// succeed cleanly instead of returning a spurious 404. Unknown or cross-user keys
+	// continue to return ErrNotFound.
+	alreadyDeleted, err := s.client.APIKey.Query().
+		Where(apikey.IDEQ(int(id)), apikey.UserIDEQ(userID), apikey.DeletedAtNotNil()).
+		Exist(ctx)
+	if err != nil {
+		return err
+	}
+	if alreadyDeleted {
+		return nil
+	}
+	return repoerr.ErrNotFound
 }
 
 func (s *APIKeyStore) RecordRequest(ctx context.Context, id int64, rpmLimit int, at time.Time) error {

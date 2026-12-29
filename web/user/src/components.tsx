@@ -1431,15 +1431,15 @@ export function Modal({ title, children, onClose, className = '', dismissible = 
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         transition={{ duration: 0.18 }}
-        className="u-backdrop is-open"
+        className="u-backdrop u-backdrop--modal is-open"
         role="presentation"
         data-focus-layer onMouseDown={dismiss}
       >
         <motion.section
           ref={dialogRef}
           tabIndex={-1}
-          initial={{ opacity: 0, scale: 0.96 }}
-          animate={{ opacity: 1, scale: 1 }}
+          initial={{ opacity: 0, y: 10, scale: 0.96 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
           transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
           className={cn('u-modal is-open', className)}
           role="dialog"
