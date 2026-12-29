@@ -184,13 +184,23 @@ func (s *MemoryStore) DeleteForUser(ctx context.Context, userID, id int64, at ti
 	if s.delegate != nil {
 		return s.delegate.DeleteForUser(ctx, userID, id, at)
 	}
-	_, err := s.updateForUser(ctx, userID, id, func(key *domainapikey.APIKey) {
-		key.Status = domainapikey.StatusRevoked
-		key.DeletedAt = &at
-		delete(s.accessIndex, key.AccessKey)
-		delete(s.secretIndex, key.SecretHash)
-	})
-	return err
+	s.ensure()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	key, ok := s.keysByID[id]
+	if !ok || key.UserID != userID {
+		return repoerr.ErrNotFound
+	}
+	if key.DeletedAt != nil {
+		return nil
+	}
+	key.Status = domainapikey.StatusRevoked
+	key.DeletedAt = &at
+	key.UpdatedAt = time.Now().UTC()
+	delete(s.accessIndex, key.AccessKey)
+	delete(s.secretIndex, key.SecretHash)
+	s.keysByID[id] = key
+	return nil
 }
 
 func (s *MemoryStore) RecordRequest(ctx context.Context, id int64, rpmLimit int, at time.Time) error {

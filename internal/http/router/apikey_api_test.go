@@ -84,6 +84,14 @@ func TestAgentAPIKeyLifecycleEndpoints(t *testing.T) {
 	if deleteRec.Code != http.StatusNoContent {
 		t.Fatalf("expected delete 204, got %d body=%s", deleteRec.Code, deleteRec.Body.String())
 	}
+
+	retryDeleteReq := httptest.NewRequest(http.MethodDelete, "/api/agent/account/v1/api-keys/"+jsonInt(createResp.Data.ID), nil)
+	retryDeleteReq.Header.Set("Authorization", "Bearer "+session.AccessToken)
+	retryDeleteRec := httptest.NewRecorder()
+	handler.ServeHTTP(retryDeleteRec, retryDeleteReq)
+	if retryDeleteRec.Code != http.StatusNoContent {
+		t.Fatalf("expected idempotent retry delete 204, got %d body=%s", retryDeleteRec.Code, retryDeleteRec.Body.String())
+	}
 }
 
 func jsonInt(value int64) string {
